@@ -1,0 +1,39 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ghidra-version: ['11.3']
+        java-version: ['17']
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up JDK ${{ matrix.java-version }}
+      uses: actions/setup-java@v4
+      with:
+        java-version: ${{ matrix.java-version }}
+        distribution: 'temurin'
+
+    - name: Download Ghidra ${{ matrix.ghidra-version }}
+      run: |
+        wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${{ matrix.ghidra-version }}_build/ghidra_${{ matrix.ghidra-version }}_PUBLIC.zip" -O ghidra.zip
+        unzip -q ghidra.zip
+        echo "GHIDRA_INSTALL_DIR=$(pwd)/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
+
+    - name: Build extension
+      run: gradle buildExtension
+
+    - name: Upload artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ghidra-applegpu-${{ matrix.ghidra-version }}
+        path: dist/*.zip

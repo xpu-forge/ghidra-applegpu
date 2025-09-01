@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<processor_spec>
+  <properties>
+    <property key="addressesDoNotAppearDirectlyInCode" value="true"/>
+    <property key="resetContextOnUpgrade" value="true"/>
+  </properties>
+  <programcounter register="pc"/>
+  <register_data>
+    <!-- Execution mask depth counter (r0l) -->
+    <register name="r0l" group="GPR16"/>
+    <!-- Special registers with known names -->
+    <register name="sr0"  group="SR" rename="threadgroup_position_in_grid.x"/>
+    <register name="sr2"  group="SR" rename="threadgroup_position_in_grid.y"/>
+    <register name="sr4"  group="SR" rename="threadgroup_position_in_grid.z"/>
+    <register name="sr6"  group="SR" rename="threads_per_threadgroup.x"/>
+    <register name="sr8"  group="SR" rename="threads_per_threadgroup.y"/>
+    <register name="sr10" group="SR" rename="threads_per_threadgroup.z"/>
+    <register name="sr48" group="SR" rename="thread_position_in_threadgroup.x"/>
+    <register name="sr50" group="SR" rename="thread_position_in_threadgroup.y"/>
+    <register name="sr52" group="SR" rename="thread_index_in_simdgroup"/>
+    <register name="sr56" group="SR" rename="simdgroup_index_in_threadgroup"/>
+    <register name="sr58" group="SR" rename="threads_per_simdgroup"/>
+    <register name="sr60" group="SR" rename="thread_index_in_threadgroup"/>
+    <register name="sr62" group="SR" rename="backfacing"/>
+    <register name="sr63" group="SR" rename="is_active_thread"/>
+    <register name="sr80" group="SR" rename="thread_position_in_grid.x"/>
+    <register name="sr82" group="SR" rename="thread_position_in_grid.y"/>
+    <register name="sr84" group="SR" rename="thread_position_in_grid.z"/>
+  </register_data>
+</processor_spec>

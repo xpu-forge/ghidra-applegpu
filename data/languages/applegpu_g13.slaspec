@@ -1,0 +1,29 @@
+# Apple GPU G13 (M1/A14) — Main Sleigh Specification
+#
+# AGX G13G ISA — variable-length instructions (2-12 bytes, 2-byte aligned)
+# Primary reference: dougallj/applegpu, Mesa Asahi compiler
+#
+# This is the first public Ghidra module for Apple GPU code.
+
+@define G13 ""
+
+# Base definitions: registers, address spaces, tokens, pcodeops
+@include "applegpu_base.sinc"
+
+# Instruction categories
+@include "applegpu_alu.sinc"
+@include "applegpu_float.sinc"
+@include "applegpu_flow.sinc"
+@include "applegpu_memory.sinc"
+@include "applegpu_texture.sinc"
+
+# ============================================================================
+# Catch-all constructors
+# ============================================================================
+# These prevent "unable to resolve constructor" errors for unimplemented opcodes.
+# Every instruction must be consumed — unknown bytes are displayed as UNKNOWN.
+
+:UNKNOWN is opc8 [opc8 > 0x00 & opc8 != 0x08 & opc8 != 0x14 & opc8 != 0x38 & opc8 != 0x88;] {
+    local tmp:2 = inst_start:2;
+    goto [tmp];
+}

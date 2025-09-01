@@ -1,0 +1,74 @@
+# Apple GPU (AGX) — Memory Instructions
+#
+# Device (global) load/store, local (threadgroup) load/store,
+# stack load/store, atomics, uniform store.
+# Reference: dougallj/applegpu (DeviceLoadInstructionDesc, etc.)
+#
+# Memory model:
+#   - Device memory: 64-bit address (register pair), GPU-global
+#   - Local memory: 16-bit address, per-threadgroup shared memory
+#   - Stack memory: per-thread private stack
+#   - Tile memory: per-tile (fragment shader)
+
+# ============================================================================
+# Device Load (opcode 0x05) — 8 bytes
+# device_load Rd, [Rbase + offset], format, mask
+# Base address is 64-bit from register pair
+# ============================================================================
+
+:device_load dst64_6 is opc8_64=0x05 & dst64_6 & src64_a & mem_fmt & mem_mask {
+    dst64_6 = device_load(src64_a:4, mem_fmt:1, mem_mask:1);
+}
+
+# ============================================================================
+# Device Store (opcode 0x45) — 8 bytes
+# device_store Rs, [Rbase + offset], format, mask
+# ============================================================================
+
+:device_store dst64_6 is opc8_64=0x45 & dst64_6 & src64_a & mem_fmt & mem_mask {
+    device_store(dst64_6, src64_a:4, mem_fmt:1, mem_mask:1);
+}
+
+# ============================================================================
+# Stack Load (opcode 0x35) — 6 bytes (short) / 8 bytes (long)
+# stack_load Rd, [sp + offset], format
+# ============================================================================
+
+:stack_load dst48_6 is opc8_48=0x35 & Lbit48=0 & dst48_6 {
+    dst48_6 = stack_load(0:2);
+}
+
+# ============================================================================
+# Stack Store (opcode 0xB5) — 6 bytes (short) / 8 bytes (long)
+# stack_store Rs, [sp + offset], format
+# ============================================================================
+
+:stack_store dst48_6 is opc8_48=0xB5 & Lbit48=0 & dst48_6 {
+    stack_store(dst48_6, 0:2);
+}
+
+# ============================================================================
+# Local (Threadgroup) Load (opcode 0x69) — 4-6 bytes
+# local_load Rd, [local_addr]
+# ============================================================================
+
+# ============================================================================
+# Local (Threadgroup) Store (opcode 0x29) — 4-6 bytes
+# local_store Rs, [local_addr]
+# ============================================================================
+
+# ============================================================================
+# Atomic (opcode 0x15) — 8 bytes
+# atomic Rd, [Rbase + offset], Rs, op
+# Operations: add, sub, xchg, cmpxchg, min, max, and, or, xor
+# ============================================================================
+
+# ============================================================================
+# Local Atomic (opcode 0x65) — 6 bytes
+# local_atomic Rd, [local_addr], Rs, op
+# ============================================================================
+
+# ============================================================================
+# Uniform Store (opcode 0xC5) — 8 bytes
+# Stores to uniform register file (rare, used by driver)
+# ============================================================================

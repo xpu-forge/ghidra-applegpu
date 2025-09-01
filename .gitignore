@@ -1,0 +1,29 @@
+# Build artifacts
+build/
+dist/
+*.class
+*.jar
+*.zip
+
+# Sleigh compiled output
+data/languages/*.sla
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.project
+.classpath
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Gradle
+.gradle/
+gradle/
+
+# Test artifacts
+test/kernels/*.bin
+test/kernels/*.metallib

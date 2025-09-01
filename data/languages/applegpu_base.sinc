@@ -1,0 +1,315 @@
+# Apple GPU (AGX) — Base definitions: registers, address spaces, tokens
+#
+# Reference: dougallj/applegpu, Mesa Asahi compiler (agx_opcodes.py, agx_pack.c)
+
+# ============================================================================
+# Address Spaces
+# ============================================================================
+
+define endian=little;
+define alignment=2;
+
+define space ram        type=ram_space      size=4 default;
+define space device_mem type=ram_space      size=8;
+define space local_mem  type=ram_space      size=4;
+define space register   type=register_space size=4;
+
+# ============================================================================
+# Registers
+# ============================================================================
+
+# General-purpose registers: 128 x 32-bit (also accessible as 16-bit halves)
+# r0-r127 (32-bit), r0l/r0h-r127l/r127h (16-bit halves)
+# r0l is special: execution mask depth counter
+
+define register offset=0x0000 size=2 [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+    r32l  r32h  r33l  r33h  r34l  r34h  r35l  r35h
+    r36l  r36h  r37l  r37h  r38l  r38h  r39l  r39h
+    r40l  r40h  r41l  r41h  r42l  r42h  r43l  r43h
+    r44l  r44h  r45l  r45h  r46l  r46h  r47l  r47h
+    r48l  r48h  r49l  r49h  r50l  r50h  r51l  r51h
+    r52l  r52h  r53l  r53h  r54l  r54h  r55l  r55h
+    r56l  r56h  r57l  r57h  r58l  r58h  r59l  r59h
+    r60l  r60h  r61l  r61h  r62l  r62h  r63l  r63h
+    r64l  r64h  r65l  r65h  r66l  r66h  r67l  r67h
+    r68l  r68h  r69l  r69h  r70l  r70h  r71l  r71h
+    r72l  r72h  r73l  r73h  r74l  r74h  r75l  r75h
+    r76l  r76h  r77l  r77h  r78l  r78h  r79l  r79h
+    r80l  r80h  r81l  r81h  r82l  r82h  r83l  r83h
+    r84l  r84h  r85l  r85h  r86l  r86h  r87l  r87h
+    r88l  r88h  r89l  r89h  r90l  r90h  r91l  r91h
+    r92l  r92h  r93l  r93h  r94l  r94h  r95l  r95h
+    r96l  r96h  r97l  r97h  r98l  r98h  r99l  r99h
+    r100l r100h r101l r101h r102l r102h r103l r103h
+    r104l r104h r105l r105h r106l r106h r107l r107h
+    r108l r108h r109l r109h r110l r110h r111l r111h
+    r112l r112h r113l r113h r114l r114h r115l r115h
+    r116l r116h r117l r117h r118l r118h r119l r119h
+    r120l r120h r121l r121h r122l r122h r123l r123h
+    r124l r124h r125l r125h r126l r126h r127l r127h
+];
+
+# Overlay 32-bit registers on top of the 16-bit register file
+define register offset=0x0000 size=4 [
+    r0   r1   r2   r3   r4   r5   r6   r7
+    r8   r9   r10  r11  r12  r13  r14  r15
+    r16  r17  r18  r19  r20  r21  r22  r23
+    r24  r25  r26  r27  r28  r29  r30  r31
+    r32  r33  r34  r35  r36  r37  r38  r39
+    r40  r41  r42  r43  r44  r45  r46  r47
+    r48  r49  r50  r51  r52  r53  r54  r55
+    r56  r57  r58  r59  r60  r61  r62  r63
+    r64  r65  r66  r67  r68  r69  r70  r71
+    r72  r73  r74  r75  r76  r77  r78  r79
+    r80  r81  r82  r83  r84  r85  r86  r87
+    r88  r89  r90  r91  r92  r93  r94  r95
+    r96  r97  r98  r99  r100 r101 r102 r103
+    r104 r105 r106 r107 r108 r109 r110 r111
+    r112 r113 r114 r115 r116 r117 r118 r119
+    r120 r121 r122 r123 r124 r125 r126 r127
+];
+
+# Uniform registers: 256 x 32-bit (read-only, shared across SIMD group)
+define register offset=0x0400 size=2 [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+    u32l  u32h  u33l  u33h  u34l  u34h  u35l  u35h
+    u36l  u36h  u37l  u37h  u38l  u38h  u39l  u39h
+    u40l  u40h  u41l  u41h  u42l  u42h  u43l  u43h
+    u44l  u44h  u45l  u45h  u46l  u46h  u47l  u47h
+    u48l  u48h  u49l  u49h  u50l  u50h  u51l  u51h
+    u52l  u52h  u53l  u53h  u54l  u54h  u55l  u55h
+    u56l  u56h  u57l  u57h  u58l  u58h  u59l  u59h
+    u60l  u60h  u61l  u61h  u62l  u62h  u63l  u63h
+];
+
+define register offset=0x0400 size=4 [
+    u0   u1   u2   u3   u4   u5   u6   u7
+    u8   u9   u10  u11  u12  u13  u14  u15
+    u16  u17  u18  u19  u20  u21  u22  u23
+    u24  u25  u26  u27  u28  u29  u30  u31
+    u32  u33  u34  u35  u36  u37  u38  u39
+    u40  u41  u42  u43  u44  u45  u46  u47
+    u48  u49  u50  u51  u52  u53  u54  u55
+    u56  u57  u58  u59  u60  u61  u62  u63
+];
+
+# Special registers (read-only hardware state): 128 entries, 32-bit each
+define register offset=0x0600 size=4 [
+    sr0   sr1   sr2   sr3   sr4   sr5   sr6   sr7
+    sr8   sr9   sr10  sr11  sr12  sr13  sr14  sr15
+    sr16  sr17  sr18  sr19  sr20  sr21  sr22  sr23
+    sr24  sr25  sr26  sr27  sr28  sr29  sr30  sr31
+    sr32  sr33  sr34  sr35  sr36  sr37  sr38  sr39
+    sr40  sr41  sr42  sr43  sr44  sr45  sr46  sr47
+    sr48  sr49  sr50  sr51  sr52  sr53  sr54  sr55
+    sr56  sr57  sr58  sr59  sr60  sr61  sr62  sr63
+    sr64  sr65  sr66  sr67  sr68  sr69  sr70  sr71
+    sr72  sr73  sr74  sr75  sr76  sr77  sr78  sr79
+    sr80  sr81  sr82  sr83  sr84  sr85  sr86  sr87
+    sr88  sr89  sr90  sr91  sr92  sr93  sr94  sr95
+    sr96  sr97  sr98  sr99  sr100 sr101 sr102 sr103
+    sr104 sr105 sr106 sr107 sr108 sr109 sr110 sr111
+    sr112 sr113 sr114 sr115 sr116 sr117 sr118 sr119
+    sr120 sr121 sr122 sr123 sr124 sr125 sr126 sr127
+];
+
+# Program counter and internal state
+define register offset=0x0800 size=4 [ pc sp ];
+
+# ============================================================================
+# Instruction Tokens
+# ============================================================================
+
+# 2-byte instruction token (stop, trap, nop, wait, barrier, ret)
+define token instr16 (16)
+    op16        = (0,15)
+    opc8        = (0,7)
+    opc6        = (0,5)
+    Lbit16      = (15,15)
+    ret_reg     = (8,13)
+;
+
+# 4-byte instruction token (mov_imm16 short, get_sr, funop short, fmul short, fadd short)
+define token instr32 (32)
+    opc8_32     = (0,7)
+    opc7_32     = (0,6)
+    opc6_32     = (0,5)
+    Lbit32      = (15,15)
+    dst32_7     = (9,15)
+    dst32_6     = (9,14)
+    src32_a     = (16,21)
+    src32_a_typ = (22,25)
+    src32_a_mod = (26,27)
+    src32_a_ext = (28,29)
+    sr_index    = (16,22)
+    imm16_val   = (16,31)
+    mov_fmt     = (8,8)
+;
+
+# 6-byte instruction token (fadd long, fmul long, mov_imm16 long, control flow)
+define token instr48 (48)
+    opc8_48     = (0,7)
+    opc7_48     = (0,6)
+    opc6_48     = (0,5)
+    Lbit48      = (15,15)
+    dst48_7     = (9,15)
+    dst48_6     = (9,14)
+    src48_a     = (16,21)
+    src48_a_typ = (22,25)
+    src48_a_mod = (26,27)
+    src48_b     = (28,33)
+    src48_b_typ = (34,37)
+    src48_b_mod = (38,39)
+    src48_a_ext = (42,43)
+    src48_b_ext = (40,41)
+    dst48_ext   = (44,45)
+    # Control flow fields
+    cf_op       = (9,10)
+    cf_cond     = (8,8)
+    cf_cond_hi  = (13,15)
+    cf_push_n   = (11,12)
+    # mov_imm32 short
+    imm32_lo    = (16,47)
+;
+
+# 8-byte instruction token (iadd, imad, ffma long, device_load/store, mov_imm32 long)
+define token instr64 (64)
+    opc8_64     = (0,7)
+    opc7_64     = (0,6)
+    opc6_64     = (0,5)
+    Lbit64      = (15,15)
+    dst64_7     = (9,15)
+    dst64_6     = (9,14)
+    src64_a     = (16,21)
+    src64_a_typ = (22,25)
+    src64_a_mod = (26,27)
+    neg64       = (27,27)
+    src64_b     = (28,33)
+    src64_b_typ = (34,37)
+    src64_b_mod = (38,39)
+    src64_b_ext = (40,41)
+    src64_a_ext = (42,43)
+    dst64_ext   = (44,45)
+    src64_c     = (46,51)
+    src64_c_typ = (52,55)
+    src64_c_mod = (56,57)
+    # Memory fields
+    mem_fmt     = (7,8)
+    mem_mask    = (36,39)
+    mem_shift   = (25,26)
+    mem_sext    = (27,27)
+    mem_off_lo  = (40,55)
+    # mov_imm32 long
+    imm32_long  = (16,47)
+    imm32_hi    = (48,63)
+    sat64       = (6,6)
+;
+
+# 10-byte instruction token (texture_sample, texture_load, fcmpsel long)
+define token instr80 (80)
+    opc8_80     = (0,7)
+    opc6_80     = (0,5)
+    Lbit80      = (15,15)
+    dst80_7     = (9,15)
+    # Texture fields
+    tex_dim     = (7,8)
+    tex_gather  = (23,23)
+    tex_offset  = (24,24)
+    tex_shadow  = (25,25)
+    tex_lod     = (26,27)
+;
+
+# ============================================================================
+# Attach registers to token fields
+# ============================================================================
+
+# 7-bit register fields -> 32-bit GPR (0-127)
+attach variables [ dst32_7 dst48_7 dst64_7 dst80_7 ] [
+    r0   r1   r2   r3   r4   r5   r6   r7
+    r8   r9   r10  r11  r12  r13  r14  r15
+    r16  r17  r18  r19  r20  r21  r22  r23
+    r24  r25  r26  r27  r28  r29  r30  r31
+    r32  r33  r34  r35  r36  r37  r38  r39
+    r40  r41  r42  r43  r44  r45  r46  r47
+    r48  r49  r50  r51  r52  r53  r54  r55
+    r56  r57  r58  r59  r60  r61  r62  r63
+    r64  r65  r66  r67  r68  r69  r70  r71
+    r72  r73  r74  r75  r76  r77  r78  r79
+    r80  r81  r82  r83  r84  r85  r86  r87
+    r88  r89  r90  r91  r92  r93  r94  r95
+    r96  r97  r98  r99  r100 r101 r102 r103
+    r104 r105 r106 r107 r108 r109 r110 r111
+    r112 r113 r114 r115 r116 r117 r118 r119
+    r120 r121 r122 r123 r124 r125 r126 r127
+];
+
+# 6-bit register fields -> 32-bit GPR (0-63, for shorter encodings)
+attach variables [ dst32_6 dst48_6 dst64_6 ret_reg ] [
+    r0   r1   r2   r3   r4   r5   r6   r7
+    r8   r9   r10  r11  r12  r13  r14  r15
+    r16  r17  r18  r19  r20  r21  r22  r23
+    r24  r25  r26  r27  r28  r29  r30  r31
+    r32  r33  r34  r35  r36  r37  r38  r39
+    r40  r41  r42  r43  r44  r45  r46  r47
+    r48  r49  r50  r51  r52  r53  r54  r55
+    r56  r57  r58  r59  r60  r61  r62  r63
+];
+
+# Special register index -> SR
+attach variables [ sr_index ] [
+    sr0   sr1   sr2   sr3   sr4   sr5   sr6   sr7
+    sr8   sr9   sr10  sr11  sr12  sr13  sr14  sr15
+    sr16  sr17  sr18  sr19  sr20  sr21  sr22  sr23
+    sr24  sr25  sr26  sr27  sr28  sr29  sr30  sr31
+    sr32  sr33  sr34  sr35  sr36  sr37  sr38  sr39
+    sr40  sr41  sr42  sr43  sr44  sr45  sr46  sr47
+    sr48  sr49  sr50  sr51  sr52  sr53  sr54  sr55
+    sr56  sr57  sr58  sr59  sr60  sr61  sr62  sr63
+    sr64  sr65  sr66  sr67  sr68  sr69  sr70  sr71
+    sr72  sr73  sr74  sr75  sr76  sr77  sr78  sr79
+    sr80  sr81  sr82  sr83  sr84  sr85  sr86  sr87
+    sr88  sr89  sr90  sr91  sr92  sr93  sr94  sr95
+    sr96  sr97  sr98  sr99  sr100 sr101 sr102 sr103
+    sr104 sr105 sr106 sr107 sr108 sr109 sr110 sr111
+    sr112 sr113 sr114 sr115 sr116 sr117 sr118 sr119
+    sr120 sr121 sr122 sr123 sr124 sr125 sr126 sr127
+];
+
+# ============================================================================
+# P-code Operations (opaque operations the decompiler cannot simplify)
+# ============================================================================
+
+define pcodeop device_load;
+define pcodeop device_store;
+define pcodeop local_load;
+define pcodeop local_store;
+define pcodeop stack_load;
+define pcodeop stack_store;
+define pcodeop atomic_op;
+define pcodeop local_atomic_op;
+define pcodeop texture_sample;
+define pcodeop texture_load;
+define pcodeop image_write;
+define pcodeop threadgroup_barrier;
+define pcodeop memory_barrier;
+define pcodeop wait_scoreboard;
+define pcodeop get_special_register;
+define pcodeop push_exec;
+define pcodeop pop_exec;
+define pcodeop simd_shuffle;
+define pcodeop uniform_store;

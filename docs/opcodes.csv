@@ -1,0 +1,45 @@
+opcode_hex,name,category,short_bytes,long_bytes,description
+0x00,nop,control,2,,No operation
+0x02,fcmpsel,float,8,10,Float compare-select
+0x05,device_load,memory,8,8,Load from device (global) memory
+0x08,trap,control,2,,Trap / breakpoint
+0x09,image_write,texture,8,8,Write to image / render target
+0x0A,funop,float,4,6,"Float unary: floor/ceil/rcp/rsqrt/sin/cos/log2/exp2/sqrt"
+0x0E,iadd,alu,8,8,Integer add (with shift)
+0x0E,isub,alu,8,8,Integer subtract (neg bit set)
+0x12,icmpsel,alu,8,10,Integer compare-select
+0x14,ret,control,2,,Return from subroutine
+0x15,atomic,memory,8,8,"Atomic op: add/sub/xchg/cmpxchg/min/max/and/or/xor"
+0x16,hmul,float16,4,6,Float16 multiply
+0x1A,fmul,float,4,6,Float32 multiply
+0x1E,imad,alu,8,8,Integer multiply-add
+0x26,hadd,float16,4,6,Float16 add
+0x29,local_store,memory,4,6,Store to local (threadgroup) memory
+0x2A,fadd,float,4,6,Float32 add
+0x2E,bfi,alu,8,8,Bitfield insert / extract / shift
+0x31,texture_sample,texture,8,10,Sample texture
+0x35,stack_load,memory,6,8,Load from stack (private) memory
+0x36,hfma,float16,6,8,Float16 fused multiply-add
+0x38,wait,control,2,,Wait for scoreboard (memory completion)
+0x3A,ffma,float,6,8,Float32 fused multiply-add
+0x3E,convert,alu,6,6,"Type conversion (int↔float, size changes)"
+0x42,if_fcmp,control,6,6,Push exec mask (float compare)
+0x45,device_store,memory,8,8,Store to device (global) memory
+0x49,ld_tile,texture,8,8,Load from tile memory (fragment)
+0x49,st_tile,texture,8,8,Store to tile memory (fragment)
+0x52,if_icmp,control,6,6,Push exec mask (integer compare)
+0x52,else_icmp,control,6,6,Flip exec mask
+0x52,while_icmp,control,6,6,Loop exec mask (integer compare)
+0x52,pop_exec,control,6,6,Pop execution mask stack
+0x62,mov_imm16,alu,4,6,Move 16-bit immediate
+0x62,mov_imm32,alu,6,8,Move 32-bit immediate
+0x65,local_atomic,memory,6,6,Atomic op on local memory
+0x69,local_load,memory,4,6,Load from local (threadgroup) memory
+0x71,texture_load,texture,8,10,Load from texture (no sampler)
+0x72,get_sr,alu,4,,Read special register
+0x7E,bitop,alu,6,6,Truth-table bitwise operation (4-operand)
+0x88,stop,control,2,,Halt shader execution
+0xB5,stack_store,memory,6,8,Store to stack (private) memory
+0xC5,uniform_store,memory,8,8,Store to uniform registers
+0xD2,mov,alu,,,Register-to-register move
+0xF5,memory_barrier,memory,2,,Memory fence / barrier

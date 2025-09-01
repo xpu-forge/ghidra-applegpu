@@ -1,0 +1,35 @@
+# Apple GPU (AGX) — Texture & Image Instructions
+#
+# Texture sampling, texture loads, image writes, tile operations.
+# Reference: dougallj/applegpu (TextureSampleInstructionDesc, etc.)
+#
+# Texture operations encode:
+#   - Dimension: 1D, 2D, 3D, cube, buffer, 2D array, cube array
+#   - LOD mode: auto, zero, bias, level, gradient
+#   - Sample mode: nearest, linear
+#   - Shadow compare, gather, offset
+
+# ============================================================================
+# Texture Sample (opcode 0x31) — 8 bytes (short) / 10 bytes (long)
+# texture_sample Rd, coords, texture_index, sampler_index, dim, lod_mode
+# ============================================================================
+
+# ============================================================================
+# Texture Load (opcode 0x71) — 8 bytes (short) / 10 bytes (long)
+# texture_load Rd, coords, texture_index, dim, lod
+# ============================================================================
+
+# ============================================================================
+# Image Write (opcode 0x09) — 8 bytes
+# image_write coords, data, texture_index, dim
+# ============================================================================
+
+# ============================================================================
+# Tile Load (opcode 0x49, subop) — 8 bytes
+# ld_tile Rd, pixel_coords — fragment shader tile access
+# ============================================================================
+
+# ============================================================================
+# Tile Store (opcode 0x49, subop) — 8 bytes
+# st_tile data, pixel_coords — fragment shader tile access
+# ============================================================================

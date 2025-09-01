@@ -1,0 +1,116 @@
+# Apple GPU (AGX) — Control Flow Instructions
+#
+# Execution mask stack operations, branches, calls, returns, stop.
+# Reference: dougallj/applegpu (IfICmpInstructionDesc, PopExecInstructionDesc, etc.)
+#
+# Apple GPU uses a stack-based execution mask model:
+#   - if_icmp/if_fcmp: push mask onto stack, disable threads where condition is false
+#   - else_icmp/else_fcmp: flip mask at top of stack
+#   - while_icmp/while_fcmp: loop with mask
+#   - pop_exec: pop mask from stack, restoring parent mask
+#   - r0l tracks the mask stack depth
+
+# ============================================================================
+# Stop (opcode 0x88) — 2 bytes — terminates the shader
+# ============================================================================
+
+:stop is opc8=0x88 {
+    return [sp];
+}
+
+# ============================================================================
+# Trap (opcode 0x08) — 2 bytes — breakpoint / trap
+# ============================================================================
+
+:trap is opc8=0x08 {
+    local trap_pc:4 = inst_start;
+    goto [trap_pc];
+}
+
+# ============================================================================
+# NOP (opcode 0x00) — 2 bytes
+# ============================================================================
+
+:nop is op16=0x0000 {
+}
+
+# ============================================================================
+# Wait (opcode 0x38) — 2 bytes — scoreboard wait
+# Wait for memory operations to complete. Scheduling hint only.
+# ============================================================================
+
+:wait is opc8=0x38 {
+    wait_scoreboard();
+}
+
+# ============================================================================
+# Threadgroup Barrier (opcode 0x0068) — 2 bytes
+# ============================================================================
+
+:threadgroup_barrier is op16=0x0068 {
+    threadgroup_barrier();
+}
+
+# ============================================================================
+# Memory Barrier (opcode 0xF5) — 2 bytes
+# ============================================================================
+
+# ============================================================================
+# Return (opcode 0x14) — 2 bytes
+# reg32 encoded in bits 8-13
+# ============================================================================
+
+:ret ret_reg is opc8=0x14 & ret_reg {
+    return [ret_reg];
+}
+
+# ============================================================================
+# If Integer Compare (opcode 0x52, cf_op=0b00) — 6 bytes
+# Pushes execution mask: threads where (A cond B) is false are disabled
+# ============================================================================
+
+:if_icmp src48_a, src48_b is opc8_48=0x52 & cf_op=0b00 & src48_a & src48_b {
+    push_exec(src48_a, src48_b);
+}
+
+# ============================================================================
+# Else Integer Compare (opcode 0x52, cf_op=0b01) — 6 bytes
+# Flips execution mask at top of stack
+# ============================================================================
+
+:else_icmp src48_a, src48_b is opc8_48=0x52 & cf_op=0b01 & src48_a & src48_b {
+    push_exec(src48_a, src48_b);
+}
+
+# ============================================================================
+# While Integer Compare (opcode 0x52, cf_op=0b10) — 6 bytes
+# Loop: re-evaluate condition, update mask
+# ============================================================================
+
+:while_icmp src48_a, src48_b is opc8_48=0x52 & cf_op=0b10 & src48_a & src48_b {
+    push_exec(src48_a, src48_b);
+}
+
+# ============================================================================
+# Pop Exec (opcode 0x52, special encoding) — 6 bytes
+# Pops n levels from the execution mask stack
+# Must have empty P-code to prevent decompiler from eliminating branches
+# ============================================================================
+
+:pop_exec cf_push_n is opc8_48=0x52 & cf_op=0b11 & cf_push_n {
+    pop_exec(cf_push_n:1);
+}
+
+# ============================================================================
+# Jump Exec Any (opcode prefix 0xC000) — 6 bytes
+# Jump if any thread in SIMD group is active
+# ============================================================================
+
+# ============================================================================
+# Jump Exec None (opcode prefix 0xC020) — 6 bytes
+# Jump if no threads in SIMD group are active
+# ============================================================================
+
+# ============================================================================
+# Call (opcode prefix 0xC010) — 6 bytes
+# ============================================================================
