@@ -1,17 +1,19 @@
 # Apple GPU (AGX) — Control Flow Instructions
 #
-# Execution mask stack operations, branches, calls, returns, stop.
-# Reference: dougallj/applegpu (IfICmpInstructionDesc, PopExecInstructionDesc, etc.)
+# Execution mask stack, branches, calls, returns, stop, wait, barriers.
 #
 # Apple GPU uses a stack-based execution mask model:
-#   - if_icmp/if_fcmp: push mask onto stack, disable threads where condition is false
-#   - else_icmp/else_fcmp: flip mask at top of stack
-#   - while_icmp/while_fcmp: loop with mask
-#   - pop_exec: pop mask from stack, restoring parent mask
-#   - r0l tracks the mask stack depth
+#   if_icmp/if_fcmp:    push mask, disable threads where cond false
+#   else_icmp/else_fcmp: flip mask at top of stack
+#   while_icmp/while_fcmp: loop with mask re-evaluation
+#   pop_exec:           pop n levels from exec mask stack
+#   r0l tracks mask stack depth
+#
+# Reference: dougallj/applegpu, Mesa agx_pack.c
 
 # ============================================================================
-# Stop (opcode 0x88) — 2 bytes — terminates the shader
+# Stop (opcode 0x88) — 2 bytes
+# Terminates shader execution. Model as function return.
 # ============================================================================
 
 :stop is opc8=0x88 {
@@ -19,45 +21,54 @@
 }
 
 # ============================================================================
-# Trap (opcode 0x08) — 2 bytes — breakpoint / trap
+# Trap (opcode 0x08) — 2 bytes
+# Breakpoint / shader trap
 # ============================================================================
 
 :trap is opc8=0x08 {
-    local trap_pc:4 = inst_start;
-    goto [trap_pc];
+    local trap_addr:4 = inst_start;
+    goto [trap_addr];
 }
 
 # ============================================================================
-# NOP (opcode 0x00) — 2 bytes
+# NOP (opcode 0x0000) — 2 bytes
 # ============================================================================
 
 :nop is op16=0x0000 {
 }
 
 # ============================================================================
-# Wait (opcode 0x38) — 2 bytes — scoreboard wait
-# Wait for memory operations to complete. Scheduling hint only.
+# Wait (opcode 0x38) — 2 bytes
+# Wait for scoreboard slots (memory operations to complete).
+# Bits 8-14 encode which scoreboard slots to wait on.
+# Empty P-code: scheduling hint only.
 # ============================================================================
 
-:wait is opc8=0x38 {
-    wait_scoreboard();
+:wait wait_slots is opc8=0x38 & wait_slots {
+    agx_wait(wait_slots:1);
 }
 
 # ============================================================================
 # Threadgroup Barrier (opcode 0x0068) — 2 bytes
+# Synchronize all threads in threadgroup
 # ============================================================================
 
 :threadgroup_barrier is op16=0x0068 {
-    threadgroup_barrier();
+    agx_threadgroup_barrier();
 }
 
 # ============================================================================
 # Memory Barrier (opcode 0xF5) — 2 bytes
+# Memory ordering fence
 # ============================================================================
+
+:memory_barrier is opc8=0xF5 {
+    agx_memory_barrier();
+}
 
 # ============================================================================
 # Return (opcode 0x14) — 2 bytes
-# reg32 encoded in bits 8-13
+# Return from subroutine. Return address register in bits 8-13.
 # ============================================================================
 
 :ret ret_reg is opc8=0x14 & ret_reg {
@@ -65,52 +76,124 @@
 }
 
 # ============================================================================
-# If Integer Compare (opcode 0x52, cf_op=0b00) — 6 bytes
-# Pushes execution mask: threads where (A cond B) is false are disabled
+# If Integer Compare (opcode 0x52, cf_type=00) — 6 bytes
+# Push exec mask: threads where (A cond B) is false get disabled
+# Condition: cf_cond_lo(bit 8) | cf_cond_hi(bits 13-15) << 1
 # ============================================================================
 
-:if_icmp src48_a, src48_b is opc8_48=0x52 & cf_op=0b00 & src48_a & src48_b {
-    push_exec(src48_a, src48_b);
+:if_icmp."seq" srcA48, srcB48 is opc8_48=0x52 & cf_type48=0b00 & cf_cond_lo48=0 & cf_cond_hi48=0b000 & srcA48 & srcB48 {
+    agx_push_exec(srcA48, srcB48);
+}
+
+:if_icmp srcA48, srcB48 is opc8_48=0x52 & cf_type48=0b00 & srcA48 & srcB48 {
+    agx_push_exec(srcA48, srcB48);
 }
 
 # ============================================================================
-# Else Integer Compare (opcode 0x52, cf_op=0b01) — 6 bytes
-# Flips execution mask at top of stack
+# Else Integer Compare (opcode 0x52, cf_type=01) — 6 bytes
+# Flip execution mask at top of stack
 # ============================================================================
 
-:else_icmp src48_a, src48_b is opc8_48=0x52 & cf_op=0b01 & src48_a & src48_b {
-    push_exec(src48_a, src48_b);
+:else_icmp srcA48, srcB48 is opc8_48=0x52 & cf_type48=0b01 & srcA48 & srcB48 {
+    agx_push_exec(srcA48, srcB48);
 }
 
 # ============================================================================
-# While Integer Compare (opcode 0x52, cf_op=0b10) — 6 bytes
-# Loop: re-evaluate condition, update mask
+# While Integer Compare (opcode 0x52, cf_type=10) — 6 bytes
+# Loop: re-evaluate condition, update mask, branch back if any active
 # ============================================================================
 
-:while_icmp src48_a, src48_b is opc8_48=0x52 & cf_op=0b10 & src48_a & src48_b {
-    push_exec(src48_a, src48_b);
+:while_icmp srcA48, srcB48 is opc8_48=0x52 & cf_type48=0b10 & srcA48 & srcB48 {
+    agx_push_exec(srcA48, srcB48);
 }
 
 # ============================================================================
-# Pop Exec (opcode 0x52, special encoding) — 6 bytes
-# Pops n levels from the execution mask stack
-# Must have empty P-code to prevent decompiler from eliminating branches
+# Pop Exec (opcode 0x52, cf_type=11) — 6 bytes
+# Pop n levels from execution mask stack.
+# CRITICAL: must have opaque P-code to prevent decompiler from
+# eliminating "unreachable" branches after exec mask ops.
 # ============================================================================
 
-:pop_exec cf_push_n is opc8_48=0x52 & cf_op=0b11 & cf_push_n {
-    pop_exec(cf_push_n:1);
+:pop_exec cf_push_n48 is opc8_48=0x52 & cf_type48=0b11 & cf_push_n48 & srcA48 & srcB48 {
+    agx_pop_exec(cf_push_n48:1);
 }
 
 # ============================================================================
-# Jump Exec Any (opcode prefix 0xC000) — 6 bytes
-# Jump if any thread in SIMD group is active
+# If Float Compare (opcode 0x42, cf_type=00) — 6 bytes
 # ============================================================================
 
-# ============================================================================
-# Jump Exec None (opcode prefix 0xC020) — 6 bytes
-# Jump if no threads in SIMD group are active
-# ============================================================================
+:if_fcmp srcA48, srcB48 is opc8_48=0x42 & cf_type48=0b00 & srcA48 & srcB48 {
+    agx_push_exec(srcA48, srcB48);
+}
 
 # ============================================================================
-# Call (opcode prefix 0xC010) — 6 bytes
+# Else Float Compare (opcode 0x42, cf_type=01) — 6 bytes
 # ============================================================================
+
+:else_fcmp srcA48, srcB48 is opc8_48=0x42 & cf_type48=0b01 & srcA48 & srcB48 {
+    agx_push_exec(srcA48, srcB48);
+}
+
+# ============================================================================
+# While Float Compare (opcode 0x42, cf_type=10) — 6 bytes
+# ============================================================================
+
+:while_fcmp srcA48, srcB48 is opc8_48=0x42 & cf_type48=0b10 & srcA48 & srcB48 {
+    agx_push_exec(srcA48, srcB48);
+}
+
+# ============================================================================
+# Jump Exec Any (opcode 0xC000) — 6 bytes
+# Branch if any thread in SIMD group is active
+# Target = PC + signed offset at bits 16-47
+# ============================================================================
+
+:jmp_exec_any branch_off48 is op16_48=0xC000 & branch_off48 {
+    local target:4 = inst_start + branch_off48:4;
+    agx_jmp_exec_any();
+    goto [target];
+}
+
+# ============================================================================
+# Jump Exec None (opcode 0xC020) — 6 bytes
+# Branch if no threads in SIMD group are active
+# ============================================================================
+
+:jmp_exec_none branch_off48 is op16_48=0xC020 & branch_off48 {
+    local target:4 = inst_start + branch_off48:4;
+    agx_jmp_exec_none();
+    goto [target];
+}
+
+# ============================================================================
+# Call (opcode 0xC010) — 6 bytes
+# Subroutine call. Target = PC + signed offset
+# ============================================================================
+
+:call branch_off48 is op16_48=0xC010 & branch_off48 {
+    local target:4 = inst_start + branch_off48:4;
+    local ra:4 = inst_next;
+    sp = ra;
+    call [target];
+}
+
+# ============================================================================
+# Signal Pixel (wait_pix / signal_pix) — 2 bytes
+# Fragment shader pixel synchronization
+# ============================================================================
+
+:wait_pix is opc8=0x58 {
+    agx_wait_pix();
+}
+
+:signal_pix is opc8=0x98 {
+    agx_signal_pix();
+}
+
+# ============================================================================
+# Doorbell — 2 bytes
+# ============================================================================
+
+:doorbell is opc8=0x48 {
+    agx_doorbell();
+}

@@ -1,80 +1,166 @@
 # Apple GPU (AGX) — ALU Integer Instructions
 #
-# Integer arithmetic, bitwise operations, shifts, moves, comparisons.
-# Reference: dougallj/applegpu (IAddInstructionDesc, IMAddInstructionDesc, etc.)
-
-# ============================================================================
-# ALU Source Operand Subtables
-# ============================================================================
-
-# Simplified source operand for 64-bit instructions: register from 6-bit field
-# Full operand decoding (type flags, uniform/GPR/imm) will be expanded later.
-
-ALUSrc64A: src64_a is src64_a & src64_a_typ=0b1000 {
-    local tmp:4 = 0;
-    export tmp;
-}
+# Opcodes: iadd(0x0E), imad(0x1E), bfi(0x2E), convert(0x3E), bitop(0x7E),
+#          iunop(0x3E), icmpsel(0x12), mov_imm(0x62), get_sr(0x72), mov(0xD2)
+#
+# Reference: dougallj/applegpu, Mesa agx_pack.c
 
 # ============================================================================
 # Integer Add / Subtract (opcode 0x0E) — 8 bytes
+# iadd Rd, A, B [<< shift]
+# isub Rd, A, B (neg_bit64=1)
+# Encoding: opc=0x0E, L=0/1 both 8 bytes, sat bit 6
 # ============================================================================
 
-:iadd dst64_6, src64_a, src64_b is opc8_64=0x0E & Lbit64=0 & dst64_6 & src64_a & src64_b & neg64=0 {
-    dst64_6 = src64_a + src64_b;
+:iadd dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=0 & neg_bit64=0 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 {
+    dst_reg64 = srcA64 + srcB64;
 }
 
-:isub dst64_6, src64_a, src64_b is opc8_64=0x0E & Lbit64=0 & dst64_6 & src64_a & src64_b & neg64=1 {
-    dst64_6 = src64_a - src64_b;
+:iadd.sat dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=0 & neg_bit64=0 & alu_sat64=1 & dst_reg64 & srcA64 & srcB64 {
+    dst_reg64 = srcA64 + srcB64;
+}
+
+:isub dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=0 & neg_bit64=1 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 {
+    dst_reg64 = srcA64 - srcB64;
+}
+
+:isub.sat dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=0 & neg_bit64=1 & alu_sat64=1 & dst_reg64 & srcA64 & srcB64 {
+    dst_reg64 = srcA64 - srcB64;
+}
+
+# L=1 long forms (same size, but extended source encoding available)
+:iadd dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=1 & neg_bit64=0 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 {
+    dst_reg64 = srcA64 + srcB64;
+}
+
+:isub dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=1 & neg_bit64=1 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 {
+    dst_reg64 = srcA64 - srcB64;
 }
 
 # ============================================================================
 # Integer Multiply-Add (opcode 0x1E) — 8 bytes
+# imad Rd, A, B, C  =>  Rd = A * B + C
+# imsub Rd, A, B, C  =>  Rd = A * B - C (neg_bit64=1)
 # ============================================================================
 
-:imad dst64_6, src64_a, src64_b, src64_c is opc8_64=0x1E & Lbit64=0 & dst64_6 & src64_a & src64_b & src64_c {
-    dst64_6 = (src64_a * src64_b) + src64_c;
+:imad dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=0 & neg_bit64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = (srcA64 * srcB64) + srcC64;
+}
+
+:imsub dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=0 & neg_bit64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = (srcA64 * srcB64) - srcC64;
+}
+
+:imad dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=1 & neg_bit64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = (srcA64 * srcB64) + srcC64;
+}
+
+:imsub dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=1 & neg_bit64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = (srcA64 * srcB64) - srcC64;
 }
 
 # ============================================================================
-# Move Immediate 16-bit (opcode 0x62) — 4 bytes (short) / 6 bytes (long)
+# Bitfield Insert / Extract (opcode 0x2E) — 8 bytes
+# bfi, bfeil, extr, shlhi, shrhi, asr, asrh
 # ============================================================================
 
-:mov dst32_6, "#"^imm16_val is opc7_32=0x62 & Lbit32=0 & mov_fmt=0 & dst32_6 & imm16_val {
-    dst32_6 = zext(imm16_val:2);
+:bfi dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x2E & Lbit64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = agx_bfi(srcA64, srcB64, srcC64);
+}
+
+:bfi dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x2E & Lbit64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = agx_bfi(srcA64, srcB64, srcC64);
 }
 
 # ============================================================================
-# Move Immediate 32-bit (opcode 0x62, fmt=1) — 6 bytes (short) / 8 bytes (long)
+# Move Immediate 16-bit (opcode 0x62, fmt=0) — 4 bytes short / 6 bytes long
+# mov_imm16 Rd, #imm16
 # ============================================================================
 
-:mov dst48_6, "#"^imm32_lo is opc7_48=0x62 & Lbit48=0 & dst48_6 & imm32_lo {
-    dst48_6 = imm32_lo:4;
+:mov dst_reg32, "#"^imm16_32 is opc7_32=0x62 & Lbit32=0 & mov_fmt32=0 & dst_reg32 & imm16_32 {
+    dst_reg32 = zext(imm16_32:2);
+}
+
+:mov dst_reg48, "#"^srcA_val48 is opc7_48=0x62 & Lbit48=1 & dst_reg48 & srcA_val48 & srcA_typ48 {
+    dst_reg48 = zext(srcA_val48:1);
+}
+
+# ============================================================================
+# Move Immediate 32-bit (opcode 0x62, fmt=1) — 6 bytes short / 8 bytes long
+# mov_imm32 Rd, #imm32
+# ============================================================================
+
+:mov dst_reg48, "#"^imm32_48 is opc7_48=0x62 & Lbit48=0 & dst_reg48 & imm32_48 {
+    dst_reg48 = imm32_48:4;
+}
+
+:mov dst_reg64, "#"^imm32_64 is opc7_64=0x62 & Lbit64=1 & dst_reg64 & imm32_64 {
+    dst_reg64 = imm32_64:4;
 }
 
 # ============================================================================
 # Get Special Register (opcode 0x72) — 4 bytes
+# get_sr Rd, srN
 # ============================================================================
 
-:get_sr dst32_6, sr_index is opc7_32=0x72 & dst32_6 & sr_index {
-    dst32_6 = sr_index;
+:get_sr dst_reg32, sr_idx32 is opc7_32=0x72 & Lbit32=0 & dst_reg32 & sr_idx32 {
+    dst_reg32 = sr_idx32;
 }
 
 # ============================================================================
-# Move Register (opcode 0xD2) — varies
-# Note: mov is often encoded as iadd Rd, Rs, #0
+# Type Conversion (opcode 0x3E) — 6 bytes
+# convert Rd, Src, mode
+# int<->float, size changes, rounding modes
+# ============================================================================
+
+:convert dst_reg48, srcA48 is opc6_48=0x3E & Lbit48=0 & dst_reg48 & srcA48 & srcB_val48 {
+    dst_reg48 = agx_convert(srcA48, srcB_val48:1);
+}
+
+:convert dst_reg48, srcA48 is opc6_48=0x3E & Lbit48=1 & dst_reg48 & srcA48 & srcB_val48 {
+    dst_reg48 = agx_convert(srcA48, srcB_val48:1);
+}
+
+# ============================================================================
+# Integer Unary Operations (opcode 0x3E with function code) — 6 bytes
+# bitrev, popcount, ffs
+# Differentiated from convert by upper bits
 # ============================================================================
 
 # ============================================================================
-# Bitwise Operations (opcode 0x7E) — 6 bytes
-# Truth-table based bitwise: output bit = truth_table[A,B,C]
-# Encodes AND, OR, XOR, BIC, etc. via 8-bit truth table
+# Bitwise Operations / Truth Table (opcode 0x7E) — 6 bytes
+# bitop Rd, A, B, C, truth_table
+# Output bit = truth_table[{C,B,A}]
+# Encodes AND, OR, XOR, NAND, NOR, BIC, NOT, MOV via truth table
+# ============================================================================
+
+:bitop dst_reg48, srcA48, srcB48, "#"^truth_tab48 is opc6_48=0x7E & Lbit48=0 & dst_reg48 & srcA48 & srcB48 & truth_tab48 {
+    dst_reg48 = agx_bitop(srcA48, srcB48, truth_tab48:1);
+}
+
+:bitop dst_reg48, srcA48, srcB48, "#"^truth_tab48 is opc6_48=0x7E & Lbit48=1 & dst_reg48 & srcA48 & srcB48 & truth_tab48 {
+    dst_reg48 = agx_bitop(srcA48, srcB48, truth_tab48:1);
+}
+
+# ============================================================================
+# Interleave (opcode 0x3E, subop) — 6 bytes
+# intl Rd, A, B — interleave bits of A and B
 # ============================================================================
 
 # ============================================================================
-# Integer Compare-Select (opcode 0x12) — 8 bytes
+# Integer Compare-Select (opcode 0x12) — 8 bytes short / 10 bytes long
 # icmpsel Rd, A, B, C, D, cond => Rd = (A cond B) ? C : D
 # ============================================================================
 
+:icmpsel dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x12 & Lbit64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = agx_icmpsel(srcA64, srcB64, srcC64);
+}
+
+:icmpsel dst_reg80, srcA80, srcB80, srcC80, srcD80 is opc8_80=0x12 & Lbit80=1 & dst_reg80 & srcA80 & srcB80 & srcC80 & srcD80 {
+    dst_reg80 = agx_icmpsel(srcA80, srcB80, srcC80, srcD80);
+}
+
 # ============================================================================
-# Catch-all for unknown ALU instructions
+# SIMD Ballot (opcode 0x12 variant)
+# icmp_ballot — compare and ballot across SIMD group
 # ============================================================================

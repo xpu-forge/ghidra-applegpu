@@ -1,23 +1,37 @@
 # Apple GPU (AGX) — Memory Instructions
 #
-# Device (global) load/store, local (threadgroup) load/store,
-# stack load/store, atomics, uniform store.
-# Reference: dougallj/applegpu (DeviceLoadInstructionDesc, etc.)
+# Opcodes: device_load(0x05), device_store(0x45),
+#          local_load(0x69), local_store(0x29),
+#          stack_load(0x35), stack_store(0xB5),
+#          atomic(0x15), local_atomic(0x65),
+#          uniform_store(0xC5)
 #
 # Memory model:
-#   - Device memory: 64-bit address (register pair), GPU-global
-#   - Local memory: 16-bit address, per-threadgroup shared memory
-#   - Stack memory: per-thread private stack
-#   - Tile memory: per-tile (fragment shader)
+#   Device: 64-bit address (register pair base + offset), GPU-global
+#   Local:  16-bit address, per-threadgroup shared memory
+#   Stack:  per-thread private stack
+#   Tile:   per-tile fragment shader storage
+#
+# Reference: dougallj/applegpu, Mesa agx_pack.c
 
 # ============================================================================
-# Device Load (opcode 0x05) — 8 bytes
+# Device Load (opcode 0x05) — 6 bytes short / 8 bytes long
 # device_load Rd, [Rbase + offset], format, mask
-# Base address is 64-bit from register pair
+#
+# Format (bits 7-8): i8=0, i16=1, i32=2, f16=3
+# Mask (bits 36-39): channel selection (up to 4 channels)
+# Base: 64-bit from register pair
+# Scoreboard: bits 60-63
 # ============================================================================
 
-:device_load dst64_6 is opc8_64=0x05 & dst64_6 & src64_a & mem_fmt & mem_mask {
-    dst64_6 = device_load(src64_a:4, mem_fmt:1, mem_mask:1);
+# Short form (6 bytes)
+:device_load mem_reg48 is opc8_48=0x05 & Lbit48=0 & mem_reg48 & mem_fmt48 & mem_base_lo48 & mem_base_typ48 {
+    mem_reg48 = agx_device_load(mem_base_lo48:1, mem_fmt48:1);
+}
+
+# Long form (8 bytes)
+:device_load dev_reg64 is opc8_64=0x05 & Lbit64=1 & dev_reg64 & mem_fmt64 & dev_base_lo64 & dev_base_typ64 & mem_mask64 {
+    dev_reg64 = agx_device_load(dev_base_lo64:1, mem_fmt64:1, mem_mask64:1);
 }
 
 # ============================================================================
@@ -25,50 +39,113 @@
 # device_store Rs, [Rbase + offset], format, mask
 # ============================================================================
 
-:device_store dst64_6 is opc8_64=0x45 & dst64_6 & src64_a & mem_fmt & mem_mask {
-    device_store(dst64_6, src64_a:4, mem_fmt:1, mem_mask:1);
+:device_store dev_reg64 is opc8_64=0x45 & Lbit64=0 & dev_reg64 & mem_fmt64 & dev_base_lo64 & dev_base_typ64 & mem_mask64 {
+    agx_device_store(dev_reg64, dev_base_lo64:1, mem_fmt64:1, mem_mask64:1);
+}
+
+:device_store dev_reg64 is opc8_64=0x45 & Lbit64=1 & dev_reg64 & mem_fmt64 & dev_base_lo64 & dev_base_typ64 & mem_mask64 {
+    agx_device_store(dev_reg64, dev_base_lo64:1, mem_fmt64:1, mem_mask64:1);
 }
 
 # ============================================================================
-# Stack Load (opcode 0x35) — 6 bytes (short) / 8 bytes (long)
+# Stack Load (opcode 0x35) — 6 bytes short / 8 bytes long
 # stack_load Rd, [sp + offset], format
 # ============================================================================
 
-:stack_load dst48_6 is opc8_48=0x35 & Lbit48=0 & dst48_6 {
-    dst48_6 = stack_load(0:2);
+:stack_load mem_reg48 is opc8_48=0x35 & Lbit48=0 & mem_reg48 & mem_fmt48 {
+    mem_reg48 = agx_stack_load(mem_fmt48:1);
+}
+
+:stack_load dev_reg64 is opc8_64=0x35 & Lbit64=1 & dev_reg64 & mem_fmt64 {
+    dev_reg64 = agx_stack_load(mem_fmt64:1);
 }
 
 # ============================================================================
-# Stack Store (opcode 0xB5) — 6 bytes (short) / 8 bytes (long)
+# Stack Store (opcode 0xB5) — 6 bytes short / 8 bytes long
 # stack_store Rs, [sp + offset], format
 # ============================================================================
 
-:stack_store dst48_6 is opc8_48=0xB5 & Lbit48=0 & dst48_6 {
-    stack_store(dst48_6, 0:2);
+:stack_store mem_reg48 is opc8_48=0xB5 & Lbit48=0 & mem_reg48 & mem_fmt48 {
+    agx_stack_store(mem_reg48, mem_fmt48:1);
+}
+
+:stack_store dev_reg64 is opc8_64=0xB5 & Lbit64=1 & dev_reg64 & mem_fmt64 {
+    agx_stack_store(dev_reg64, mem_fmt64:1);
 }
 
 # ============================================================================
-# Local (Threadgroup) Load (opcode 0x69) — 4-6 bytes
-# local_load Rd, [local_addr]
+# Local (Threadgroup) Load (opcode 0x69) — 6 bytes short / 8 bytes long
+# local_load Rd, [local_base + index]
+# 16-bit local address space
 # ============================================================================
 
+:local_load mem_reg48 is opc8_48=0x69 & Lbit48=0 & mem_reg48 & local_base48 {
+    mem_reg48 = agx_local_load(local_base48:1);
+}
+
+:local_load dev_reg64 is opc8_64=0x69 & Lbit64=1 & dev_reg64 {
+    dev_reg64 = agx_local_load(0:1);
+}
+
 # ============================================================================
-# Local (Threadgroup) Store (opcode 0x29) — 4-6 bytes
-# local_store Rs, [local_addr]
+# Local (Threadgroup) Store (opcode 0x29) — 6 bytes short / 8 bytes long
+# local_store Rs, [local_base + index]
 # ============================================================================
+
+:local_store mem_reg48 is opc8_48=0x29 & Lbit48=0 & mem_reg48 & local_base48 {
+    agx_local_store(mem_reg48, local_base48:1);
+}
+
+:local_store dev_reg64 is opc8_64=0x29 & Lbit64=1 & dev_reg64 {
+    agx_local_store(dev_reg64, 0:1);
+}
 
 # ============================================================================
 # Atomic (opcode 0x15) — 8 bytes
 # atomic Rd, [Rbase + offset], Rs, op
-# Operations: add, sub, xchg, cmpxchg, min, max, and, or, xor
+# Operations: add(0), sub(1), xchg(2), cmpxchg(3),
+#            umin(4), imin(5), umax(6), imax(7),
+#            and(8), or(9), xor(10)
 # ============================================================================
+
+:atomic dev_reg64, srcA64, srcB64 is opc8_64=0x15 & Lbit64=0 & dev_reg64 & srcA64 & srcB64 & atomic_opc64 {
+    dev_reg64 = agx_atomic(srcA64, srcB64, atomic_opc64:1);
+}
+
+:atomic dev_reg64, srcA64, srcB64 is opc8_64=0x15 & Lbit64=1 & dev_reg64 & srcA64 & srcB64 & atomic_opc64 {
+    dev_reg64 = agx_atomic(srcA64, srcB64, atomic_opc64:1);
+}
 
 # ============================================================================
 # Local Atomic (opcode 0x65) — 6 bytes
 # local_atomic Rd, [local_addr], Rs, op
 # ============================================================================
 
+:local_atomic mem_reg48, srcA48 is opc8_48=0x65 & Lbit48=0 & mem_reg48 & srcA48 {
+    mem_reg48 = agx_local_atomic(srcA48);
+}
+
+:local_atomic mem_reg48, srcA48 is opc8_48=0x65 & Lbit48=1 & mem_reg48 & srcA48 {
+    mem_reg48 = agx_local_atomic(srcA48);
+}
+
 # ============================================================================
 # Uniform Store (opcode 0xC5) — 8 bytes
-# Stores to uniform register file (rare, used by driver)
+# Stores to uniform register file (rare, used by driver/runtime)
+# ============================================================================
+
+:uniform_store dev_reg64, srcA64 is opc8_64=0xC5 & Lbit64=0 & dev_reg64 & srcA64 {
+    agx_uniform_store(dev_reg64, srcA64);
+}
+
+:uniform_store dev_reg64, srcA64 is opc8_64=0xC5 & Lbit64=1 & dev_reg64 & srcA64 {
+    agx_uniform_store(dev_reg64, srcA64);
+}
+
+# ============================================================================
+# Stack Adjust (opcode varies) — adjusts stack pointer
+# ============================================================================
+
+# ============================================================================
+# Async Load/Store — asynchronous DMA-style memory operations
 # ============================================================================

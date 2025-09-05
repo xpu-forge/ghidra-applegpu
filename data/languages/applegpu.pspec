@@ -6,15 +6,19 @@
   </properties>
   <programcounter register="pc"/>
   <register_data>
-    <!-- Execution mask depth counter (r0l) -->
-    <register name="r0l" group="GPR16"/>
-    <!-- Special registers with known names -->
+    <!-- Execution mask state -->
+    <register name="exec_mask" hidden="true"/>
+    <register name="exec_depth" hidden="true"/>
+    <!-- Special registers with human-readable names -->
     <register name="sr0"  group="SR" rename="threadgroup_position_in_grid.x"/>
     <register name="sr2"  group="SR" rename="threadgroup_position_in_grid.y"/>
     <register name="sr4"  group="SR" rename="threadgroup_position_in_grid.z"/>
     <register name="sr6"  group="SR" rename="threads_per_threadgroup.x"/>
     <register name="sr8"  group="SR" rename="threads_per_threadgroup.y"/>
     <register name="sr10" group="SR" rename="threads_per_threadgroup.z"/>
+    <register name="sr20" group="SR" rename="threadgroups_per_grid.x"/>
+    <register name="sr22" group="SR" rename="threadgroups_per_grid.y"/>
+    <register name="sr24" group="SR" rename="threadgroups_per_grid.z"/>
     <register name="sr48" group="SR" rename="thread_position_in_threadgroup.x"/>
     <register name="sr50" group="SR" rename="thread_position_in_threadgroup.y"/>
     <register name="sr52" group="SR" rename="thread_index_in_simdgroup"/>
@@ -26,5 +30,9 @@
     <register name="sr80" group="SR" rename="thread_position_in_grid.x"/>
     <register name="sr82" group="SR" rename="thread_position_in_grid.y"/>
     <register name="sr84" group="SR" rename="thread_position_in_grid.z"/>
+    <register name="sr100" group="SR" rename="dispatch_threads_per_threadgroup.x"/>
+    <register name="sr102" group="SR" rename="dispatch_threads_per_threadgroup.y"/>
+    <register name="sr104" group="SR" rename="dispatch_threads_per_threadgroup.z"/>
+    <register name="sr124" group="SR" rename="active_thread_index_in_quad"/>
   </register_data>
 </processor_spec>

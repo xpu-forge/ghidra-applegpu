@@ -1,92 +1,174 @@
 # Apple GPU (AGX) — Floating-Point Instructions
 #
-# FP add, multiply, fused multiply-add, unary operations.
-# Reference: dougallj/applegpu (FAddInstructionDesc, FMulInstructionDesc, etc.)
+# Opcodes: fadd32(0x2A), fmul32(0x1A), ffma32(0x3A), funop(0x0A),
+#          fadd16(0x26), fmul16(0x16), ffma16(0x36),
+#          fcmpsel(0x02)
+#
+# Float source modifiers (bits [mod]):
+#   00 = none, 01 = abs, 10 = neg, 11 = neg(abs())
+#
+# Reference: dougallj/applegpu, Mesa agx_pack.c
 
 # ============================================================================
-# Float Unary Operations (opcode 0x0A) — 4 bytes (short) / 6 bytes (long)
-# floor, ceil, trunc, rint, rcp, rsqrt, sin, cos, log2, exp2, sqrt, dfdx, dfdy
+# Float Unary Operations (opcode 0x0A) — 4 bytes short / 6 bytes long
+# funop Rd, Src, func
+# Functions: floor(0), ceil(16), trunc(32), roundeven(48),
+#           rcp(8), rsqrt(9), sin_pt_1(10), log2(12), exp2(13),
+#           sin_pt_2(14), dfdx(4), dfdy(6), sqrt(special)
+# Function code in bits 26-31 (short) or extended (long)
 # ============================================================================
 
-# Short form (4 bytes, L=0)
-:funop dst32_6, src32_a is opc6_32=0x0A & Lbit32=0 & dst32_6 & src32_a {
-    dst32_6 = src32_a;
+# Short form (4 bytes, L=0) — function in bits 26-31
+:floor dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x00 & dst_reg32 & srcA32 {
+    dst_reg32 = agx_floor(srcA32);
+}
+
+:ceil dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x10 & dst_reg32 & srcA32 {
+    dst_reg32 = agx_ceil(srcA32);
+}
+
+:trunc dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x20 & dst_reg32 & srcA32 {
+    dst_reg32 = agx_trunc(srcA32);
+}
+
+:roundeven dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x30 & dst_reg32 & srcA32 {
+    dst_reg32 = agx_roundeven(srcA32);
+}
+
+:rcp dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x08 & dst_reg32 & srcA32 {
+    dst_reg32 = agx_rcp(srcA32);
+}
+
+:rsqrt dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x09 & dst_reg32 & srcA32 {
+    dst_reg32 = agx_rsqrt(srcA32);
+}
+
+:sin_pt_1 dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x0A & dst_reg32 & srcA32 {
+    dst_reg32 = agx_sin_pt_1(srcA32);
+}
+
+:log2 dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x0C & dst_reg32 & srcA32 {
+    dst_reg32 = agx_log2(srcA32);
+}
+
+:exp2 dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x0D & dst_reg32 & srcA32 {
+    dst_reg32 = agx_exp2(srcA32);
+}
+
+:sin_pt_2 dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x0E & dst_reg32 & srcA32 {
+    dst_reg32 = agx_sin_pt_2(srcA32);
+}
+
+:dfdx dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x04 & dst_reg32 & srcA32 {
+    dst_reg32 = agx_dfdx(srcA32);
+}
+
+:dfdy dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & funop_code32=0x06 & dst_reg32 & srcA32 {
+    dst_reg32 = agx_dfdy(srcA32);
+}
+
+# Catch-all for unknown funop codes (short form)
+:funop dst_reg32, srcA32 is opc6_32=0x0A & Lbit32=0 & dst_reg32 & srcA32 {
+    dst_reg32 = srcA32;
+}
+
+# Long forms (6 bytes, L=1)
+:floor dst_reg48, srcA48 is opc6_48=0x0A & Lbit48=1 & dst_reg48 & srcA48 & srcA_mod48=0 & srcB_val48=0x00 {
+    dst_reg48 = agx_floor(srcA48);
+}
+
+:funop dst_reg48, srcA48 is opc6_48=0x0A & Lbit48=1 & dst_reg48 & srcA48 {
+    dst_reg48 = srcA48;
 }
 
 # ============================================================================
-# Float Multiply 32-bit (opcode 0x1A) — 4 bytes (short) / 6 bytes (long)
+# Float Multiply 32-bit (opcode 0x1A) — 4 bytes short / 6 bytes long
+# fmul Rd, A, B => Rd = A * B
 # ============================================================================
 
-# Short form (4 bytes, L=0)
-:fmul dst32_6, src32_a is opc6_32=0x1A & Lbit32=0 & dst32_6 & src32_a {
-    local a:4 = src32_a;
-    dst32_6 = a;  # Simplified — full float multiply P-code TBD
+# Short form (4 bytes, L=0) — single source (B implied as 1.0 or from encoding)
+:fmul dst_reg32, srcA32 is opc6_32=0x1A & Lbit32=0 & dst_reg32 & srcA32 {
+    dst_reg32 = srcA32;
 }
 
-# Long form (6 bytes, L=1)
-:fmul dst48_6, src48_a, src48_b is opc6_48=0x1A & Lbit48=1 & dst48_6 & src48_a & src48_b {
-    local a:4 = src48_a;
-    local b:4 = src48_b;
-    dst48_6 = a;  # Simplified
-}
-
-# ============================================================================
-# Float Add 32-bit (opcode 0x2A) — 4 bytes (short) / 6 bytes (long)
-# ============================================================================
-
-# Short form (4 bytes, L=0)
-:fadd dst32_6, src32_a is opc6_32=0x2A & Lbit32=0 & dst32_6 & src32_a {
-    local a:4 = src32_a;
-    dst32_6 = a;
-}
-
-# Long form (6 bytes, L=1)
-:fadd dst48_6, src48_a, src48_b is opc6_48=0x2A & Lbit48=1 & dst48_6 & src48_a & src48_b {
-    local a:4 = src48_a;
-    local b:4 = src48_b;
-    dst48_6 = a + b;
+# Long form (6 bytes, L=1) — two explicit sources
+:fmul dst_reg48, srcA48, srcB48 is opc6_48=0x1A & Lbit48=1 & dst_reg48 & srcA48 & srcB48 {
+    dst_reg48 = f* srcA48 srcB48;
 }
 
 # ============================================================================
-# Float Fused Multiply-Add 32-bit (opcode 0x3A) — 6 bytes (short) / 8 bytes (long)
+# Float Add 32-bit (opcode 0x2A) — 4 bytes short / 6 bytes long
+# fadd Rd, A, B => Rd = A + B
+# ============================================================================
+
+:fadd dst_reg32, srcA32 is opc6_32=0x2A & Lbit32=0 & dst_reg32 & srcA32 {
+    dst_reg32 = srcA32;
+}
+
+:fadd dst_reg48, srcA48, srcB48 is opc6_48=0x2A & Lbit48=1 & dst_reg48 & srcA48 & srcB48 {
+    dst_reg48 = f+ srcA48 srcB48;
+}
+
+# ============================================================================
+# Float Fused Multiply-Add 32-bit (opcode 0x3A) — 6 bytes short / 8 bytes long
 # ffma Rd, A, B, C => Rd = A * B + C
 # ============================================================================
 
-# Short form (6 bytes, L=0)
-:ffma dst48_6, src48_a, src48_b is opc6_48=0x3A & Lbit48=0 & dst48_6 & src48_a & src48_b {
-    local a:4 = src48_a;
-    local b:4 = src48_b;
-    dst48_6 = a;  # Simplified — FMA needs 3 sources
+:ffma dst_reg48, srcA48, srcB48 is opc6_48=0x3A & Lbit48=0 & dst_reg48 & srcA48 & srcB48 {
+    dst_reg48 = srcA48;
 }
 
-# Long form (8 bytes, L=1)
-:ffma dst64_6, src64_a, src64_b, src64_c is opc6_64=0x3A & Lbit64=1 & dst64_6 & src64_a & src64_b & src64_c {
-    local a:4 = src64_a;
-    local b:4 = src64_b;
-    local c:4 = src64_c;
-    dst64_6 = a;  # Simplified
+:ffma dst_reg64, srcA64, srcB64, srcC64 is opc6_64=0x3A & Lbit64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    local prod:4 = f* srcA64 srcB64;
+    dst_reg64 = f+ prod srcC64;
 }
 
 # ============================================================================
-# Half-precision (float16) operations
+# Float16 Multiply (opcode 0x16) — 4 bytes short / 6 bytes long
 # ============================================================================
 
-# Float16 Multiply (opcode 0x16) — 4 bytes (short) / 6 bytes (long)
-:hmul dst32_6, src32_a is opc6_32=0x16 & Lbit32=0 & dst32_6 & src32_a {
-    dst32_6 = src32_a;
+:hmul dst_reg32, srcA32 is opc6_32=0x16 & Lbit32=0 & dst_reg32 & srcA32 {
+    dst_reg32 = srcA32;
 }
 
-# Float16 Add (opcode 0x26) — 4 bytes (short) / 6 bytes (long)
-:hadd dst32_6, src32_a is opc6_32=0x26 & Lbit32=0 & dst32_6 & src32_a {
-    dst32_6 = src32_a;
-}
-
-# Float16 FMA (opcode 0x36) — 6 bytes (short) / 8 bytes (long)
-:hfma dst48_6, src48_a, src48_b is opc6_48=0x36 & Lbit48=0 & dst48_6 & src48_a & src48_b {
-    dst48_6 = src48_a;
+:hmul dst_reg48, srcA48, srcB48 is opc6_48=0x16 & Lbit48=1 & dst_reg48 & srcA48 & srcB48 {
+    dst_reg48 = f* srcA48 srcB48;
 }
 
 # ============================================================================
-# Float Compare-Select (opcode 0x02) — 8 bytes / 10 bytes
+# Float16 Add (opcode 0x26) — 4 bytes short / 6 bytes long
+# ============================================================================
+
+:hadd dst_reg32, srcA32 is opc6_32=0x26 & Lbit32=0 & dst_reg32 & srcA32 {
+    dst_reg32 = srcA32;
+}
+
+:hadd dst_reg48, srcA48, srcB48 is opc6_48=0x26 & Lbit48=1 & dst_reg48 & srcA48 & srcB48 {
+    dst_reg48 = f+ srcA48 srcB48;
+}
+
+# ============================================================================
+# Float16 FMA (opcode 0x36) — 6 bytes short / 8 bytes long
+# ============================================================================
+
+:hfma dst_reg48, srcA48, srcB48 is opc6_48=0x36 & Lbit48=0 & dst_reg48 & srcA48 & srcB48 {
+    dst_reg48 = srcA48;
+}
+
+:hfma dst_reg64, srcA64, srcB64, srcC64 is opc6_64=0x36 & Lbit64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    local prod:4 = f* srcA64 srcB64;
+    dst_reg64 = f+ prod srcC64;
+}
+
+# ============================================================================
+# Float Compare-Select (opcode 0x02) — 8 bytes short / 10 bytes long
 # fcmpsel Rd, A, B, C, D, cond => Rd = (A cond B) ? C : D
 # ============================================================================
+
+:fcmpsel dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x02 & Lbit64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = agx_fcmpsel(srcA64, srcB64, srcC64);
+}
+
+:fcmpsel dst_reg80, srcA80, srcB80, srcC80, srcD80 is opc8_80=0x02 & Lbit80=1 & dst_reg80 & srcA80 & srcB80 & srcC80 & srcD80 {
+    dst_reg80 = agx_fcmpsel(srcA80, srcB80, srcC80, srcD80);
+}

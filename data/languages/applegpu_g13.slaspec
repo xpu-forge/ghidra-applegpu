@@ -7,7 +7,7 @@
 
 @define G13 ""
 
-# Base definitions: registers, address spaces, tokens, pcodeops
+# Base definitions: registers, address spaces, tokens, subtables, pcodeops
 @include "applegpu_base.sinc"
 
 # Instruction categories
@@ -18,12 +18,11 @@
 @include "applegpu_texture.sinc"
 
 # ============================================================================
-# Catch-all constructors
+# Catch-all: unknown 2-byte instruction
+# Prevents "unable to resolve constructor" for unimplemented opcodes.
 # ============================================================================
-# These prevent "unable to resolve constructor" errors for unimplemented opcodes.
-# Every instruction must be consumed — unknown bytes are displayed as UNKNOWN.
 
-:UNKNOWN is opc8 [opc8 > 0x00 & opc8 != 0x08 & opc8 != 0x14 & opc8 != 0x38 & opc8 != 0x88;] {
-    local tmp:2 = inst_start:2;
-    goto [tmp];
+:UNKNOWN op16 is op16 {
+    local unk:4 = inst_start;
+    goto [unk];
 }
