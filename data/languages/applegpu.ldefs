@@ -13,4 +13,28 @@
     <compiler name="default" spec="applegpu.cspec" id="default"/>
   </language>
 
+  <language processor="AppleGPU"
+           endian="little"
+           size="32"
+           variant="G14"
+           version="1.0"
+           slafile="applegpu_g14.sla"
+           processorspec="applegpu.pspec"
+           id="AppleGPU:LE:32:G14">
+    <description>Apple GPU G14 (M2/A15/A16) — AGX G14G</description>
+    <compiler name="default" spec="applegpu.cspec" id="default"/>
+  </language>
+
+  <language processor="AppleGPU"
+           endian="little"
+           size="32"
+           variant="G15"
+           version="1.0"
+           slafile="applegpu_g15.sla"
+           processorspec="applegpu.pspec"
+           id="AppleGPU:LE:32:G15">
+    <description>Apple GPU G15/G16 (M3/M4/A17 Pro) — AGX G15+</description>
+    <compiler name="default" spec="applegpu.cspec" id="default"/>
+  </language>
+
 </language_definitions>

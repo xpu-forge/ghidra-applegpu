@@ -1,0 +1,49 @@
+# Apple GPU G15/G16 (M3/A17 Pro) — Sleigh Specification
+#
+# AGX G15/G16 ISA — extends G14 with mesh shading and ray tracing.
+#
+# Differences from G14:
+#   - Mesh shader instructions (mesh dispatch, task output)
+#   - Ray tracing instructions (ray query, intersection)
+#   - Enhanced texture instructions
+#   - Hardware ray accelerator interface
+#   - Core ISA remains backward-compatible
+
+@define G15 ""
+
+# Base definitions (shared)
+@include "applegpu_base.sinc"
+
+# All instruction categories (shared constructors)
+@include "applegpu_alu.sinc"
+@include "applegpu_float.sinc"
+@include "applegpu_flow.sinc"
+@include "applegpu_memory.sinc"
+@include "applegpu_texture.sinc"
+
+# ============================================================================
+# G15-specific: Mesh Shading
+# ============================================================================
+
+# mesh_dispatch — dispatch mesh shader threadgroups
+# set_mesh_outputs — declare mesh output counts
+# (exact encoding TBD via hardware testing)
+
+# ============================================================================
+# G15-specific: Ray Tracing
+# ============================================================================
+
+# ray_query_init — initialize ray query
+# ray_query_proceed — advance ray traversal
+# ray_query_commit — commit intersection result
+# ray_query_abort — abort ray query
+# (exact encoding TBD via hardware testing)
+
+# ============================================================================
+# Catch-all
+# ============================================================================
+
+:UNKNOWN op16 is op16 {
+    local unk:4 = inst_start;
+    goto [unk];
+}
