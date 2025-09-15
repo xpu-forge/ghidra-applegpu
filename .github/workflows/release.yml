@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ghidra-version: ['11.3']
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Download Ghidra ${{ matrix.ghidra-version }}
+      run: |
+        wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${{ matrix.ghidra-version }}_build/ghidra_${{ matrix.ghidra-version }}_PUBLIC.zip" -O ghidra.zip
+        unzip -q ghidra.zip
+        echo "GHIDRA_INSTALL_DIR=$(pwd)/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
+
+    - name: Build extension
+      run: gradle buildExtension
+
+    - name: Generate SBOM (CycloneDX)
+      run: |
+        pip install cyclonedx-bom
+        cat > sbom.json << 'SBOM'
+        {
+          "bomFormat": "CycloneDX",
+          "specVersion": "1.4",
+          "version": 1,
+          "metadata": {
+            "component": {
+              "type": "application",
+              "name": "ghidra-applegpu",
+              "version": "${{ github.ref_name }}"
+            }
+          },
+          "components": [
+            {
+              "type": "application",
+              "name": "Ghidra",
+              "version": "${{ matrix.ghidra-version }}",
+              "purl": "pkg:github/NationalSecurityAgency/ghidra@${{ matrix.ghidra-version }}"
+            }
+          ]
+        }
+        SBOM
+
+    - name: Generate checksums
+      run: |
+        cd dist
+        sha256sum *.zip > SHA256SUMS
+        cat SHA256SUMS
+
+    - name: Generate attestation
+      uses: actions/attest-build-provenance@v2
+      with:
+        subject-path: 'dist/*.zip'
+
+    - name: Create release
+      uses: softprops/action-gh-release@v2
+      with:
+        files: |
+          dist/*.zip
+          dist/SHA256SUMS
+          sbom.json
+        generate_release_notes: true
+        draft: false
