@@ -1,21 +1,11 @@
 # Apple GPU (AGX) — Texture, Image, and Tile Instructions
 #
-# Opcodes: texture_sample(0x31), texture_load(0x71), image_write(0xF1),
-#          ld_tile(0x49), st_tile(0x09), iter(0x21), iterproj, ldcf,
-#          block_image_store(0xB1), sample_mask(0x7FC1), zs_emit(0x41),
-#          st_vary
-#
-# Texture encoding:
-#   Dimension (2 bits): tex1d=0, tex2d=1, tex3d=2, texcube=3
-#   LOD mode (2 bits): auto=0, zero=1, bias=2, level=3, gradient(ext)
-#   Gather, shadow, offset flags
-#   Coordinates, texture state, sampler state indices
+# All texture operations use proper source operand subtables for register display.
 #
 # Reference: dougallj/applegpu, Mesa agx_pack.c
 
 # ============================================================================
 # Texture Sample (opcode 0x31) — 8 bytes short / 10 bytes long
-# texture_sample Rd, coords, tex_state, sampler_state, dim, lod_mode
 # ============================================================================
 
 :texture_sample dev_reg64, srcA64, srcB64, srcC64 is opc8_64=0x31 & Lbit64=0 & dev_reg64 & srcA64 & srcB64 & srcC64 {
@@ -28,8 +18,6 @@
 
 # ============================================================================
 # Texture Load (opcode 0x71) — 8 bytes short / 10 bytes long
-# texture_load Rd, coords, tex_state, lod
-# No sampler — direct texel fetch
 # ============================================================================
 
 :texture_load dev_reg64, srcA64, srcB64, srcC64 is opc8_64=0x71 & Lbit64=0 & dev_reg64 & srcA64 & srcB64 & srcC64 {
@@ -41,13 +29,7 @@
 }
 
 # ============================================================================
-# Image Load (opcode 0x71, variant) — same encoding as texture_load
-# Used for reading storage textures / UAV
-# ============================================================================
-
-# ============================================================================
 # Image Write (opcode 0xF1) — 6 bytes short / 8 bytes long
-# image_write data, coords, tex_state, dim
 # ============================================================================
 
 :image_write mem_reg48, srcA48, srcB48 is opc8_48=0xF1 & Lbit48=0 & mem_reg48 & srcA48 & srcB48 {
@@ -60,7 +42,6 @@
 
 # ============================================================================
 # Block Image Store (opcode 0xB1) — 10 bytes
-# Stores an entire block of pixels (tiled rendering optimization)
 # ============================================================================
 
 :block_image_store dst_reg80, srcA80, srcB80 is opc8_80=0xB1 & dst_reg80 & srcA80 & srcB80 {
@@ -69,7 +50,6 @@
 
 # ============================================================================
 # Load Tile (opcode 0x49) — 8 bytes
-# ld_tile Rd, pixel_coords — fragment shader tile memory read
 # ============================================================================
 
 :ld_tile dev_reg64, srcA64 is opc8_64=0x49 & Lbit64=0 & dev_reg64 & srcA64 {
@@ -82,7 +62,6 @@
 
 # ============================================================================
 # Store Tile (opcode 0x09) — 8 bytes
-# st_tile data, pixel_coords — fragment shader tile memory write
 # ============================================================================
 
 :st_tile dev_reg64, srcA64 is opc8_64=0x09 & Lbit64=0 & dev_reg64 & srcA64 {
@@ -95,9 +74,7 @@
 
 # ============================================================================
 # Interpolation (opcode 0x21) — 8 bytes
-# iter Rd, vary_index — interpolate varying attribute at fragment position
-# iterproj — perspective-correct interpolation
-# ldcf — load coefficient
+# iter Rd, vary_index — interpolate varying attribute
 # ============================================================================
 
 :iter dev_reg64, srcA64 is opc8_64=0x21 & Lbit64=0 & dev_reg64 & srcA64 {
@@ -110,7 +87,6 @@
 
 # ============================================================================
 # Sample Mask (opcode 0x7FC1) — 6 bytes
-# Controls which samples are written in MSAA rendering
 # ============================================================================
 
 :sample_mask srcA48, srcB48 is op16_48=0x7FC1 & srcA48 & srcB48 {
@@ -119,18 +95,8 @@
 
 # ============================================================================
 # ZS Emit (opcode 0x41) — 4 bytes
-# Write depth/stencil values in fragment shader
 # ============================================================================
 
 :zs_emit srcA32 is opc8_32=0x41 & Lbit32=0 & srcA32 {
     agx_zs_emit(srcA32);
 }
-
-# ============================================================================
-# Store Varying (st_vary) — writes varying outputs from vertex shader
-# ============================================================================
-
-# ============================================================================
-# Texture/Sampler State Store — used by driver to configure texture units
-# tex_state_store, sampler_state_store
-# ============================================================================

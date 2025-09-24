@@ -1,15 +1,18 @@
 # Apple GPU (AGX) — ALU Integer Instructions
 #
 # Opcodes: iadd(0x0E), imad(0x1E), bfi(0x2E), convert(0x3E), bitop(0x7E),
-#          iunop(0x3E), icmpsel(0x12), mov_imm(0x62), get_sr(0x72), mov(0xD2)
+#          iunop(0x3E), icmpsel(0x12), mov_imm(0x62), get_sr(0x72), intl(0x3E)
+#
+# All constructors use the proper source subtables (srcA/B/C) that resolve
+# operands to register names (GPR, uniform, immediate, GPR64).
 #
 # Reference: dougallj/applegpu, Mesa agx_pack.c
 
 # ============================================================================
 # Integer Add / Subtract (opcode 0x0E) — 8 bytes
-# iadd Rd, A, B [<< shift]
-# isub Rd, A, B (neg_bit64=1)
-# Encoding: opc=0x0E, L=0/1 both 8 bytes, sat bit 6
+# iadd Rd, A, B [<< shift]  /  isub Rd, A, B (neg_bit64=1)
+# Saturation: alu_sat64=1
+# Both L=0 and L=1 are 8 bytes (extended source encoding in long form)
 # ============================================================================
 
 :iadd dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=0 & neg_bit64=0 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 {
@@ -28,12 +31,19 @@
     dst_reg64 = srcA64 - srcB64;
 }
 
-# L=1 long forms (same size, but extended source encoding available)
 :iadd dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=1 & neg_bit64=0 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 {
     dst_reg64 = srcA64 + srcB64;
 }
 
+:iadd.sat dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=1 & neg_bit64=0 & alu_sat64=1 & dst_reg64 & srcA64 & srcB64 {
+    dst_reg64 = srcA64 + srcB64;
+}
+
 :isub dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=1 & neg_bit64=1 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 {
+    dst_reg64 = srcA64 - srcB64;
+}
+
+:isub.sat dst_reg64, srcA64, srcB64 is opc8_64=0x0E & Lbit64=1 & neg_bit64=1 & alu_sat64=1 & dst_reg64 & srcA64 & srcB64 {
     dst_reg64 = srcA64 - srcB64;
 }
 
@@ -43,25 +53,41 @@
 # imsub Rd, A, B, C  =>  Rd = A * B - C (neg_bit64=1)
 # ============================================================================
 
-:imad dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=0 & neg_bit64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+:imad dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=0 & neg_bit64=0 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
     dst_reg64 = (srcA64 * srcB64) + srcC64;
 }
 
-:imsub dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=0 & neg_bit64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+:imad.sat dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=0 & neg_bit64=0 & alu_sat64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = (srcA64 * srcB64) + srcC64;
+}
+
+:imsub dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=0 & neg_bit64=1 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
     dst_reg64 = (srcA64 * srcB64) - srcC64;
 }
 
-:imad dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=1 & neg_bit64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+:imsub.sat dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=0 & neg_bit64=1 & alu_sat64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = (srcA64 * srcB64) - srcC64;
+}
+
+:imad dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=1 & neg_bit64=0 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
     dst_reg64 = (srcA64 * srcB64) + srcC64;
 }
 
-:imsub dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=1 & neg_bit64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+:imad.sat dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=1 & neg_bit64=0 & alu_sat64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = (srcA64 * srcB64) + srcC64;
+}
+
+:imsub dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=1 & neg_bit64=1 & alu_sat64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
+    dst_reg64 = (srcA64 * srcB64) - srcC64;
+}
+
+:imsub.sat dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x1E & Lbit64=1 & neg_bit64=1 & alu_sat64=1 & dst_reg64 & srcA64 & srcB64 & srcC64 {
     dst_reg64 = (srcA64 * srcB64) - srcC64;
 }
 
 # ============================================================================
-# Bitfield Insert / Extract (opcode 0x2E) — 8 bytes
-# bfi, bfeil, extr, shlhi, shrhi, asr, asrh
+# Bitfield Insert / Extract / Shift (opcode 0x2E) — 8 bytes
+# bfi, bfeil, extr, asr, shlhi, shrhi, asrh
 # ============================================================================
 
 :bfi dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x2E & Lbit64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
@@ -74,20 +100,18 @@
 
 # ============================================================================
 # Move Immediate 16-bit (opcode 0x62, fmt=0) — 4 bytes short / 6 bytes long
-# mov_imm16 Rd, #imm16
 # ============================================================================
 
 :mov dst_reg32, "#"^imm16_32 is opc7_32=0x62 & Lbit32=0 & mov_fmt32=0 & dst_reg32 & imm16_32 {
     dst_reg32 = zext(imm16_32:2);
 }
 
-:mov dst_reg48, "#"^srcA_val48 is opc7_48=0x62 & Lbit48=1 & dst_reg48 & srcA_val48 & srcA_typ48 {
-    dst_reg48 = zext(srcA_val48:1);
+:mov dst_reg48, srcA48 is opc7_48=0x62 & Lbit48=1 & dst_reg48 & srcA48 {
+    dst_reg48 = srcA48;
 }
 
 # ============================================================================
 # Move Immediate 32-bit (opcode 0x62, fmt=1) — 6 bytes short / 8 bytes long
-# mov_imm32 Rd, #imm32
 # ============================================================================
 
 :mov dst_reg48, "#"^imm32_48 is opc7_48=0x62 & Lbit48=0 & dst_reg48 & imm32_48 {
@@ -100,7 +124,7 @@
 
 # ============================================================================
 # Get Special Register (opcode 0x72) — 4 bytes
-# get_sr Rd, srN
+# get_sr Rd, srN — read thread/threadgroup/grid ID registers
 # ============================================================================
 
 :get_sr dst_reg32, sr_idx32 is opc7_32=0x72 & Lbit32=0 & dst_reg32 & sr_idx32 {
@@ -109,29 +133,45 @@
 
 # ============================================================================
 # Type Conversion (opcode 0x3E) — 6 bytes
-# convert Rd, Src, mode
-# int<->float, size changes, rounding modes
+# convert Rd, Src, mode — int↔float, size changes, rounding modes
 # ============================================================================
 
-:convert dst_reg48, srcA48 is opc6_48=0x3E & Lbit48=0 & dst_reg48 & srcA48 & srcB_val48 {
-    dst_reg48 = agx_convert(srcA48, srcB_val48:1);
+:convert dst_reg48, srcA48, srcB48 is opc6_48=0x3E & Lbit48=0 & dst_reg48 & srcA48 & srcB48 {
+    dst_reg48 = agx_convert(srcA48, srcB48);
 }
 
-:convert dst_reg48, srcA48 is opc6_48=0x3E & Lbit48=1 & dst_reg48 & srcA48 & srcB_val48 {
-    dst_reg48 = agx_convert(srcA48, srcB_val48:1);
+:convert dst_reg48, srcA48, srcB48 is opc6_48=0x3E & Lbit48=1 & dst_reg48 & srcA48 & srcB48 {
+    dst_reg48 = agx_convert(srcA48, srcB48);
 }
 
 # ============================================================================
 # Integer Unary Operations (opcode 0x3E with function code) — 6 bytes
-# bitrev, popcount, ffs
-# Differentiated from convert by upper bits
+# bitrev Rd, Src — reverse bits
+# popcount Rd, Src — count set bits
+# ffs Rd, Src — find first set bit
+# Differentiated from convert by bits 26-27
 # ============================================================================
+
+# bitrev (code=0x01 in bits 26-27)
+:bitrev dst_reg48, srcA48 is opc6_48=0x3E & Lbit48=0 & srcA_mod48=0b01 & dst_reg48 & srcA48 {
+    dst_reg48 = agx_bitrev(srcA48);
+}
+
+# popcount (code=0x10 in bits 26-27)
+:popcount dst_reg48, srcA48 is opc6_48=0x3E & Lbit48=0 & srcA_mod48=0b10 & dst_reg48 & srcA48 {
+    dst_reg48 = agx_popcount(srcA48);
+}
+
+# ffs (code=0x11 in bits 26-27)
+:ffs dst_reg48, srcA48 is opc6_48=0x3E & Lbit48=0 & srcA_mod48=0b11 & dst_reg48 & srcA48 {
+    dst_reg48 = agx_ffs(srcA48);
+}
 
 # ============================================================================
 # Bitwise Operations / Truth Table (opcode 0x7E) — 6 bytes
 # bitop Rd, A, B, C, truth_table
 # Output bit = truth_table[{C,B,A}]
-# Encodes AND, OR, XOR, NAND, NOR, BIC, NOT, MOV via truth table
+# Encodes AND (0x80), OR (0xFE), XOR (0x7E), BIC (0x02), NOT (0x0F), MOV (0xF0)
 # ============================================================================
 
 :bitop dst_reg48, srcA48, srcB48, "#"^truth_tab48 is opc6_48=0x7E & Lbit48=0 & dst_reg48 & srcA48 & srcB48 & truth_tab48 {
@@ -142,6 +182,10 @@
     dst_reg48 = agx_bitop(srcA48, srcB48, truth_tab48:1);
 }
 
+# Common truth table aliases for readability
+# AND = 0x80, OR = 0xFE, XOR = 0x7E, BIC = 0x02, NOT = 0x0F
+# (These all match the generic bitop constructor above)
+
 # ============================================================================
 # Interleave (opcode 0x3E, subop) — 6 bytes
 # intl Rd, A, B — interleave bits of A and B
@@ -150,6 +194,8 @@
 # ============================================================================
 # Integer Compare-Select (opcode 0x12) — 8 bytes short / 10 bytes long
 # icmpsel Rd, A, B, C, D, cond => Rd = (A cond B) ? C : D
+# 8-byte: 3 sources + implicit 4th
+# 10-byte: 4 explicit sources + condition code
 # ============================================================================
 
 :icmpsel dst_reg64, srcA64, srcB64, srcC64 is opc8_64=0x12 & Lbit64=0 & dst_reg64 & srcA64 & srcB64 & srcC64 {
@@ -161,6 +207,24 @@
 }
 
 # ============================================================================
-# SIMD Ballot (opcode 0x12 variant)
-# icmp_ballot — compare and ballot across SIMD group
+# SIMD Ballot (opcode variants)
+# icmp_ballot — compare across SIMD group, return active mask
+# fcmp_ballot — float compare ballot
+# ============================================================================
+
+# ============================================================================
+# SIMD Shuffle operations
+# simd_shuffle — exchange data between SIMD lanes
+# simd_shuffle_down, simd_shuffle_up, simd_shuffle_xor
+# ============================================================================
+
+# ============================================================================
+# SIMD/Quad Reduction
+# simd_reduce — reduce across entire SIMD group (add, min, max, etc.)
+# quad_reduce — reduce across 4-thread quad
+# ============================================================================
+
+# ============================================================================
+# SIMD Matrix FMA (Apple GPU equivalent of tensor core)
+# simd_matrix_fmadd32 / simd_matrix_fmadd16
 # ============================================================================
