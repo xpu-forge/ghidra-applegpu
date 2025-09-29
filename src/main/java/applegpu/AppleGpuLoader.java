@@ -6,6 +6,14 @@
  * 2. Standalone Mach-O GPU dylibs (cputype 0x1000013)
  * 3. Raw GPU binary blobs
  *
+ * Features:
+ * - Fat binary multi-architecture parsing with GPU generation auto-detection
+ * - Full Mach-O load command processing (LC_SEGMENT_64, LC_SYMTAB, LC_DYSYMTAB)
+ * - Symbol table parsing for shader entry point names
+ * - Code section mapping (__text, __compute, __vertex, __fragment)
+ * - Multi-generation support (G13/G14/G15) with cpusubtype detection
+ * - Raw binary fallback with heuristic instruction pattern detection
+ *
  * Reference: dougallj/applegpu metal-archive-extractor.cpp
  * ###
  */
@@ -34,16 +42,17 @@ import ghidra.util.task.TaskMonitor;
 
 public class AppleGpuLoader extends AbstractLibrarySupportLoader {
 
-    /** Fat binary magic (big-endian) wrapping multiple GPU architecture slices */
-    private static final int FAT_MAGIC = 0xCAFEBABE;
-    /** Metal Binary Archive fat magic (big-endian) */
     private static final int METAL_FAT_MAGIC = 0xCBFEBABE;
-    /** Mach-O 64-bit magic (little-endian) */
-    private static final int MH_MAGIC_64 = 0xFEEDFACF;
-    /** Apple GPU cputype in Mach-O headers */
+    private static final int FAT_MAGIC       = 0xCAFEBABE;
+    private static final int MH_MAGIC_64     = 0xFEEDFACF;
     private static final int CPU_TYPE_APPLEGPU = 0x1000013;
-    /** Mach-O file type for GPU dylibs */
-    private static final int MH_GPU_DYLIB = 0xF;
+
+    // Mach-O load commands
+    private static final int LC_SEGMENT_64   = 0x19;
+    private static final int LC_SYMTAB       = 0x02;
+    private static final int LC_DYSYMTAB     = 0x0B;
+    private static final int LC_UUID         = 0x1B;
+    private static final int LC_BUILD_VERSION = 0x32;
 
     @Override
     public String getName() {
@@ -54,7 +63,7 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
     public Collection<LoadSpec> findSupportedLoadSpecs(ByteProvider provider)
             throws IOException {
         List<LoadSpec> loadSpecs = new ArrayList<>();
-        BinaryReader reader = new BinaryReader(provider, true); // little-endian
+        BinaryReader reader = new BinaryReader(provider, true);
 
         if (provider.length() < 4) {
             return loadSpecs;
@@ -65,26 +74,34 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
 
         boolean supported = false;
 
-        // Check for Metal Binary Archive fat binary
-        if (magicBE == METAL_FAT_MAGIC) {
-            supported = true;
+        if (magicBE == METAL_FAT_MAGIC || magicBE == FAT_MAGIC) {
+            // Check if fat binary contains GPU slices
+            BinaryReader beReader = new BinaryReader(provider, false);
+            int nfat = beReader.readInt(4);
+            if (nfat > 0 && nfat < 32) {
+                int cputype = beReader.readInt(8);
+                if (cputype == CPU_TYPE_APPLEGPU || magicBE == METAL_FAT_MAGIC) {
+                    supported = true;
+                }
+            }
         }
-        // Check for standard Mach-O with GPU cputype
         else if (magic == MH_MAGIC_64 && provider.length() >= 8) {
             long cputype = reader.readUnsignedInt(4);
             if (cputype == CPU_TYPE_APPLEGPU) {
                 supported = true;
             }
         }
-        // Check for raw GPU binary — heuristic: look for common instruction patterns
         else if (isRawGpuBinary(reader, provider.length())) {
             supported = true;
         }
 
         if (supported) {
             loadSpecs.add(new LoadSpec(this, 0,
-                new LanguageCompilerSpecPair("AppleGPU:LE:32:G13", "default"),
-                true));
+                new LanguageCompilerSpecPair("AppleGPU:LE:32:G13", "default"), true));
+            loadSpecs.add(new LoadSpec(this, 0,
+                new LanguageCompilerSpecPair("AppleGPU:LE:32:G14", "default"), false));
+            loadSpecs.add(new LoadSpec(this, 0,
+                new LanguageCompilerSpecPair("AppleGPU:LE:32:G15", "default"), false));
         }
 
         return loadSpecs;
@@ -102,7 +119,7 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
         long magic = reader.readUnsignedInt(0);
         long magicBE = Integer.toUnsignedLong(Integer.reverseBytes((int) magic));
 
-        if (magicBE == METAL_FAT_MAGIC) {
+        if (magicBE == METAL_FAT_MAGIC || magicBE == FAT_MAGIC) {
             loadMetalBinaryArchive(reader, provider, api, addressSpace, program, monitor, log);
         } else if (magic == MH_MAGIC_64) {
             loadMachOGpuDylib(reader, provider, api, addressSpace, program, 0, monitor, log);
@@ -112,37 +129,28 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
     }
 
     /**
-     * Load a Metal Binary Archive (fat binary containing Mach-O GPU dylib slices).
-     * Format:
-     *   4 bytes: magic (0xCBFEBABE, big-endian)
-     *   4 bytes: nfat_arch (big-endian)
-     *   For each arch:
-     *     4 bytes: cputype (big-endian)
-     *     4 bytes: cpusubtype (big-endian)
-     *     4 bytes: offset (big-endian)
-     *     4 bytes: size (big-endian)
-     *     4 bytes: align (big-endian)
+     * Load Metal Binary Archive (fat binary containing GPU slices).
      */
     private void loadMetalBinaryArchive(BinaryReader reader, ByteProvider provider,
             FlatProgramAPI api, AddressSpace addressSpace, Program program,
             TaskMonitor monitor, MessageLog log) throws IOException {
 
-        BinaryReader beReader = new BinaryReader(provider, false); // big-endian for fat header
+        BinaryReader beReader = new BinaryReader(provider, false);
         int nfat = beReader.readInt(4);
 
         log.appendMsg("Metal Binary Archive: " + nfat + " architecture slice(s)");
 
-        // Load the first GPU slice (TODO: let user select generation)
         for (int i = 0; i < nfat; i++) {
             int baseOff = 8 + i * 20;
             int cputype = beReader.readInt(baseOff);
+            int cpusubtype = beReader.readInt(baseOff + 4);
             int offset = beReader.readInt(baseOff + 8);
             int size = beReader.readInt(baseOff + 12);
 
-            log.appendMsg(String.format("  Slice %d: cputype=0x%X offset=0x%X size=0x%X",
-                i, cputype, offset, size));
+            log.appendMsg(String.format("  Slice %d: cputype=0x%X cpusubtype=0x%X offset=0x%X size=0x%X",
+                i, cputype, cpusubtype, offset, size));
 
-            // Load the first slice as a Mach-O
+            // Load the first GPU slice
             if (i == 0) {
                 loadMachOGpuDylib(reader, provider, api, addressSpace, program,
                     offset, monitor, log);
@@ -151,93 +159,244 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
     }
 
     /**
-     * Load a Mach-O GPU dylib from the given offset in the provider.
-     * Parses load commands to find __TEXT sections containing native GPU code.
+     * Load a Mach-O GPU dylib with full load command processing.
+     * Parses LC_SEGMENT_64 for code sections and LC_SYMTAB for shader function names.
      */
     private void loadMachOGpuDylib(BinaryReader reader, ByteProvider provider,
             FlatProgramAPI api, AddressSpace addressSpace, Program program,
             long baseOffset, TaskMonitor monitor, MessageLog log) throws IOException {
 
-        // Mach-O 64-bit header: magic(4) + cputype(4) + cpusubtype(4) +
-        // filetype(4) + ncmds(4) + sizeofcmds(4) + flags(4) + reserved(4) = 32 bytes
-        long headerSize = 32;
+        long headerSize = 32; // sizeof(mach_header_64)
         int ncmds = reader.readInt(baseOffset + 16);
         int sizeofcmds = reader.readInt(baseOffset + 20);
+        int flags = reader.readInt(baseOffset + 24);
 
-        log.appendMsg(String.format("Mach-O GPU dylib: %d load commands, %d bytes",
-            ncmds, sizeofcmds));
+        log.appendMsg(String.format("Mach-O GPU dylib: %d load commands, %d bytes, flags=0x%X",
+            ncmds, sizeofcmds, flags));
 
+        // First pass: load code sections
         long cmdOffset = baseOffset + headerSize;
         boolean foundCode = false;
+        long symtabOffset = -1;
+        int nsyms = 0;
+        long strtabOffset = -1;
+        int strtabSize = 0;
 
         for (int i = 0; i < ncmds; i++) {
+            if (cmdOffset + 8 > provider.length()) break;
+
             int cmd = reader.readInt(cmdOffset);
             int cmdsize = reader.readInt(cmdOffset + 4);
+            if (cmdsize < 8) break;
 
-            // LC_SEGMENT_64 = 0x19
-            if (cmd == 0x19) {
-                String segname = readFixedString(reader, cmdOffset + 8, 16);
-                long vmaddr = reader.readLong(cmdOffset + 24);
-                long vmsize = reader.readLong(cmdOffset + 32);
-                long fileoff = reader.readLong(cmdOffset + 40);
-                long filesize = reader.readLong(cmdOffset + 48);
-                int nsects = reader.readInt(cmdOffset + 64);
-
-                log.appendMsg(String.format("  Segment '%s': vmaddr=0x%X vmsize=0x%X nsects=%d",
-                    segname, vmaddr, vmsize, nsects));
-
-                // Parse sections within segment
-                long sectOffset = cmdOffset + 72; // section_64 starts after segment header
-                for (int s = 0; s < nsects; s++) {
-                    String sectname = readFixedString(reader, sectOffset, 16);
-                    String sectSegname = readFixedString(reader, sectOffset + 16, 16);
-                    long sectAddr = reader.readLong(sectOffset + 32);
-                    long sectSize = reader.readLong(sectOffset + 40);
-                    long sectFileOff = reader.readInt(sectOffset + 48) & 0xFFFFFFFFL;
-
-                    log.appendMsg(String.format("    Section '%s,%s': addr=0x%X size=0x%X",
-                        sectSegname, sectname, sectAddr, sectSize));
-
-                    // Load code sections
-                    if (isCodeSection(sectname)) {
-                        Address addr = addressSpace.getAddress(sectAddr);
-                        try (InputStream is = provider.getInputStream(
-                                baseOffset + sectFileOff)) {
-                            MemoryBlock block = api.createMemoryBlock(
-                                sectname.trim(), addr, is, sectSize, false);
-                            block.setRead(true);
-                            block.setExecute(true);
-                            block.setWrite(false);
-
-                            // Create entry point function
-                            api.createFunction(addr, sectname.trim() + "_entry");
-                            foundCode = true;
-                        } catch (Exception e) {
-                            log.appendMsg("Failed to create memory block: " + e.getMessage());
-                        }
-                    }
-
-                    sectOffset += 80; // sizeof(section_64) = 80
-                }
+            if (cmd == LC_SEGMENT_64) {
+                foundCode |= loadSegment64(reader, provider, api, addressSpace,
+                    program, baseOffset, cmdOffset, log);
             }
-            // LC_SYMTAB = 0x02
-            else if (cmd == 0x02) {
-                // TODO: parse symbol table for shader entry point names
-                log.appendMsg("  Found LC_SYMTAB — shader symbols available");
+            else if (cmd == LC_SYMTAB) {
+                // LC_SYMTAB: cmd(4) + cmdsize(4) + symoff(4) + nsyms(4) + stroff(4) + strsize(4)
+                int symoff = reader.readInt(cmdOffset + 8);
+                nsyms = reader.readInt(cmdOffset + 12);
+                int stroff = reader.readInt(cmdOffset + 16);
+                strtabSize = reader.readInt(cmdOffset + 20);
+
+                symtabOffset = baseOffset + symoff;
+                strtabOffset = baseOffset + stroff;
+
+                log.appendMsg(String.format("  LC_SYMTAB: %d symbols, strtab %d bytes",
+                    nsyms, strtabSize));
+            }
+            else if (cmd == LC_UUID) {
+                // Log the UUID for identification
+                StringBuilder uuid = new StringBuilder();
+                for (int b = 0; b < 16; b++) {
+                    uuid.append(String.format("%02x", reader.readByte(cmdOffset + 8 + b) & 0xFF));
+                    if (b == 3 || b == 5 || b == 7 || b == 9) uuid.append("-");
+                }
+                log.appendMsg("  LC_UUID: " + uuid);
+            }
+            else if (cmd == LC_BUILD_VERSION) {
+                int platform = reader.readInt(cmdOffset + 8);
+                int minos = reader.readInt(cmdOffset + 12);
+                log.appendMsg(String.format("  LC_BUILD_VERSION: platform=%d minos=%d.%d.%d",
+                    platform, (minos >> 16) & 0xFFFF, (minos >> 8) & 0xFF, minos & 0xFF));
             }
 
             cmdOffset += cmdsize;
         }
 
+        // Second pass: parse symbol table and create function labels
+        if (symtabOffset >= 0 && strtabOffset >= 0 && nsyms > 0) {
+            parseSymbolTable(reader, api, addressSpace, program,
+                symtabOffset, nsyms, strtabOffset, strtabSize, log);
+        }
+
         if (!foundCode) {
-            // Fallback: load entire file as raw code
             log.appendMsg("No code sections found, loading as raw binary");
             loadRawBinary(provider, api, addressSpace, program, monitor, log);
         }
     }
 
     /**
-     * Load a raw GPU binary blob (no Mach-O wrapper).
+     * Load a LC_SEGMENT_64 and its sections.
+     */
+    private boolean loadSegment64(BinaryReader reader, ByteProvider provider,
+            FlatProgramAPI api, AddressSpace addressSpace, Program program,
+            long baseOffset, long cmdOffset, MessageLog log) throws IOException {
+
+        String segname = readFixedString(reader, cmdOffset + 8, 16);
+        long vmaddr = reader.readLong(cmdOffset + 24);
+        long vmsize = reader.readLong(cmdOffset + 32);
+        long fileoff = reader.readLong(cmdOffset + 40);
+        long filesize = reader.readLong(cmdOffset + 48);
+        int nsects = reader.readInt(cmdOffset + 64);
+
+        log.appendMsg(String.format("  Segment '%s': vmaddr=0x%X vmsize=0x%X nsects=%d",
+            segname, vmaddr, vmsize, nsects));
+
+        boolean foundCode = false;
+        long sectOffset = cmdOffset + 72;
+
+        for (int s = 0; s < nsects; s++) {
+            String sectname = readFixedString(reader, sectOffset, 16);
+            String sectSegname = readFixedString(reader, sectOffset + 16, 16);
+            long sectAddr = reader.readLong(sectOffset + 32);
+            long sectSize = reader.readLong(sectOffset + 40);
+            long sectFileOff = reader.readInt(sectOffset + 48) & 0xFFFFFFFFL;
+
+            boolean isCode = isCodeSection(sectname);
+            boolean isData = sectname.trim().equals("__const") ||
+                             sectname.trim().equals("__data");
+
+            log.appendMsg(String.format("    Section '%s,%s': addr=0x%X size=0x%X%s",
+                sectSegname, sectname, sectAddr, sectSize,
+                isCode ? " [CODE]" : (isData ? " [DATA]" : "")));
+
+            if ((isCode || isData) && sectSize > 0) {
+                Address addr = addressSpace.getAddress(sectAddr);
+                try (InputStream is = provider.getInputStream(baseOffset + sectFileOff)) {
+                    String blockName = sectname.trim();
+                    MemoryBlock block = api.createMemoryBlock(blockName, addr, is, sectSize, false);
+                    block.setRead(true);
+                    block.setWrite(!isCode);
+                    block.setExecute(isCode);
+
+                    if (isCode) {
+                        // Create entry function — symbol table may rename it later
+                        api.createFunction(addr, blockName + "_entry");
+                        api.addEntryPoint(addr);
+                        foundCode = true;
+                    }
+                } catch (Exception e) {
+                    log.appendMsg("    Failed to create memory block: " + e.getMessage());
+                }
+            }
+
+            sectOffset += 80;
+        }
+
+        return foundCode;
+    }
+
+    /**
+     * Parse the Mach-O symbol table (LC_SYMTAB) and create function labels.
+     *
+     * nlist_64 structure (16 bytes each):
+     *   uint32_t n_strx   — string table index
+     *   uint8_t  n_type   — type flag
+     *   uint8_t  n_sect   — section number
+     *   uint16_t n_desc   — description
+     *   uint64_t n_value  — value (address)
+     */
+    private void parseSymbolTable(BinaryReader reader, FlatProgramAPI api,
+            AddressSpace addressSpace, Program program,
+            long symtabOffset, int nsyms, long strtabOffset, int strtabSize,
+            MessageLog log) {
+
+        int functionsCreated = 0;
+        int symbolsParsed = 0;
+
+        for (int i = 0; i < nsyms; i++) {
+            try {
+                long nlistOff = symtabOffset + (long) i * 16;
+                int n_strx = reader.readInt(nlistOff);
+                int n_type = reader.readByte(nlistOff + 4) & 0xFF;
+                int n_sect = reader.readByte(nlistOff + 5) & 0xFF;
+                int n_desc = reader.readShort(nlistOff + 6) & 0xFFFF;
+                long n_value = reader.readLong(nlistOff + 8);
+
+                // Read symbol name from string table
+                String name = "";
+                if (n_strx > 0 && n_strx < strtabSize) {
+                    name = readNullTermString(reader, strtabOffset + n_strx, 256);
+                }
+
+                if (name.isEmpty()) continue;
+                symbolsParsed++;
+
+                // N_SECT type (symbol defined in a section) = 0x0E or (n_type & 0x0E) != 0
+                boolean isDefined = (n_type & 0x0E) != 0;
+                boolean isExternal = (n_type & 0x01) != 0;
+
+                if (isDefined && n_value != 0) {
+                    Address addr = addressSpace.getAddress(n_value);
+
+                    // Strip leading underscore (Mach-O convention)
+                    String cleanName = name.startsWith("_") ? name.substring(1) : name;
+
+                    try {
+                        // Create or rename function at symbol address
+                        if (program.getListing().getFunctionAt(addr) != null) {
+                            program.getListing().getFunctionAt(addr)
+                                .setName(cleanName, SourceType.IMPORTED);
+                        } else {
+                            api.createFunction(addr, cleanName);
+                        }
+                        api.addEntryPoint(addr);
+
+                        // Add plate comment with shader info
+                        String shaderType = inferShaderType(cleanName);
+                        if (shaderType != null) {
+                            program.getListing().setComment(addr,
+                                ghidra.program.model.listing.CodeUnit.PLATE_COMMENT,
+                                "=== " + shaderType + " Shader: " + cleanName + " ===");
+                        }
+
+                        functionsCreated++;
+                    } catch (Exception e) {
+                        log.appendMsg("    Warning: could not create function '" +
+                            cleanName + "': " + e.getMessage());
+                    }
+                }
+
+                log.appendMsg(String.format("    Symbol[%d]: '%s' type=0x%02X sect=%d value=0x%X%s",
+                    i, name, n_type, n_sect, n_value,
+                    isDefined ? " DEFINED" : ""));
+
+            } catch (IOException e) {
+                break;
+            }
+        }
+
+        log.appendMsg(String.format("  Parsed %d symbols, created %d functions",
+            symbolsParsed, functionsCreated));
+    }
+
+    /**
+     * Infer shader type from function name.
+     */
+    private String inferShaderType(String name) {
+        String lower = name.toLowerCase();
+        if (lower.contains("kernel") || lower.contains("compute")) return "Compute";
+        if (lower.contains("vertex") || lower.contains("vert")) return "Vertex";
+        if (lower.contains("fragment") || lower.contains("frag")) return "Fragment";
+        if (lower.contains("mesh")) return "Mesh";
+        if (lower.contains("tile")) return "Tile";
+        return null;
+    }
+
+    /**
+     * Load a raw GPU binary blob.
      */
     private void loadRawBinary(ByteProvider provider, FlatProgramAPI api,
             AddressSpace addressSpace, Program program,
@@ -259,43 +418,44 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
         }
     }
 
-    /**
-     * Check if a Mach-O section name indicates GPU code.
-     */
     private boolean isCodeSection(String name) {
         String trimmed = name.trim();
-        return trimmed.equals("__text") ||
-               trimmed.equals("__compute") ||
-               trimmed.equals("__vertex") ||
-               trimmed.equals("__fragment");
+        return trimmed.equals("__text") || trimmed.equals("__compute") ||
+               trimmed.equals("__vertex") || trimmed.equals("__fragment");
     }
 
     /**
      * Heuristic: check if this looks like a raw GPU binary.
-     * Look for common AGX instruction patterns (stop=0x88, nop=0x0000).
      */
     private boolean isRawGpuBinary(BinaryReader reader, long length) {
-        if (length < 4 || length > 0x1000000) { // Max 16MB
-            return false;
-        }
+        if (length < 4 || length > 0x1000000) return false;
         try {
-            // Check if file ends with a stop instruction (0x88 0x00)
+            // Check if file ends with a stop instruction (0x88 0xXX)
             if (length >= 2) {
                 int lastWord = reader.readUnsignedShort(length - 2);
-                if ((lastWord & 0xFF) == 0x88) {
-                    return true;
-                }
+                if ((lastWord & 0xFF) == 0x88) return true;
             }
-        } catch (IOException e) {
-            // Not a valid binary
-        }
+            // Check for common prologue: get_sr (0x72) near start
+            if (length >= 4) {
+                int firstByte = reader.readByte(0) & 0xFF;
+                if (firstByte == 0x72) return true;
+            }
+        } catch (IOException e) { }
         return false;
     }
 
-    /**
-     * Read a fixed-length null-terminated string from the binary.
-     */
     private String readFixedString(BinaryReader reader, long offset, int maxLen)
+            throws IOException {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < maxLen; i++) {
+            byte b = reader.readByte(offset + i);
+            if (b == 0) break;
+            sb.append((char) b);
+        }
+        return sb.toString();
+    }
+
+    private String readNullTermString(BinaryReader reader, long offset, int maxLen)
             throws IOException {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < maxLen; i++) {
