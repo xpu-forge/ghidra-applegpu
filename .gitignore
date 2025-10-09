@@ -24,6 +24,6 @@ Thumbs.db
 .gradle/
 gradle/
 
-# Test artifacts
-test/kernels/*.bin
+# Test artifacts (keep .bin test binaries tracked like sibling projects)
 test/kernels/*.metallib
+test/kernels/*.air
