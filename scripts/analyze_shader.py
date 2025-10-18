@@ -7,7 +7,6 @@ Usage:
     python3 analyze_shader.py <shader.bin>
 """
 import sys
-import struct
 from collections import Counter
 
 # Opcode names (low byte)

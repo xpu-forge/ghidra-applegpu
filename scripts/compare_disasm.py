@@ -9,7 +9,6 @@ Usage:
 import sys
 import re
 import subprocess
-from difflib import unified_diff
 
 
 def parse_disasm_line(line):
@@ -41,10 +40,10 @@ def normalize_mnemonic(mnem):
 def compare_files(ghidra_path, applegpu_path):
     """Compare two disassembly outputs."""
     with open(ghidra_path) as f:
-        ghidra_lines = [parse_disasm_line(l) for l in f if parse_disasm_line(l)]
+        ghidra_lines = [parse_disasm_line(line) for line in f if parse_disasm_line(line)]
 
     with open(applegpu_path) as f:
-        ref_lines = [parse_disasm_line(l) for l in f if parse_disasm_line(l)]
+        ref_lines = [parse_disasm_line(line) for line in f if parse_disasm_line(line)]
 
     matches = 0
     mismatches = 0

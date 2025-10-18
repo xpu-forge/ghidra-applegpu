@@ -1,23 +1,15 @@
-# Apple GPU (AGX) — Base definitions: registers, address spaces, tokens, operand subtables
+# Apple GPU (AGX) -- Base definitions: registers, address spaces, tokens, operand subtables
 #
-# Reference: dougallj/applegpu, Mesa Asahi compiler (agx_opcodes.py, agx_pack.c)
+# Token chaining approach for variable-length instructions:
+#   All instructions start with instr16 (16-bit base token).
+#   Longer instructions chain a SINGLE extension token of the appropriate size:
+#     4-byte:  instr16 ; ext16   (16-bit extension)
+#     6-byte:  instr16 ; ext32   (32-bit extension)
+#     8-byte:  instr16 ; ext48   (48-bit extension)
+#    10-byte:  instr16 ; ext64   (64-bit extension)
 #
-# Encoding (from agx_pack.c agx_pack_alu_dst / agx_pack_alu_src):
-#   Destination (8 bits, [7:14]):
-#     bit 0 = cache hint
-#     bit 1 = size >= 32
-#     bit 2 = size == 64
-#     bits [4:2] = register index (shifted by 2)
-#   Source operand (12 bits per source at offset 16+12*N):
-#     bits [5:0]  = register index / immediate value
-#     bits [9:6]  = type flags:
-#       [9:8]=00 → 8-bit immediate (zero-extended)
-#       [9:8]=01 → uniform register (16/32-bit)
-#       [9:8]=10 → GPR (16/32-bit)
-#       [9:8]=11 → GPR 64-bit (register pair)
-#     bits [11:10] = modifier (float: 00=none, 01=abs, 10=neg, 11=neg_abs)
-#   Extension word: 2-bit extensions per source, packed in reverse order
-#   L-bit: bit 15 — 0=short form, 1=long form
+# This avoids the split-field problem where source operand bit-ranges
+# cross 16-bit token boundaries.
 
 # ============================================================================
 # Address Spaces
@@ -35,8 +27,6 @@ define space register   type=register_space size=4;
 # Registers
 # ============================================================================
 
-# General-purpose registers: 128 x 32-bit (also accessible as 16-bit halves)
-# r0l is special: execution mask depth counter
 define register offset=0x0000 size=2 [
     r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
     r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
@@ -72,7 +62,6 @@ define register offset=0x0000 size=2 [
     r124l r124h r125l r125h r126l r126h r127l r127h
 ];
 
-# Overlay 32-bit registers on 16-bit halves
 define register offset=0x0000 size=4 [
     r0   r1   r2   r3   r4   r5   r6   r7
     r8   r9   r10  r11  r12  r13  r14  r15
@@ -92,8 +81,6 @@ define register offset=0x0000 size=4 [
     r120 r121 r122 r123 r124 r125 r126 r127
 ];
 
-# Uniform registers: 64 x 32-bit (read-only, shared across SIMD group)
-# Hardware has 256; we define 64 here for Sleigh field-width compatibility
 define register offset=0x0400 size=2 [
     u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
     u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
@@ -124,7 +111,6 @@ define register offset=0x0400 size=4 [
     u56  u57  u58  u59  u60  u61  u62  u63
 ];
 
-# Special registers (read-only hardware state): 128 x 32-bit
 define register offset=0x0600 size=4 [
     sr0   sr1   sr2   sr3   sr4   sr5   sr6   sr7
     sr8   sr9   sr10  sr11  sr12  sr13  sr14  sr15
@@ -144,193 +130,166 @@ define register offset=0x0600 size=4 [
     sr120 sr121 sr122 sr123 sr124 sr125 sr126 sr127
 ];
 
-# Program counter, stack pointer, execution mask state
 define register offset=0x0800 size=4 [ pc sp exec_mask exec_depth ];
 
 # ============================================================================
 # Instruction Tokens
 # ============================================================================
 
-# --- 2-byte (16-bit) token ---
+# --- Base token (always consumed): 16 bits = bytes [0,1] ---
 define token instr16 (16)
     op16        = (0,15)
     opc8        = (0,7)
-    Lbit16      = (15,15)
+    opc7        = (0,6)
+    opc6        = (0,5)
+    Lbit        = (15,15)
+    dst_raw     = (7,14)
+    dst_cache   = (7,7)
+    dst_reg     = (10,14)
+    dst_reg_raw = (10,14)
+    cf_type     = (9,10)
+    cf_cond_lo  = (8,8)
+    cf_cond_hi  = (13,15)
+    cf_push_n   = (11,12)
+    mem_fmt     = (7,8)
+    mem_reg     = (9,14)
+    dev_reg     = (9,14)
+    mov_fmt     = (8,8)
+    alu_sat     = (6,6)
     ret_reg     = (8,13)
     wait_slots  = (8,14)
 ;
 
-# --- 4-byte (32-bit) token ---
-define token instr32 (32)
-    opc8_32     = (0,7)
-    opc7_32     = (0,6)
-    opc6_32     = (0,5)
-    Lbit32      = (15,15)
-    # Destination: bits 7-14 (raw + cache/size decomposition)
-    dst_raw32   = (7,14)
-    dst_cache32 = (7,7)
-    dst_reg32   = (10,14)     # register index (5-bit, 0-31)
-    dst_reg32_raw = (10,14)   # raw for computation
-    # Source A: bits 16-27 (12 bits)
-    srcA_val32  = (16,21)     # 6-bit value (register index or immediate)
-    srcA_typ32  = (22,25)     # 4-bit type flags
-    srcA_tyhi32 = (24,25)     # high 2 bits of type: 00=imm, 01=ureg, 10=gpr, 11=gpr64
-    srcA_mod32  = (26,27)     # 2-bit modifier (float: none/abs/neg/neg_abs)
-    # get_sr: SR index at bits 16-22
-    sr_idx32    = (16,22)     # 7-bit SR index (attached)
-    sr_idx32_raw = (16,22)    # raw for computation
-    # mov_imm16: format bit and immediate
-    mov_fmt32   = (8,8)
-    imm16_32    = (16,31)
-    # funop function code
-    funop_code32 = (26,31)
-    # Extension bits
-    ext_bits32  = (28,31)
+# --- 16-bit extension for 4-byte instructions: bytes [2,3] ---
+# Contains: srcA (bits 0-11), funop_code (bits 10-15), sr_idx (bits 0-6)
+# imm16 (bits 0-15), mov_fmt_ext (bit 8 if needed)
+define token ext16 (16)
+    e16full     = (0,15)
+    # Source A: 12 bits
+    srcA16_val  = (0,5)
+    srcA16_typ  = (6,9)
+    srcA16_tyhi = (8,9)
+    srcA16_mod  = (10,11)
+    # SR index
+    sr_idx      = (0,6)
+    # Full 16-bit immediate
+    imm16       = (0,15)
+    # funop code in upper bits
+    funop_code  = (10,15)
+    # neg_bit
+    neg16_bit   = (11,11)
 ;
 
-# --- 6-byte (48-bit) token ---
-define token instr48 (48)
-    opc8_48     = (0,7)
-    opc7_48     = (0,6)
-    opc6_48     = (0,5)
-    op16_48     = (0,15)
-    Lbit48      = (15,15)
-    # Destination
-    dst_raw48   = (7,14)
-    dst_cache48 = (7,7)
-    dst_reg48   = (10,14)
-    dst_reg48_raw = (10,14)
-    # Source A: bits 16-27
-    srcA_val48  = (16,21)
-    srcA_typ48  = (22,25)
-    srcA_tyhi48 = (24,25)
-    srcA_mod48  = (26,27)
-    # Source B: bits 28-39
-    srcB_val48  = (28,33)
-    srcB_typ48  = (34,37)
-    srcB_tyhi48 = (36,37)
-    srcB_mod48  = (38,39)
-    # Extensions
-    extB_48     = (40,41)
-    extA_48     = (42,43)
-    ext_dst48   = (44,45)
-    # Control flow fields
-    cf_type48   = (9,10)
-    cf_cond_lo48 = (8,8)
-    cf_cond_hi48 = (13,15)
-    cf_push_n48  = (11,12)
-    # Branch offset (signed)
-    branch_off48 = (16,47) signed
-    # mov_imm32 short
-    imm32_48    = (16,47)
-    # bitop truth table
-    truth_tab48 = (40,47)
-    # Memory
-    mem_fmt48   = (7,8)
-    mem_reg48   = (9,14)
-    mem_reg48_raw = (9,14)
-    local_base48 = (16,21)
-    local_idx48  = (28,33)
+# --- 32-bit extension for 6-byte instructions: bytes [2,5] ---
+# Instruction bits [16..47]: srcA(0-11), srcB(12-23), ext/control(24-31)
+define token ext32 (32)
+    e32full     = (0,31)
+    # Source A: bits 0-11
+    srcA32_val  = (0,5)
+    srcA32_typ  = (6,9)
+    srcA32_tyhi = (8,9)
+    srcA32_mod  = (10,11)
+    # Source B: bits 12-23
+    srcB32_val  = (12,17)
+    srcB32_typ  = (18,21)
+    srcB32_tyhi = (20,21)
+    srcB32_mod  = (22,23)
+    # Extension bits / truth table
+    extB32      = (24,25)
+    extA32      = (26,27)
+    ext_dst32   = (28,29)
+    truth_tab32 = (24,31)
+    # Branch offset (signed, 32-bit)
+    branch_off32 = (0,31) signed
+    # mov imm32 (full 32-bit)
+    imm32       = (0,31)
+    # CF condition fields (for flow with srcA_mod repurposed)
+    cf_cond32   = (10,11)
+    # neg_bit for iadd etc
+    neg32_bit   = (11,11)
+    # funop code
+    funop32_code = (10,15)
+    # srcB for funop long: function code encoded in srcB
+    funop32_srcBval = (12,17)
+    funop32_srcBtyhi = (20,21)
 ;
 
-# --- 8-byte (64-bit) token ---
-define token instr64 (64)
-    opc8_64     = (0,7)
-    opc7_64     = (0,6)
-    opc6_64     = (0,5)
-    Lbit64      = (15,15)
-    # Destination
-    dst_raw64   = (7,14)
-    dst_cache64 = (7,7)
-    dst_reg64   = (10,14)
-    dst_reg64_raw = (10,14)
-    # Source A: bits 16-27
-    srcA_val64  = (16,21)
-    srcA_typ64  = (22,25)
-    srcA_tyhi64 = (24,25)
-    srcA_mod64  = (26,27)
-    # Source B: bits 28-39
-    srcB_val64  = (28,33)
-    srcB_typ64  = (34,37)
-    srcB_tyhi64 = (36,37)
-    srcB_mod64  = (38,39)
-    # Source C: bits 40-51
-    srcC_val64  = (40,45)
-    srcC_typ64  = (46,49)
-    srcC_tyhi64 = (48,49)
-    srcC_mod64  = (50,51)
-    # Extensions
-    extC_64     = (52,53)
-    extB_64     = (54,55)
-    extA_64     = (56,57)
-    ext_dst64   = (58,59)
+# --- 48-bit extension for 8-byte instructions: bytes [2,7] ---
+# Instruction bits [16..63]: srcA(0-11), srcB(12-23), srcC(24-35), ext(36-47)
+define token ext48 (48)
+    e48full     = (0,47)
+    # Source A: bits 0-11
+    srcA48_val  = (0,5)
+    srcA48_typ  = (6,9)
+    srcA48_tyhi = (8,9)
+    srcA48_mod  = (10,11)
+    # Source B: bits 12-23
+    srcB48_val  = (12,17)
+    srcB48_typ  = (18,21)
+    srcB48_tyhi = (20,21)
+    srcB48_mod  = (22,23)
+    # Source C: bits 24-35
+    srcC48_val  = (24,29)
+    srcC48_typ  = (30,33)
+    srcC48_tyhi = (32,33)
+    srcC48_mod  = (34,35)
+    # Extension / control: bits 36-47
+    extC48      = (36,37)
+    extB48      = (38,39)
+    extA48      = (40,41)
+    ext_dst48   = (42,43)
     # Integer ALU
-    alu_sat64   = (6,6)
-    neg_bit64   = (27,27)
-    # mov_imm32 long
-    imm32_64    = (16,47)
-    imm_hi64    = (48,63)
-    # Memory
-    mem_fmt64     = (7,8)
-    mem_mask64    = (36,39)
-    mem_scoreb64  = (60,63)
-    dev_reg64     = (9,14)
-    dev_reg64_raw = (9,14)
-    dev_base_lo64 = (16,21)
-    dev_base_typ64 = (22,25)
-    dev_base_tyhi64 = (24,25)
-    dev_off_lo64  = (28,33)
-    dev_off_typ64 = (34,37)
-    dev_off_hi64  = (40,55)
-    atomic_opc64  = (58,61)
-    tile_fmt64    = (9,14)
+    neg48_bit   = (11,11)
+    # mov_imm32 = bits 0-31
+    imm48_32    = (0,31)
+    imm48_hi    = (32,47)
+    # Memory fields
+    mem_mask48  = (20,23)
+    mem_scoreb48 = (44,47)
+    atomic_opc48 = (42,45)
+    # Device mem base/offset (srcA is base, srcB is offset)
+    dev_off_hi48 = (24,39)
 ;
 
-# --- 10-byte (80-bit) token ---
-define token instr80 (80)
-    opc8_80     = (0,7)
-    opc6_80     = (0,5)
-    Lbit80      = (15,15)
-    dst_raw80   = (7,14)
-    dst_reg80   = (10,14)
-    dst_reg80_raw = (10,14)
-    # Sources
-    srcA_val80  = (16,21)
-    srcA_typ80  = (22,25)
-    srcA_tyhi80 = (24,25)
-    srcA_mod80  = (26,27)
-    srcB_val80  = (28,33)
-    srcB_typ80  = (34,37)
-    srcB_tyhi80 = (36,37)
-    srcB_mod80  = (38,39)
-    srcC_val80  = (40,45)
-    srcC_typ80  = (46,49)
-    srcC_tyhi80 = (48,49)
-    srcC_mod80  = (50,51)
-    srcD_val80  = (52,57)
-    srcD_typ80  = (58,61)
-    srcD_tyhi80 = (60,61)
-    srcD_mod80  = (62,63)
-    # Extensions
-    extD_80     = (64,65)
-    extC_80     = (66,67)
-    extB_80     = (68,69)
-    extA_80     = (70,71)
-    ext_dst80   = (72,73)
-    cmpsel_cond80 = (74,77)
-    # Texture
-    tex_dim80     = (7,8)
-    tex_gather80  = (23,23)
-    tex_shadow80  = (25,25)
-    tex_lod80     = (26,27)
+# --- 64-bit extension for 10-byte instructions: bytes [2,9] ---
+# srcA(0-11), srcB(12-23), srcC(24-35), srcD(36-47), ext(48-63)
+define token ext64 (64)
+    e64full     = (0,63)
+    # Source A: bits 0-11
+    srcA64_val  = (0,5)
+    srcA64_typ  = (6,9)
+    srcA64_tyhi = (8,9)
+    srcA64_mod  = (10,11)
+    # Source B: bits 12-23
+    srcB64_val  = (12,17)
+    srcB64_typ  = (18,21)
+    srcB64_tyhi = (20,21)
+    srcB64_mod  = (22,23)
+    # Source C: bits 24-35
+    srcC64_val  = (24,29)
+    srcC64_typ  = (30,33)
+    srcC64_tyhi = (32,33)
+    srcC64_mod  = (34,35)
+    # Source D: bits 36-47
+    srcD64_val  = (36,41)
+    srcD64_typ  = (42,45)
+    srcD64_tyhi = (44,45)
+    srcD64_mod  = (46,47)
+    # Extensions: bits 48-63
+    extD64      = (48,49)
+    extC64      = (50,51)
+    extB64      = (52,53)
+    extA64      = (54,55)
+    ext_dst64   = (56,57)
+    cmpsel_cond64 = (58,61)
 ;
 
 # ============================================================================
-# Attach Variables — register name resolution
+# Attach Variables
 # ============================================================================
 
-# 5-bit destination register fields → GPR r0-r31
-attach variables [ dst_reg32 dst_reg48 dst_reg64 dst_reg80 ] [
+# 5-bit destination register -> GPR r0-r31
+attach variables [ dst_reg ] [
     r0   r1   r2   r3   r4   r5   r6   r7
     r8   r9   r10  r11  r12  r13  r14  r15
     r16  r17  r18  r19  r20  r21  r22  r23
@@ -338,7 +297,7 @@ attach variables [ dst_reg32 dst_reg48 dst_reg64 dst_reg80 ] [
 ];
 
 # 6-bit register fields for ret, memory dest
-attach variables [ ret_reg mem_reg48 dev_reg64 ] [
+attach variables [ ret_reg mem_reg dev_reg ] [
     r0   r1   r2   r3   r4   r5   r6   r7
     r8   r9   r10  r11  r12  r13  r14  r15
     r16  r17  r18  r19  r20  r21  r22  r23
@@ -349,8 +308,8 @@ attach variables [ ret_reg mem_reg48 dev_reg64 ] [
     r56  r57  r58  r59  r60  r61  r62  r63
 ];
 
-# 7-bit SR index → sr0-sr127
-attach variables [ sr_idx32 ] [
+# 7-bit SR index
+attach variables [ sr_idx ] [
     sr0   sr1   sr2   sr3   sr4   sr5   sr6   sr7
     sr8   sr9   sr10  sr11  sr12  sr13  sr14  sr15
     sr16  sr17  sr18  sr19  sr20  sr21  sr22  sr23
@@ -369,264 +328,235 @@ attach variables [ sr_idx32 ] [
     sr120 sr121 sr122 sr123 sr124 sr125 sr126 sr127
 ];
 
-# Condition code names
-attach names [ cf_cond_hi48 ] [
-    "seq" "slt" "sgt" "sle" "sge" "sne" "ult" "ugt"
-];
-
-# Float modifier display names
-attach names [ srcA_mod32 srcA_mod48 srcA_mod64 srcA_mod80
-               srcB_mod48 srcB_mod64 srcB_mod80
-               srcC_mod64 srcC_mod80
-               srcD_mod80 ] [
-    "" ".abs" ".neg" ".neg_abs"
-];
-
 # ============================================================================
-# Source Operand Subtables
+# Source Operand Subtables -- ext16 (4-byte instructions)
 # ============================================================================
-# Uses the same dual-field pattern as ghidra-cuda/ghidra-amdgpu:
-#   - tyhi[1:0] selects operand class (00=imm, 01=ureg, 10=gpr, 11=gpr64)
-#   - val[5:0] = register index or immediate value
-#   - Computed register offsets: *[register]:4 (val * 4) for GPR, (0x400 + val * 4) for uniform
 
-# ---------- 4-byte source A ----------
-
-# GPR 32-bit (tyhi=10)
-srcA32: srcA_val32 is srcA_val32 & srcA_tyhi32=0b10 {
-    local regoff:4 = srcA_val32 * 4;
+srcA16: srcA16_val is srcA16_val & srcA16_tyhi=0b10 {
+    local regoff:4 = srcA16_val * 4;
     export *[register]:4 regoff;
 }
-# GPR 64-bit pair (tyhi=11)
-srcA32: srcA_val32".64" is srcA_val32 & srcA_tyhi32=0b11 {
-    local regoff:4 = srcA_val32 * 4;
+srcA16: srcA16_val".64" is srcA16_val & srcA16_tyhi=0b11 {
+    local regoff:4 = srcA16_val * 4;
     export *[register]:4 regoff;
 }
-# Uniform register (tyhi=01)
-srcA32: srcA_val32 is srcA_val32 & srcA_tyhi32=0b01 {
-    local regoff:4 = 0x400 + srcA_val32 * 4;
+srcA16: srcA16_val is srcA16_val & srcA16_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcA16_val * 4;
     export *[register]:4 regoff;
 }
-# 8-bit immediate (tyhi=00)
-srcA32: "#"^srcA_val32 is srcA_val32 & srcA_tyhi32=0b00 {
-    export srcA_val32;
-}
-
-# ---------- 6-byte source A ----------
-
-# GPR 32-bit
-srcA48: srcA_val48 is srcA_val48 & srcA_tyhi48=0b10 {
-    local regoff:4 = srcA_val48 * 4;
-    export *[register]:4 regoff;
-}
-# GPR 64-bit pair
-srcA48: srcA_val48".64" is srcA_val48 & srcA_tyhi48=0b11 {
-    local regoff:4 = srcA_val48 * 4;
-    export *[register]:4 regoff;
-}
-# Uniform register
-srcA48: srcA_val48 is srcA_val48 & srcA_tyhi48=0b01 {
-    local regoff:4 = 0x400 + srcA_val48 * 4;
-    export *[register]:4 regoff;
-}
-# Immediate
-srcA48: "#"^srcA_val48 is srcA_val48 & srcA_tyhi48=0b00 {
-    export srcA_val48;
-}
-
-# ---------- 6-byte source B ----------
-
-srcB48: srcB_val48 is srcB_val48 & srcB_tyhi48=0b10 {
-    local regoff:4 = srcB_val48 * 4;
-    export *[register]:4 regoff;
-}
-srcB48: srcB_val48".64" is srcB_val48 & srcB_tyhi48=0b11 {
-    local regoff:4 = srcB_val48 * 4;
-    export *[register]:4 regoff;
-}
-srcB48: srcB_val48 is srcB_val48 & srcB_tyhi48=0b01 {
-    local regoff:4 = 0x400 + srcB_val48 * 4;
-    export *[register]:4 regoff;
-}
-srcB48: "#"^srcB_val48 is srcB_val48 & srcB_tyhi48=0b00 {
-    export srcB_val48;
-}
-
-# ---------- 8-byte source A ----------
-
-srcA64: srcA_val64 is srcA_val64 & srcA_tyhi64=0b10 {
-    local regoff:4 = srcA_val64 * 4;
-    export *[register]:4 regoff;
-}
-srcA64: srcA_val64".64" is srcA_val64 & srcA_tyhi64=0b11 {
-    local regoff:4 = srcA_val64 * 4;
-    export *[register]:4 regoff;
-}
-srcA64: srcA_val64 is srcA_val64 & srcA_tyhi64=0b01 {
-    local regoff:4 = 0x400 + srcA_val64 * 4;
-    export *[register]:4 regoff;
-}
-srcA64: "#"^srcA_val64 is srcA_val64 & srcA_tyhi64=0b00 {
-    export srcA_val64;
-}
-
-# ---------- 8-byte source B ----------
-
-srcB64: srcB_val64 is srcB_val64 & srcB_tyhi64=0b10 {
-    local regoff:4 = srcB_val64 * 4;
-    export *[register]:4 regoff;
-}
-srcB64: srcB_val64".64" is srcB_val64 & srcB_tyhi64=0b11 {
-    local regoff:4 = srcB_val64 * 4;
-    export *[register]:4 regoff;
-}
-srcB64: srcB_val64 is srcB_val64 & srcB_tyhi64=0b01 {
-    local regoff:4 = 0x400 + srcB_val64 * 4;
-    export *[register]:4 regoff;
-}
-srcB64: "#"^srcB_val64 is srcB_val64 & srcB_tyhi64=0b00 {
-    export srcB_val64;
-}
-
-# ---------- 8-byte source C ----------
-
-srcC64: srcC_val64 is srcC_val64 & srcC_tyhi64=0b10 {
-    local regoff:4 = srcC_val64 * 4;
-    export *[register]:4 regoff;
-}
-srcC64: srcC_val64".64" is srcC_val64 & srcC_tyhi64=0b11 {
-    local regoff:4 = srcC_val64 * 4;
-    export *[register]:4 regoff;
-}
-srcC64: srcC_val64 is srcC_val64 & srcC_tyhi64=0b01 {
-    local regoff:4 = 0x400 + srcC_val64 * 4;
-    export *[register]:4 regoff;
-}
-srcC64: "#"^srcC_val64 is srcC_val64 & srcC_tyhi64=0b00 {
-    export srcC_val64;
-}
-
-# ---------- 10-byte sources ----------
-
-srcA80: srcA_val80 is srcA_val80 & srcA_tyhi80=0b10 {
-    local regoff:4 = srcA_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcA80: srcA_val80".64" is srcA_val80 & srcA_tyhi80=0b11 {
-    local regoff:4 = srcA_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcA80: srcA_val80 is srcA_val80 & srcA_tyhi80=0b01 {
-    local regoff:4 = 0x400 + srcA_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcA80: "#"^srcA_val80 is srcA_val80 & srcA_tyhi80=0b00 {
-    export srcA_val80;
-}
-
-srcB80: srcB_val80 is srcB_val80 & srcB_tyhi80=0b10 {
-    local regoff:4 = srcB_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcB80: srcB_val80".64" is srcB_val80 & srcB_tyhi80=0b11 {
-    local regoff:4 = srcB_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcB80: srcB_val80 is srcB_val80 & srcB_tyhi80=0b01 {
-    local regoff:4 = 0x400 + srcB_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcB80: "#"^srcB_val80 is srcB_val80 & srcB_tyhi80=0b00 {
-    export srcB_val80;
-}
-
-srcC80: srcC_val80 is srcC_val80 & srcC_tyhi80=0b10 {
-    local regoff:4 = srcC_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcC80: srcC_val80".64" is srcC_val80 & srcC_tyhi80=0b11 {
-    local regoff:4 = srcC_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcC80: srcC_val80 is srcC_val80 & srcC_tyhi80=0b01 {
-    local regoff:4 = 0x400 + srcC_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcC80: "#"^srcC_val80 is srcC_val80 & srcC_tyhi80=0b00 {
-    export srcC_val80;
-}
-
-srcD80: srcD_val80 is srcD_val80 & srcD_tyhi80=0b10 {
-    local regoff:4 = srcD_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcD80: srcD_val80".64" is srcD_val80 & srcD_tyhi80=0b11 {
-    local regoff:4 = srcD_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcD80: srcD_val80 is srcD_val80 & srcD_tyhi80=0b01 {
-    local regoff:4 = 0x400 + srcD_val80 * 4;
-    export *[register]:4 regoff;
-}
-srcD80: "#"^srcD_val80 is srcD_val80 & srcD_tyhi80=0b00 {
-    export srcD_val80;
+srcA16: "#"^srcA16_val is srcA16_val & srcA16_tyhi=0b00 {
+    local imm:4 = zext(srcA16_val:1); export imm;
 }
 
 # ============================================================================
-# Float Source Subtables (with abs/neg modifier display)
-# ============================================================================
-# Float sources can have modifiers: abs(x), -x, -abs(x)
-# We build on top of the base source subtables
-
-# 6-byte float source A with modifier
-fsrcA48: srcA48                     is srcA48 & srcA_mod48=0b00 { export srcA48; }
-fsrcA48: "abs("^srcA48^")"         is srcA48 & srcA_mod48=0b01 { local v:4 = abs(srcA48); export v; }
-fsrcA48: "-"^srcA48                is srcA48 & srcA_mod48=0b10 { local v:4 = f- srcA48; export v; }
-fsrcA48: "-abs("^srcA48^")"       is srcA48 & srcA_mod48=0b11 { local v:4 = abs(srcA48); v = f- v; export v; }
-
-fsrcB48: srcB48                     is srcB48 & srcB_mod48=0b00 { export srcB48; }
-fsrcB48: "abs("^srcB48^")"         is srcB48 & srcB_mod48=0b01 { local v:4 = abs(srcB48); export v; }
-fsrcB48: "-"^srcB48                is srcB48 & srcB_mod48=0b10 { local v:4 = f- srcB48; export v; }
-fsrcB48: "-abs("^srcB48^")"       is srcB48 & srcB_mod48=0b11 { local v:4 = abs(srcB48); v = f- v; export v; }
-
-# 8-byte float source A with modifier
-fsrcA64: srcA64                     is srcA64 & srcA_mod64=0b00 { export srcA64; }
-fsrcA64: "abs("^srcA64^")"         is srcA64 & srcA_mod64=0b01 { local v:4 = abs(srcA64); export v; }
-fsrcA64: "-"^srcA64                is srcA64 & srcA_mod64=0b10 { local v:4 = f- srcA64; export v; }
-fsrcA64: "-abs("^srcA64^")"       is srcA64 & srcA_mod64=0b11 { local v:4 = abs(srcA64); v = f- v; export v; }
-
-fsrcB64: srcB64                     is srcB64 & srcB_mod64=0b00 { export srcB64; }
-fsrcB64: "abs("^srcB64^")"         is srcB64 & srcB_mod64=0b01 { local v:4 = abs(srcB64); export v; }
-fsrcB64: "-"^srcB64                is srcB64 & srcB_mod64=0b10 { local v:4 = f- srcB64; export v; }
-fsrcB64: "-abs("^srcB64^")"       is srcB64 & srcB_mod64=0b11 { local v:4 = abs(srcB64); v = f- v; export v; }
-
-fsrcC64: srcC64                     is srcC64 & srcC_mod64=0b00 { export srcC64; }
-fsrcC64: "abs("^srcC64^")"         is srcC64 & srcC_mod64=0b01 { local v:4 = abs(srcC64); export v; }
-fsrcC64: "-"^srcC64                is srcC64 & srcC_mod64=0b10 { local v:4 = f- srcC64; export v; }
-fsrcC64: "-abs("^srcC64^")"       is srcC64 & srcC_mod64=0b11 { local v:4 = abs(srcC64); v = f- v; export v; }
-
-# ============================================================================
-# Memory base address subtable (64-bit base from register pair)
+# Source Operand Subtables -- ext32 (6-byte instructions)
 # ============================================================================
 
-mem_base64: dev_base_lo64 is dev_base_lo64 & dev_base_tyhi64=0b10 {
-    local regoff:4 = dev_base_lo64 * 4;
+srcA32: srcA32_val is srcA32_val & srcA32_tyhi=0b10 {
+    local regoff:4 = srcA32_val * 4;
     export *[register]:4 regoff;
 }
-mem_base64: dev_base_lo64 is dev_base_lo64 & dev_base_tyhi64=0b11 {
-    local regoff:4 = dev_base_lo64 * 4;
+srcA32: srcA32_val".64" is srcA32_val & srcA32_tyhi=0b11 {
+    local regoff:4 = srcA32_val * 4;
     export *[register]:4 regoff;
 }
-mem_base64: dev_base_lo64 is dev_base_lo64 & dev_base_tyhi64=0b01 {
-    local regoff:4 = 0x400 + dev_base_lo64 * 4;
+srcA32: srcA32_val is srcA32_val & srcA32_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcA32_val * 4;
     export *[register]:4 regoff;
 }
-mem_base64: "#"^dev_base_lo64 is dev_base_lo64 & dev_base_tyhi64=0b00 {
-    export dev_base_lo64;
+srcA32: "#"^srcA32_val is srcA32_val & srcA32_tyhi=0b00 {
+    local imm:4 = zext(srcA32_val:1); export imm;
+}
+
+srcB32: srcB32_val is srcB32_val & srcB32_tyhi=0b10 {
+    local regoff:4 = srcB32_val * 4;
+    export *[register]:4 regoff;
+}
+srcB32: srcB32_val".64" is srcB32_val & srcB32_tyhi=0b11 {
+    local regoff:4 = srcB32_val * 4;
+    export *[register]:4 regoff;
+}
+srcB32: srcB32_val is srcB32_val & srcB32_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcB32_val * 4;
+    export *[register]:4 regoff;
+}
+srcB32: "#"^srcB32_val is srcB32_val & srcB32_tyhi=0b00 {
+    local imm:4 = zext(srcB32_val:1); export imm;
 }
 
 # ============================================================================
-# P-code Operations (opaque to decompiler)
+# Source Operand Subtables -- ext48 (8-byte instructions)
+# ============================================================================
+
+srcA48: srcA48_val is srcA48_val & srcA48_tyhi=0b10 {
+    local regoff:4 = srcA48_val * 4;
+    export *[register]:4 regoff;
+}
+srcA48: srcA48_val".64" is srcA48_val & srcA48_tyhi=0b11 {
+    local regoff:4 = srcA48_val * 4;
+    export *[register]:4 regoff;
+}
+srcA48: srcA48_val is srcA48_val & srcA48_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcA48_val * 4;
+    export *[register]:4 regoff;
+}
+srcA48: "#"^srcA48_val is srcA48_val & srcA48_tyhi=0b00 {
+    local imm:4 = zext(srcA48_val:1); export imm;
+}
+
+srcB48: srcB48_val is srcB48_val & srcB48_tyhi=0b10 {
+    local regoff:4 = srcB48_val * 4;
+    export *[register]:4 regoff;
+}
+srcB48: srcB48_val".64" is srcB48_val & srcB48_tyhi=0b11 {
+    local regoff:4 = srcB48_val * 4;
+    export *[register]:4 regoff;
+}
+srcB48: srcB48_val is srcB48_val & srcB48_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcB48_val * 4;
+    export *[register]:4 regoff;
+}
+srcB48: "#"^srcB48_val is srcB48_val & srcB48_tyhi=0b00 {
+    local imm:4 = zext(srcB48_val:1); export imm;
+}
+
+srcC48: srcC48_val is srcC48_val & srcC48_tyhi=0b10 {
+    local regoff:4 = srcC48_val * 4;
+    export *[register]:4 regoff;
+}
+srcC48: srcC48_val".64" is srcC48_val & srcC48_tyhi=0b11 {
+    local regoff:4 = srcC48_val * 4;
+    export *[register]:4 regoff;
+}
+srcC48: srcC48_val is srcC48_val & srcC48_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcC48_val * 4;
+    export *[register]:4 regoff;
+}
+srcC48: "#"^srcC48_val is srcC48_val & srcC48_tyhi=0b00 {
+    local imm:4 = zext(srcC48_val:1); export imm;
+}
+
+# ============================================================================
+# Source Operand Subtables -- ext64 (10-byte instructions)
+# ============================================================================
+
+srcA64: srcA64_val is srcA64_val & srcA64_tyhi=0b10 {
+    local regoff:4 = srcA64_val * 4;
+    export *[register]:4 regoff;
+}
+srcA64: srcA64_val".64" is srcA64_val & srcA64_tyhi=0b11 {
+    local regoff:4 = srcA64_val * 4;
+    export *[register]:4 regoff;
+}
+srcA64: srcA64_val is srcA64_val & srcA64_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcA64_val * 4;
+    export *[register]:4 regoff;
+}
+srcA64: "#"^srcA64_val is srcA64_val & srcA64_tyhi=0b00 {
+    local imm:4 = zext(srcA64_val:1); export imm;
+}
+
+srcB64: srcB64_val is srcB64_val & srcB64_tyhi=0b10 {
+    local regoff:4 = srcB64_val * 4;
+    export *[register]:4 regoff;
+}
+srcB64: srcB64_val".64" is srcB64_val & srcB64_tyhi=0b11 {
+    local regoff:4 = srcB64_val * 4;
+    export *[register]:4 regoff;
+}
+srcB64: srcB64_val is srcB64_val & srcB64_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcB64_val * 4;
+    export *[register]:4 regoff;
+}
+srcB64: "#"^srcB64_val is srcB64_val & srcB64_tyhi=0b00 {
+    local imm:4 = zext(srcB64_val:1); export imm;
+}
+
+srcC64: srcC64_val is srcC64_val & srcC64_tyhi=0b10 {
+    local regoff:4 = srcC64_val * 4;
+    export *[register]:4 regoff;
+}
+srcC64: srcC64_val".64" is srcC64_val & srcC64_tyhi=0b11 {
+    local regoff:4 = srcC64_val * 4;
+    export *[register]:4 regoff;
+}
+srcC64: srcC64_val is srcC64_val & srcC64_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcC64_val * 4;
+    export *[register]:4 regoff;
+}
+srcC64: "#"^srcC64_val is srcC64_val & srcC64_tyhi=0b00 {
+    local imm:4 = zext(srcC64_val:1); export imm;
+}
+
+srcD64: srcD64_val is srcD64_val & srcD64_tyhi=0b10 {
+    local regoff:4 = srcD64_val * 4;
+    export *[register]:4 regoff;
+}
+srcD64: srcD64_val".64" is srcD64_val & srcD64_tyhi=0b11 {
+    local regoff:4 = srcD64_val * 4;
+    export *[register]:4 regoff;
+}
+srcD64: srcD64_val is srcD64_val & srcD64_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcD64_val * 4;
+    export *[register]:4 regoff;
+}
+srcD64: "#"^srcD64_val is srcD64_val & srcD64_tyhi=0b00 {
+    local imm:4 = zext(srcD64_val:1); export imm;
+}
+
+# ============================================================================
+# Float Source Subtables (with abs/neg modifier)
+# ============================================================================
+
+# -- 6-byte float sources (ext32) --
+fsrcA32: srcA32                     is srcA32 & srcA32_mod=0b00 { export srcA32; }
+fsrcA32: "abs("^srcA32^")"         is srcA32 & srcA32_mod=0b01 { export srcA32; }
+fsrcA32: "-"^srcA32                is srcA32 & srcA32_mod=0b10 { local v:4 = 0 f- srcA32; export v; }
+fsrcA32: "-abs("^srcA32^")"       is srcA32 & srcA32_mod=0b11 { local v:4 = 0 f- srcA32; export v; }
+
+fsrcB32: srcB32                     is srcB32 & srcB32_mod=0b00 { export srcB32; }
+fsrcB32: "abs("^srcB32^")"         is srcB32 & srcB32_mod=0b01 { export srcB32; }
+fsrcB32: "-"^srcB32                is srcB32 & srcB32_mod=0b10 { local v:4 = 0 f- srcB32; export v; }
+fsrcB32: "-abs("^srcB32^")"       is srcB32 & srcB32_mod=0b11 { local v:4 = 0 f- srcB32; export v; }
+
+# -- 8-byte float sources (ext48) --
+fsrcA48: srcA48                     is srcA48 & srcA48_mod=0b00 { export srcA48; }
+fsrcA48: "abs("^srcA48^")"         is srcA48 & srcA48_mod=0b01 { export srcA48; }
+fsrcA48: "-"^srcA48                is srcA48 & srcA48_mod=0b10 { local v:4 = 0 f- srcA48; export v; }
+fsrcA48: "-abs("^srcA48^")"       is srcA48 & srcA48_mod=0b11 { local v:4 = 0 f- srcA48; export v; }
+
+fsrcB48: srcB48                     is srcB48 & srcB48_mod=0b00 { export srcB48; }
+fsrcB48: "abs("^srcB48^")"         is srcB48 & srcB48_mod=0b01 { export srcB48; }
+fsrcB48: "-"^srcB48                is srcB48 & srcB48_mod=0b10 { local v:4 = 0 f- srcB48; export v; }
+fsrcB48: "-abs("^srcB48^")"       is srcB48 & srcB48_mod=0b11 { local v:4 = 0 f- srcB48; export v; }
+
+fsrcC48: srcC48                     is srcC48 & srcC48_mod=0b00 { export srcC48; }
+fsrcC48: "abs("^srcC48^")"         is srcC48 & srcC48_mod=0b01 { export srcC48; }
+fsrcC48: "-"^srcC48                is srcC48 & srcC48_mod=0b10 { local v:4 = 0 f- srcC48; export v; }
+fsrcC48: "-abs("^srcC48^")"       is srcC48 & srcC48_mod=0b11 { local v:4 = 0 f- srcC48; export v; }
+
+# ============================================================================
+# Memory base address subtable (ext48, uses srcA48 position)
+# ============================================================================
+
+mem_base48: srcA48_val is srcA48_val & srcA48_tyhi=0b10 {
+    local regoff:4 = srcA48_val * 4;
+    export *[register]:4 regoff;
+}
+mem_base48: srcA48_val is srcA48_val & srcA48_tyhi=0b11 {
+    local regoff:4 = srcA48_val * 4;
+    export *[register]:4 regoff;
+}
+mem_base48: srcA48_val is srcA48_val & srcA48_tyhi=0b01 {
+    local regoff:4 = 0x400 + srcA48_val * 4;
+    export *[register]:4 regoff;
+}
+mem_base48: "#"^srcA48_val is srcA48_val & srcA48_tyhi=0b00 {
+    local imm:4 = zext(srcA48_val:1); export imm;
+}
+
+# ============================================================================
+# P-code Operations
 # ============================================================================
 
 define pcodeop agx_device_load;

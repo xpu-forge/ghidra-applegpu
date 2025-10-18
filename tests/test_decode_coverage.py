@@ -3,7 +3,6 @@ import os
 import sys
 import struct
 import tempfile
-import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 from decode_coverage import get_instr_length, analyze_file, KNOWN_OPCODES, KNOWN_OP16

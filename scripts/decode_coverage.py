@@ -12,7 +12,7 @@ Usage:
 import sys
 import os
 import struct
-from collections import Counter, defaultdict
+from collections import Counter
 
 # Known opcodes with their expected instruction lengths
 KNOWN_OPCODES = {

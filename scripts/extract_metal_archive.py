@@ -51,7 +51,7 @@ def extract_macho(data, base_offset, output_dir, slice_idx):
         cmdsize = struct.unpack_from('<I', data, cmd_offset + 4)[0]
 
         if cmd == LC_SEGMENT_64:
-            segname = read_cstring(data, cmd_offset + 8, 16)
+            read_cstring(data, cmd_offset + 8, 16)  # segname (for debugging)
             nsects = struct.unpack_from('<I', data, cmd_offset + 64)[0]
 
             sect_offset = cmd_offset + 72
@@ -59,7 +59,7 @@ def extract_macho(data, base_offset, output_dir, slice_idx):
                 sectname = read_cstring(data, sect_offset, 16)
 
                 if sectname in CODE_SECTIONS:
-                    sect_addr = struct.unpack_from('<Q', data, sect_offset + 32)[0]
+                    struct.unpack_from('<Q', data, sect_offset + 32)[0]  # sect_addr
                     sect_size = struct.unpack_from('<Q', data, sect_offset + 40)[0]
                     sect_fileoff = struct.unpack_from('<I', data, sect_offset + 48)[0]
 
@@ -78,9 +78,9 @@ def extract_macho(data, base_offset, output_dir, slice_idx):
                 sect_offset += 80  # sizeof(section_64)
 
         elif cmd == LC_SYMTAB:
-            symoff = struct.unpack_from('<I', data, cmd_offset + 8)[0]
+            struct.unpack_from('<I', data, cmd_offset + 8)[0]  # symoff
             nsyms = struct.unpack_from('<I', data, cmd_offset + 12)[0]
-            stroff = struct.unpack_from('<I', data, cmd_offset + 16)[0]
+            struct.unpack_from('<I', data, cmd_offset + 16)[0]  # stroff
             print(f"    Symbol table: {nsyms} symbols")
 
         cmd_offset += cmdsize

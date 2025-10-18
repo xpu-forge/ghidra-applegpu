@@ -1,7 +1,6 @@
 """Tests for Sleigh definition consistency."""
 import os
 import re
-import pytest
 
 LANGUAGES_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

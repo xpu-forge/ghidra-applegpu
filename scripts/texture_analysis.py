@@ -75,7 +75,7 @@ if __name__ == "__main__":
         print(f"  {name:20s} {count:5d}")
 
     if details:
-        print(f"\nDetails:")
+        print("\nDetails:")
         for offset, name, dim, lod in details[:30]:
             info = dim
             if lod:

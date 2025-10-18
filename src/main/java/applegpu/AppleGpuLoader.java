@@ -28,12 +28,14 @@ import ghidra.app.util.bin.BinaryReader;
 import ghidra.app.util.bin.ByteProvider;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.app.util.opinion.AbstractLibrarySupportLoader;
+import ghidra.app.util.opinion.Loader;
 import ghidra.app.util.opinion.LoadSpec;
 import ghidra.framework.model.DomainObject;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.lang.LanguageCompilerSpecPair;
 import ghidra.program.model.listing.Program;
+import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.flatapi.FlatProgramAPI;
@@ -108,10 +110,12 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
     }
 
     @Override
-    protected void load(ByteProvider provider, LoadSpec loadSpec,
-            List<Option> options, Program program, TaskMonitor monitor,
-            MessageLog log) throws CancelledException, IOException {
+    protected void load(Program program, Loader.ImporterSettings settings)
+            throws CancelledException, IOException {
 
+        ByteProvider provider = settings.provider();
+        MessageLog log = settings.log();
+        TaskMonitor monitor = settings.monitor();
         BinaryReader reader = new BinaryReader(provider, true);
         FlatProgramAPI api = new FlatProgramAPI(program, monitor);
         AddressSpace addressSpace = program.getAddressFactory().getDefaultAddressSpace();
@@ -468,13 +472,14 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
 
     @Override
     public List<Option> getDefaultOptions(ByteProvider provider,
-            LoadSpec loadSpec, DomainObject domainObject, boolean isLoadIntoProgram) {
-        return super.getDefaultOptions(provider, loadSpec, domainObject, isLoadIntoProgram);
+            LoadSpec loadSpec, DomainObject domainObject, boolean isLoadIntoProgram,
+            boolean isAddToProgram) {
+        return new ArrayList<>();
     }
 
     @Override
     public String validateOptions(ByteProvider provider, LoadSpec loadSpec,
             List<Option> options, Program program) {
-        return super.validateOptions(provider, loadSpec, options, program);
+        return null;
     }
 }

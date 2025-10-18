@@ -94,7 +94,7 @@ if __name__ == "__main__":
         print(f"  {name:20s} {count:5d}")
 
     if details:
-        print(f"\nFirst 20 memory operations:")
+        print("\nFirst 20 memory operations:")
         for offset, name, fmt in details[:20]:
             fmt_info = f" [{fmt}]" if fmt else ""
             print(f"  0x{offset:06x}: {name}{fmt_info}")

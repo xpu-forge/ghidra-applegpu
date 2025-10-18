@@ -113,7 +113,7 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
     public AppleGpuAnalyzer() {
         super(NAME, DESCRIPTION, AnalyzerType.INSTRUCTION_ANALYZER);
         setDefaultEnablement(true);
-        setPriority(AnalysisPriority.DISASSEMBLY.after());
+        setPriority(ghidra.app.services.AnalysisPriority.DISASSEMBLY.after());
         setSupportsOneTimeAnalysis(true);
     }
 

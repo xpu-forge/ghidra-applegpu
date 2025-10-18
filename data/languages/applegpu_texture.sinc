@@ -1,102 +1,102 @@
-# Apple GPU (AGX) — Texture, Image, and Tile Instructions
+# Apple GPU (AGX) -- Texture, Image, and Tile Instructions
 #
-# All texture operations use proper source operand subtables for register display.
-#
-# Reference: dougallj/applegpu, Mesa agx_pack.c
+# 4-byte: instr16 ; ext16
+# 6-byte: instr16 ; ext32
+# 8-byte: instr16 ; ext48
+# 10-byte: instr16 ; ext64
 
 # ============================================================================
-# Texture Sample (opcode 0x31) — 8 bytes short / 10 bytes long
+# Texture Sample (opcode 0x31) -- 8 bytes short / 10 bytes long
 # ============================================================================
 
-:texture_sample dev_reg64, srcA64, srcB64, srcC64 is opc8_64=0x31 & Lbit64=0 & dev_reg64 & srcA64 & srcB64 & srcC64 {
-    dev_reg64 = agx_texture_sample(srcA64, srcB64, srcC64);
+:texture_sample dev_reg, srcA48, srcB48, srcC48 is opc8=0x31 & Lbit=0 & dev_reg ; srcA48 & srcB48 & srcC48 {
+    dev_reg = agx_texture_sample(srcA48, srcB48, srcC48);
 }
 
-:texture_sample dst_reg80, srcA80, srcB80, srcC80 is opc8_80=0x31 & Lbit80=1 & dst_reg80 & srcA80 & srcB80 & srcC80 {
-    dst_reg80 = agx_texture_sample(srcA80, srcB80, srcC80);
-}
-
-# ============================================================================
-# Texture Load (opcode 0x71) — 8 bytes short / 10 bytes long
-# ============================================================================
-
-:texture_load dev_reg64, srcA64, srcB64, srcC64 is opc8_64=0x71 & Lbit64=0 & dev_reg64 & srcA64 & srcB64 & srcC64 {
-    dev_reg64 = agx_texture_load(srcA64, srcB64, srcC64);
-}
-
-:texture_load dst_reg80, srcA80, srcB80, srcC80 is opc8_80=0x71 & Lbit80=1 & dst_reg80 & srcA80 & srcB80 & srcC80 {
-    dst_reg80 = agx_texture_load(srcA80, srcB80, srcC80);
+:texture_sample dst_reg, srcA64, srcB64, srcC64 is opc8=0x31 & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 {
+    dst_reg = agx_texture_sample(srcA64, srcB64, srcC64);
 }
 
 # ============================================================================
-# Image Write (opcode 0xF1) — 6 bytes short / 8 bytes long
+# Texture Load (opcode 0x71) -- 8 bytes short / 10 bytes long
 # ============================================================================
 
-:image_write mem_reg48, srcA48, srcB48 is opc8_48=0xF1 & Lbit48=0 & mem_reg48 & srcA48 & srcB48 {
-    agx_image_write(mem_reg48, srcA48, srcB48);
+:texture_load dev_reg, srcA48, srcB48, srcC48 is opc8=0x71 & Lbit=0 & dev_reg ; srcA48 & srcB48 & srcC48 {
+    dev_reg = agx_texture_load(srcA48, srcB48, srcC48);
 }
 
-:image_write dev_reg64, srcA64, srcB64, srcC64 is opc8_64=0xF1 & Lbit64=1 & dev_reg64 & srcA64 & srcB64 & srcC64 {
-    agx_image_write(dev_reg64, srcA64, srcB64, srcC64);
-}
-
-# ============================================================================
-# Block Image Store (opcode 0xB1) — 10 bytes
-# ============================================================================
-
-:block_image_store dst_reg80, srcA80, srcB80 is opc8_80=0xB1 & dst_reg80 & srcA80 & srcB80 {
-    agx_block_image_store(dst_reg80, srcA80, srcB80);
+:texture_load dst_reg, srcA64, srcB64, srcC64 is opc8=0x71 & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 {
+    dst_reg = agx_texture_load(srcA64, srcB64, srcC64);
 }
 
 # ============================================================================
-# Load Tile (opcode 0x49) — 8 bytes
+# Image Write (opcode 0xF1) -- 6 bytes short / 8 bytes long
 # ============================================================================
 
-:ld_tile dev_reg64, srcA64 is opc8_64=0x49 & Lbit64=0 & dev_reg64 & srcA64 {
-    dev_reg64 = agx_ld_tile(srcA64);
+:image_write mem_reg, srcA32, srcB32 is opc8=0xF1 & Lbit=0 & mem_reg ; srcA32 & srcB32 {
+    agx_image_write(mem_reg, srcA32, srcB32);
 }
 
-:ld_tile dev_reg64, srcA64 is opc8_64=0x49 & Lbit64=1 & dev_reg64 & srcA64 {
-    dev_reg64 = agx_ld_tile(srcA64);
-}
-
-# ============================================================================
-# Store Tile (opcode 0x09) — 8 bytes
-# ============================================================================
-
-:st_tile dev_reg64, srcA64 is opc8_64=0x09 & Lbit64=0 & dev_reg64 & srcA64 {
-    agx_st_tile(dev_reg64, srcA64);
-}
-
-:st_tile dev_reg64, srcA64 is opc8_64=0x09 & Lbit64=1 & dev_reg64 & srcA64 {
-    agx_st_tile(dev_reg64, srcA64);
+:image_write dev_reg, srcA48, srcB48, srcC48 is opc8=0xF1 & Lbit=1 & dev_reg ; srcA48 & srcB48 & srcC48 {
+    agx_image_write(dev_reg, srcA48, srcB48, srcC48);
 }
 
 # ============================================================================
-# Interpolation (opcode 0x21) — 8 bytes
-# iter Rd, vary_index — interpolate varying attribute
+# Block Image Store (opcode 0xB1) -- 10 bytes
 # ============================================================================
 
-:iter dev_reg64, srcA64 is opc8_64=0x21 & Lbit64=0 & dev_reg64 & srcA64 {
-    dev_reg64 = agx_iter(srcA64);
-}
-
-:iter dev_reg64, srcA64 is opc8_64=0x21 & Lbit64=1 & dev_reg64 & srcA64 {
-    dev_reg64 = agx_iter(srcA64);
+:block_image_store dst_reg, srcA64, srcB64 is opc8=0xB1 & dst_reg ; srcA64 & srcB64 {
+    agx_block_image_store(dst_reg, srcA64, srcB64);
 }
 
 # ============================================================================
-# Sample Mask (opcode 0x7FC1) — 6 bytes
+# Load Tile (opcode 0x49) -- 8 bytes
 # ============================================================================
 
-:sample_mask srcA48, srcB48 is op16_48=0x7FC1 & srcA48 & srcB48 {
-    agx_sample_mask(srcA48, srcB48);
+:ld_tile dev_reg, srcA48 is opc8=0x49 & Lbit=0 & dev_reg ; srcA48 {
+    dev_reg = agx_ld_tile(srcA48);
+}
+
+:ld_tile dev_reg, srcA48 is opc8=0x49 & Lbit=1 & dev_reg ; srcA48 {
+    dev_reg = agx_ld_tile(srcA48);
 }
 
 # ============================================================================
-# ZS Emit (opcode 0x41) — 4 bytes
+# Store Tile (opcode 0x09) -- 8 bytes
 # ============================================================================
 
-:zs_emit srcA32 is opc8_32=0x41 & Lbit32=0 & srcA32 {
-    agx_zs_emit(srcA32);
+:st_tile dev_reg, srcA48 is opc8=0x09 & Lbit=0 & dev_reg ; srcA48 {
+    agx_st_tile(dev_reg, srcA48);
+}
+
+:st_tile dev_reg, srcA48 is opc8=0x09 & Lbit=1 & dev_reg ; srcA48 {
+    agx_st_tile(dev_reg, srcA48);
+}
+
+# ============================================================================
+# Interpolation (opcode 0x21) -- 8 bytes
+# ============================================================================
+
+:iter dev_reg, srcA48 is opc8=0x21 & Lbit=0 & dev_reg ; srcA48 {
+    dev_reg = agx_iter(srcA48);
+}
+
+:iter dev_reg, srcA48 is opc8=0x21 & Lbit=1 & dev_reg ; srcA48 {
+    dev_reg = agx_iter(srcA48);
+}
+
+# ============================================================================
+# Sample Mask (opcode 0x7FC1) -- 6 bytes
+# ============================================================================
+
+:sample_mask srcA32, srcB32 is op16=0x7FC1 ; srcA32 & srcB32 {
+    agx_sample_mask(srcA32, srcB32);
+}
+
+# ============================================================================
+# ZS Emit (opcode 0x41) -- 4 bytes
+# ============================================================================
+
+:zs_emit srcA16 is opc8=0x41 & Lbit=0 ; srcA16 {
+    agx_zs_emit(srcA16);
 }

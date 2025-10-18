@@ -1,9 +1,8 @@
-# Apple GPU G13 (M1/A14) — Main Sleigh Specification
+# Apple GPU G13 (M1/A14) -- Main Sleigh Specification
 #
-# AGX G13G ISA — variable-length instructions (2-12 bytes, 2-byte aligned)
+# AGX G13G ISA -- variable-length instructions (2-12 bytes, 2-byte aligned)
+# Uses token chaining: instr16 is the base token, ext1..ext4 are extensions.
 # Primary reference: dougallj/applegpu, Mesa Asahi compiler
-#
-# This is the first public Ghidra module for Apple GPU code.
 
 @define G13 ""
 
@@ -19,7 +18,7 @@
 
 # ============================================================================
 # Catch-all: unknown 2-byte instruction
-# Prevents "unable to resolve constructor" for unimplemented opcodes.
+# Must be LAST so it has lowest priority.
 # ============================================================================
 
 :UNKNOWN op16 is op16 {
