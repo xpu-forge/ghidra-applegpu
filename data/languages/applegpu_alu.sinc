@@ -126,3 +126,44 @@
 :icmpsel dst_reg, srcA64, srcB64, srcC64, srcD64 is opc8=0x12 & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
     dst_reg = agx_icmpsel(srcA64, srcB64, srcC64, srcD64);
 }
+
+# ============================================================================
+# SIMD Shuffle family (opcode 0x6F) -- 6 bytes
+# simd_shuffle, simd_shuffle_down, simd_shuffle_up, simd_shuffle_xor
+# simd_reduce, quad_reduce, simd_prefix, quad_prefix
+# simd_matrix_fmadd32, simd_matrix_fmadd16
+# icmp_ballot, fcmp_ballot
+# ============================================================================
+
+:simd_op dst_reg, srcA32, srcB32 is opc7=0x6F & Lbit=0 & dst_reg ; srcA32 & srcB32 {
+    dst_reg = agx_simd_shuffle(srcA32, srcB32);
+}
+
+:simd_op dst_reg, srcA32, srcB32 is opc7=0x6F & Lbit=1 & dst_reg ; srcA32 & srcB32 {
+    dst_reg = agx_simd_shuffle(srcA32, srcB32);
+}
+
+# ============================================================================
+# Integer Compare Ballot (opcode 0x32) -- 8 bytes
+# ============================================================================
+
+:icmp_ballot dst_reg, srcA48, srcB48 is opc7=0x32 & dst_reg ; srcA48 & srcB48 {
+    dst_reg = agx_icmpsel(srcA48, srcB48, 0:4);
+}
+
+# ============================================================================
+# Float Compare Ballot (opcode 0x22) -- 8 bytes
+# ============================================================================
+
+:fcmp_ballot dst_reg, srcA48, srcB48 is opc7=0x22 & dst_reg ; srcA48 & srcB48 {
+    dst_reg = agx_fcmpsel(srcA48, srcB48, 0:4);
+}
+
+# ============================================================================
+# Move Register (opcode 0xD2) -- varies
+# Register-to-register move (alias for iadd Rd, Rs, #0 in practice)
+# ============================================================================
+
+:mov_reg dst_reg, srcA32 is opc8=0xD2 & dst_reg ; srcA32 {
+    dst_reg = srcA32;
+}

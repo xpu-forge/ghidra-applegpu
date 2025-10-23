@@ -110,3 +110,36 @@
 :uniform_store dev_reg, srcA48 is opc8=0xC5 & Lbit=1 & dev_reg ; srcA48 {
     agx_uniform_store(dev_reg, srcA48);
 }
+
+# ============================================================================
+# Async Load (opcode 0x25) -- 8 bytes
+# Asynchronous device load (DMA-style)
+# ============================================================================
+
+:async_load dev_reg, srcA48 is opc8=0x25 & Lbit=0 & dev_reg ; srcA48 {
+    dev_reg = agx_device_load(srcA48);
+}
+
+:async_load dev_reg, srcA48 is opc8=0x25 & Lbit=1 & dev_reg ; srcA48 {
+    dev_reg = agx_device_load(srcA48);
+}
+
+# ============================================================================
+# Async Store (opcode 0xE5) -- 8 bytes
+# ============================================================================
+
+:async_store dev_reg, srcA48 is opc8=0xE5 & Lbit=0 & dev_reg ; srcA48 {
+    agx_device_store(dev_reg, srcA48);
+}
+
+:async_store dev_reg, srcA48 is opc8=0xE5 & Lbit=1 & dev_reg ; srcA48 {
+    agx_device_store(dev_reg, srcA48);
+}
+
+# ============================================================================
+# Stack Get Pointer -- get address of stack slot
+# ============================================================================
+
+:stack_get_ptr dev_reg, srcA48 is opc8=0xD5 & dev_reg ; srcA48 {
+    dev_reg = agx_stack_load(srcA48);
+}

@@ -75,7 +75,7 @@
 # Doorbell -- 2 bytes
 # ============================================================================
 
-:doorbell is opc8=0x48 {
+:doorbell is opc8=0x28 {
     agx_doorbell();
 }
 
@@ -164,4 +164,34 @@
     local ra:4 = inst_next;
     sp = ra;
     call [target];
+}
+
+# ============================================================================
+# Call Register (opcode 0x04) -- 2 bytes
+# Indirect call via register
+# ============================================================================
+
+:call_reg ret_reg is opc7=0x04 & ret_reg {
+    call [ret_reg];
+}
+
+# ============================================================================
+# Stack Map / Unmap -- 2 bytes each
+# Register file mapping for spilling
+# ============================================================================
+
+:stack_map is opc8=0x75 {
+    agx_wait(0:1);
+}
+
+:stack_unmap is opc8=0xB0 {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# Stack Adjust -- register stack pointer adjustment
+# ============================================================================
+
+:stack_adjust is opc8=0x55 ; e32full {
+    agx_stack_adjust();
 }

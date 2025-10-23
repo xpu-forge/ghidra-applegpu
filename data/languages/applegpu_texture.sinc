@@ -100,3 +100,62 @@
 :zs_emit srcA16 is opc8=0x41 & Lbit=0 ; srcA16 {
     agx_zs_emit(srcA16);
 }
+
+# ============================================================================
+# Interpolation Perspective (opcode 0x61) -- 8 bytes
+# iterproj Rd, vary_index -- perspective-correct interpolation
+# ============================================================================
+
+:iterproj dev_reg, srcA48 is opc8=0x61 & Lbit=0 & dev_reg ; srcA48 {
+    dev_reg = agx_iterproj(srcA48);
+}
+
+:iterproj dev_reg, srcA48 is opc8=0x61 & Lbit=1 & dev_reg ; srcA48 {
+    dev_reg = agx_iterproj(srcA48);
+}
+
+# ============================================================================
+# Load Coefficient (opcode 0xA1) -- 4/8 bytes
+# ldcf Rd, index -- load interpolation coefficient
+# ============================================================================
+
+:ldcf dst_reg, srcA16 is opc8=0xA1 & Lbit=0 & dst_reg ; srcA16 {
+    dst_reg = agx_ldcf(srcA16);
+}
+
+:ldcf dev_reg, srcA48 is opc8=0xA1 & Lbit=1 & dev_reg ; srcA48 {
+    dev_reg = agx_ldcf(srcA48);
+}
+
+# ============================================================================
+# Store Varying (st_var, no_var, st_var_final) -- 4 bytes
+# Fragment/vertex shader varying output
+# ============================================================================
+
+:st_var dst_reg, srcA16 is opc8=0x11 & dst_reg ; srcA16 {
+    agx_st_tile(dst_reg, srcA16);
+}
+
+:no_var dst_reg, srcA16 is opc8=0x51 & dst_reg ; srcA16 {
+    agx_st_tile(dst_reg, srcA16);
+}
+
+:st_var_final dst_reg, srcA16 is opc8=0x91 & dst_reg ; srcA16 {
+    agx_st_tile(dst_reg, srcA16);
+}
+
+# ============================================================================
+# Texture State Store (opcode 0xED) -- 8 bytes
+# ============================================================================
+
+:tex_state_store dev_reg, srcA48 is opc8=0xED & dev_reg ; srcA48 {
+    agx_st_tile(dev_reg, srcA48);
+}
+
+# ============================================================================
+# Sampler State Store (opcode 0xAD) -- 8 bytes
+# ============================================================================
+
+:sampler_state_store dev_reg, srcA48 is opc8=0xAD & dev_reg ; srcA48 {
+    agx_st_tile(dev_reg, srcA48);
+}
