@@ -7,11 +7,11 @@
 # Device Load (opcode 0x05) -- 6 bytes short / 8 bytes long
 # ============================================================================
 
-:device_load mem_reg, srcA32 is opc8=0x05 & Lbit=0 & mem_reg ; srcA32 {
+:device_load mem_reg, srcA32 is opc7=0x05 & Lbit=0 & mem_reg ; srcA32 {
     mem_reg = agx_device_load(srcA32);
 }
 
-:device_load dev_reg, mem_base48, srcB48 is opc8=0x05 & Lbit=1 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
+:device_load dev_reg, mem_base48, srcB48 is opc7=0x05 & Lbit=1 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
     dev_reg = agx_device_load(mem_base48, srcB48, mem_mask48:1);
 }
 
@@ -19,11 +19,11 @@
 # Device Store (opcode 0x45) -- 8 bytes
 # ============================================================================
 
-:device_store dev_reg, mem_base48, srcB48 is opc8=0x45 & Lbit=0 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
+:device_store dev_reg, mem_base48, srcB48 is opc7=0x45 & Lbit=0 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
     agx_device_store(dev_reg, mem_base48, srcB48, mem_mask48:1);
 }
 
-:device_store dev_reg, mem_base48, srcB48 is opc8=0x45 & Lbit=1 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
+:device_store dev_reg, mem_base48, srcB48 is opc7=0x45 & Lbit=1 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
     agx_device_store(dev_reg, mem_base48, srcB48, mem_mask48:1);
 }
 
@@ -55,11 +55,11 @@
 # Local (Threadgroup) Load (opcode 0x69) -- 6 bytes short / 8 bytes long
 # ============================================================================
 
-:local_load mem_reg, srcA32 is opc8=0x69 & Lbit=0 & mem_reg ; srcA32 {
+:local_load mem_reg, srcA32 is opc7=0x69 & Lbit=0 & mem_reg ; srcA32 {
     mem_reg = agx_local_load(srcA32);
 }
 
-:local_load dev_reg, srcA48 is opc8=0x69 & Lbit=1 & dev_reg ; srcA48 {
+:local_load dev_reg, srcA48 is opc7=0x69 & Lbit=1 & dev_reg ; srcA48 {
     dev_reg = agx_local_load(srcA48);
 }
 
@@ -67,11 +67,11 @@
 # Local (Threadgroup) Store (opcode 0x29) -- 6 bytes short / 8 bytes long
 # ============================================================================
 
-:local_store mem_reg, srcA32 is opc8=0x29 & Lbit=0 & mem_reg ; srcA32 {
+:local_store mem_reg, srcA32 is opc7=0x29 & Lbit=0 & mem_reg ; srcA32 {
     agx_local_store(mem_reg, srcA32);
 }
 
-:local_store dev_reg, srcA48 is opc8=0x29 & Lbit=1 & dev_reg ; srcA48 {
+:local_store dev_reg, srcA48 is opc7=0x29 & Lbit=1 & dev_reg ; srcA48 {
     agx_local_store(dev_reg, srcA48);
 }
 
@@ -79,11 +79,11 @@
 # Atomic (opcode 0x15) -- 8 bytes
 # ============================================================================
 
-:atomic dev_reg, srcA48, srcB48 is opc8=0x15 & Lbit=0 & dev_reg ; srcA48 & srcB48 & atomic_opc48 {
+:atomic dev_reg, srcA48, srcB48 is opc7=0x15 & Lbit=0 & dev_reg ; srcA48 & srcB48 & atomic_opc48 {
     dev_reg = agx_atomic(srcA48, srcB48, atomic_opc48:1);
 }
 
-:atomic dev_reg, srcA48, srcB48 is opc8=0x15 & Lbit=1 & dev_reg ; srcA48 & srcB48 & atomic_opc48 {
+:atomic dev_reg, srcA48, srcB48 is opc7=0x15 & Lbit=1 & dev_reg ; srcA48 & srcB48 & atomic_opc48 {
     dev_reg = agx_atomic(srcA48, srcB48, atomic_opc48:1);
 }
 
@@ -91,11 +91,11 @@
 # Local Atomic (opcode 0x65) -- 6 bytes
 # ============================================================================
 
-:local_atomic mem_reg, srcA32 is opc8=0x65 & Lbit=0 & mem_reg ; srcA32 {
+:local_atomic mem_reg, srcA32 is opc7=0x65 & Lbit=0 & mem_reg ; srcA32 {
     mem_reg = agx_local_atomic(srcA32);
 }
 
-:local_atomic mem_reg, srcA32 is opc8=0x65 & Lbit=1 & mem_reg ; srcA32 {
+:local_atomic mem_reg, srcA32 is opc7=0x65 & Lbit=1 & mem_reg ; srcA32 {
     mem_reg = agx_local_atomic(srcA32);
 }
 

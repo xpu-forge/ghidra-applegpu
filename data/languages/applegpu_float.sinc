@@ -184,10 +184,10 @@
 # Float Compare-Select (opcode 0x02) -- 8 bytes short / 10 bytes long
 # ============================================================================
 
-:fcmpsel dst_reg, fsrcA48, fsrcB48, fsrcC48 is opc8=0x02 & Lbit=0 & dst_reg ; fsrcA48 & fsrcB48 & fsrcC48 {
+:fcmpsel dst_reg, fsrcA48, fsrcB48, fsrcC48 is opc7=0x02 & Lbit=0 & dst_reg ; fsrcA48 & fsrcB48 & fsrcC48 {
     dst_reg = agx_fcmpsel(fsrcA48, fsrcB48, fsrcC48);
 }
 
-:fcmpsel dst_reg, srcA64, srcB64, srcC64, srcD64 is opc8=0x02 & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
+:fcmpsel dst_reg, srcA64, srcB64, srcC64, srcD64 is opc7=0x02 & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
     dst_reg = agx_fcmpsel(srcA64, srcB64, srcC64, srcD64);
 }

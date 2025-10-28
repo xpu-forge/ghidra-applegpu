@@ -1,0 +1,116 @@
+# Apple GPU (AGX) -- G16+ Generation-Specific Instructions
+#
+# These opcodes appear in M4 Max (G16+) native GPU code but are not
+# documented in dougallj/applegpu (which covers G13/M1).
+# Instruction names are provisional based on encoding analysis.
+#
+# The opcodes below were identified by loading 13 Metal-compiled M4 Max
+# binaries into Ghidra and cataloging all UNKNOWN instruction bytes.
+
+# ============================================================================
+# G16 Unknown 0x54 — most common unknown (11-38 per binary)
+# Likely a new ALU or scheduling instruction
+# Words: 0x5400, 0x5401, 0x5403
+# Appears to be 2 bytes based on frequency and word patterns
+# ============================================================================
+
+:g16_unk54 is opc8=0x54 {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 Unknown 0x06 — second most common (25-27 per binary)
+# Word: 0x0600. Possibly a new scheduling/sync instruction.
+# ============================================================================
+
+:g16_unk06 is opc8=0x06 {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 Unknown 0x9F — 3-8 per binary
+# Word: 0x9F00. opc7=0x1F.
+# ============================================================================
+
+:g16_unk9F is opc8=0x9F {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 Unknown opc6=0x27 family — 0x27/0x67/0xA7/0xE7
+# 6-bit opcode with 3+ variants seen. Likely a new ALU/convert instruction.
+# ============================================================================
+
+:g16_unk27 dst_reg is opc6=0x27 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# ============================================================================
+# G16 Unknown 0x80 — 3-9 per binary
+# Words: 0x8000, 0x8008. Possibly new 2-byte control instruction.
+# ============================================================================
+
+:g16_unk80 is opc8=0x80 {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 Unknown 0x44 — 6 per binary
+# Word: 0x4403. opc7=0x44.
+# ============================================================================
+
+:g16_unk44 dst_reg is opc7=0x44 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# ============================================================================
+# G16 Unknown 0x0F — 6 per binary
+# Word: 0x0F01. opc7=0x0F.
+# ============================================================================
+
+:g16_unk0F dst_reg is opc7=0x0F & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# ============================================================================
+# G16 Unknown 0xFF — 3 per binary
+# Word: 0xFF00. opc7=0x7F.
+# ============================================================================
+
+:g16_unkFF is opc8=0xFF {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 Unknown 0x03 — 6 per binary
+# Word: 0x0300.
+# ============================================================================
+
+:g16_unk03 is opc8=0x03 {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 Unknown opc7=0x47 family (0x47/0xC7) — 4-5 per binary
+# ============================================================================
+
+:g16_unk47 dst_reg is opc7=0x47 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# ============================================================================
+# G16 Unknown 0xAF — 3 per binary
+# Word: 0xAF00. opc7=0x2F.
+# ============================================================================
+
+:g16_unkAF is opc8=0xAF {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# Jump if skipping doorbell (0x0020) — 4 bytes
+# ============================================================================
+
+:jmp_skip_doorbell is op16=0x0020 ; e16full {
+    agx_doorbell();
+}

@@ -119,11 +119,11 @@
 # Integer Compare-Select (opcode 0x12) -- 8 bytes short / 10 bytes long
 # ============================================================================
 
-:icmpsel dst_reg, srcA48, srcB48, srcC48 is opc8=0x12 & Lbit=0 & dst_reg ; srcA48 & srcB48 & srcC48 {
+:icmpsel dst_reg, srcA48, srcB48, srcC48 is opc7=0x12 & Lbit=0 & dst_reg ; srcA48 & srcB48 & srcC48 {
     dst_reg = agx_icmpsel(srcA48, srcB48, srcC48);
 }
 
-:icmpsel dst_reg, srcA64, srcB64, srcC64, srcD64 is opc8=0x12 & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
+:icmpsel dst_reg, srcA64, srcB64, srcC64, srcD64 is opc7=0x12 & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
     dst_reg = agx_icmpsel(srcA64, srcB64, srcC64, srcD64);
 }
 

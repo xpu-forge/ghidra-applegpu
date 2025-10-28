@@ -15,6 +15,7 @@
 @include "applegpu_flow.sinc"
 @include "applegpu_memory.sinc"
 @include "applegpu_texture.sinc"
+@include "applegpu_g16.sinc"
 
 # ============================================================================
 # Catch-all: unknown 2-byte instruction

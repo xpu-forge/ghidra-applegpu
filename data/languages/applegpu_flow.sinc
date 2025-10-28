@@ -55,7 +55,7 @@
 # Return (opcode 0x14) -- 2 bytes
 # ============================================================================
 
-:ret ret_reg is opc8=0x14 & ret_reg {
+:ret ret_reg is opc7=0x14 & ret_reg {
     return [ret_reg];
 }
 
@@ -83,7 +83,7 @@
 # If Integer Compare (opcode 0x52) -- 6 bytes: instr16 ; ext32
 # ============================================================================
 
-:if_icmp srcA32, srcB32 is opc8=0x52 & cf_type=0b00 ; srcA32 & srcB32 {
+:if_icmp srcA32, srcB32 is opc7=0x52 & cf_type=0b00 ; srcA32 & srcB32 {
     agx_push_exec(srcA32, srcB32);
 }
 
@@ -91,7 +91,7 @@
 # Else Integer Compare (opcode 0x52, cf_type=01) -- 6 bytes
 # ============================================================================
 
-:else_icmp srcA32, srcB32 is opc8=0x52 & cf_type=0b01 ; srcA32 & srcB32 {
+:else_icmp srcA32, srcB32 is opc7=0x52 & cf_type=0b01 ; srcA32 & srcB32 {
     agx_push_exec(srcA32, srcB32);
 }
 
@@ -99,7 +99,7 @@
 # While Integer Compare (opcode 0x52, cf_type=10) -- 6 bytes
 # ============================================================================
 
-:while_icmp srcA32, srcB32 is opc8=0x52 & cf_type=0b10 ; srcA32 & srcB32 {
+:while_icmp srcA32, srcB32 is opc7=0x52 & cf_type=0b10 ; srcA32 & srcB32 {
     agx_push_exec(srcA32, srcB32);
 }
 
@@ -107,7 +107,7 @@
 # Pop Exec (opcode 0x52, cf_type=11) -- 6 bytes
 # ============================================================================
 
-:pop_exec cf_push_n is opc8=0x52 & cf_type=0b11 & cf_push_n ; e32full {
+:pop_exec cf_push_n is opc7=0x52 & cf_type=0b11 & cf_push_n ; e32full {
     agx_pop_exec(cf_push_n:1);
 }
 
@@ -115,7 +115,7 @@
 # If Float Compare (opcode 0x42) -- 6 bytes
 # ============================================================================
 
-:if_fcmp srcA32, srcB32 is opc8=0x42 & cf_type=0b00 ; srcA32 & srcB32 {
+:if_fcmp srcA32, srcB32 is opc7=0x42 & cf_type=0b00 ; srcA32 & srcB32 {
     agx_push_exec(srcA32, srcB32);
 }
 
@@ -123,7 +123,7 @@
 # Else Float Compare (opcode 0x42, cf_type=01) -- 6 bytes
 # ============================================================================
 
-:else_fcmp srcA32, srcB32 is opc8=0x42 & cf_type=0b01 ; srcA32 & srcB32 {
+:else_fcmp srcA32, srcB32 is opc7=0x42 & cf_type=0b01 ; srcA32 & srcB32 {
     agx_push_exec(srcA32, srcB32);
 }
 
@@ -131,7 +131,7 @@
 # While Float Compare (opcode 0x42, cf_type=10) -- 6 bytes
 # ============================================================================
 
-:while_fcmp srcA32, srcB32 is opc8=0x42 & cf_type=0b10 ; srcA32 & srcB32 {
+:while_fcmp srcA32, srcB32 is opc7=0x42 & cf_type=0b10 ; srcA32 & srcB32 {
     agx_push_exec(srcA32, srcB32);
 }
 

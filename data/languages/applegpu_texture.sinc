@@ -53,11 +53,11 @@
 # Load Tile (opcode 0x49) -- 8 bytes
 # ============================================================================
 
-:ld_tile dev_reg, srcA48 is opc8=0x49 & Lbit=0 & dev_reg ; srcA48 {
+:ld_tile dev_reg, srcA48 is opc7=0x49 & Lbit=0 & dev_reg ; srcA48 {
     dev_reg = agx_ld_tile(srcA48);
 }
 
-:ld_tile dev_reg, srcA48 is opc8=0x49 & Lbit=1 & dev_reg ; srcA48 {
+:ld_tile dev_reg, srcA48 is opc7=0x49 & Lbit=1 & dev_reg ; srcA48 {
     dev_reg = agx_ld_tile(srcA48);
 }
 
@@ -65,11 +65,11 @@
 # Store Tile (opcode 0x09) -- 8 bytes
 # ============================================================================
 
-:st_tile dev_reg, srcA48 is opc8=0x09 & Lbit=0 & dev_reg ; srcA48 {
+:st_tile dev_reg, srcA48 is opc7=0x09 & Lbit=0 & dev_reg ; srcA48 {
     agx_st_tile(dev_reg, srcA48);
 }
 
-:st_tile dev_reg, srcA48 is opc8=0x09 & Lbit=1 & dev_reg ; srcA48 {
+:st_tile dev_reg, srcA48 is opc7=0x09 & Lbit=1 & dev_reg ; srcA48 {
     agx_st_tile(dev_reg, srcA48);
 }
 
@@ -77,11 +77,11 @@
 # Interpolation (opcode 0x21) -- 8 bytes
 # ============================================================================
 
-:iter dev_reg, srcA48 is opc8=0x21 & Lbit=0 & dev_reg ; srcA48 {
+:iter dev_reg, srcA48 is opc7=0x21 & Lbit=0 & dev_reg ; srcA48 {
     dev_reg = agx_iter(srcA48);
 }
 
-:iter dev_reg, srcA48 is opc8=0x21 & Lbit=1 & dev_reg ; srcA48 {
+:iter dev_reg, srcA48 is opc7=0x21 & Lbit=1 & dev_reg ; srcA48 {
     dev_reg = agx_iter(srcA48);
 }
 
@@ -106,11 +106,11 @@
 # iterproj Rd, vary_index -- perspective-correct interpolation
 # ============================================================================
 
-:iterproj dev_reg, srcA48 is opc8=0x61 & Lbit=0 & dev_reg ; srcA48 {
+:iterproj dev_reg, srcA48 is opc7=0x61 & Lbit=0 & dev_reg ; srcA48 {
     dev_reg = agx_iterproj(srcA48);
 }
 
-:iterproj dev_reg, srcA48 is opc8=0x61 & Lbit=1 & dev_reg ; srcA48 {
+:iterproj dev_reg, srcA48 is opc7=0x61 & Lbit=1 & dev_reg ; srcA48 {
     dev_reg = agx_iterproj(srcA48);
 }
 
