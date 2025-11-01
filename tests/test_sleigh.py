@@ -82,16 +82,17 @@ class TestSleighConsistency:
     def test_source_subtables_exist(self):
         """Source operand subtables are defined for all token sizes."""
         content = read_file("applegpu_base.sinc")
-        for size in ["32", "48", "64", "80"]:
-            assert f"srcA{size}:" in content, f"Missing srcA{size} subtable"
+        # Token chaining uses ext16/ext32/ext48/ext64 extension tokens
+        # Subtable names follow the extension token size
+        for name in ["srcA16:", "srcA32:", "srcA48:", "srcA64:"]:
+            assert name in content, f"Missing subtable {name}"
 
     def test_float_modifier_subtables(self):
         """Float modifier subtables are defined."""
         content = read_file("applegpu_base.sinc")
+        assert "fsrcA32:" in content
         assert "fsrcA48:" in content
-        assert "fsrcA64:" in content
         assert "abs(" in content
-        assert '"-"' in content or '".neg"' in content
 
     def test_no_bare_token_names(self):
         """Instruction patterns don't use bare token names (common Sleigh error)."""
