@@ -114,3 +114,64 @@
 :jmp_skip_doorbell is op16=0x0020 ; e16full {
     agx_doorbell();
 }
+
+# ============================================================================
+# G16 opcode 0x07 — appears at offset 2 in __text, blocks linear disassembly
+# Word: 0x0700. Possibly metadata/preamble or scheduling instruction.
+# Critical: blocking linear disassembly in 10/13 test binaries.
+# ============================================================================
+
+:g16_preamble07 is opc8=0x07 {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 opcode 0x0C — appears at offset 0 in some __text sections
+# Word: 0x0C88. Possibly kernel header/preamble.
+# Critical: blocking 3/13 binaries.
+# ============================================================================
+
+:g16_preamble0C is opc8=0x0C {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 opcode 0x10 — appears at start of __compute sections
+# Word: 0x10000000. Possibly compute kernel preamble/header.
+# ============================================================================
+
+:g16_compute_hdr is opc8=0x10 ; e16full {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 opcode 0x0B — 3-4 per binary
+# ============================================================================
+
+:g16_unk0B is opc8=0x0B {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 opcode 0x46 — 10 per binary (not if_fcmp variant)
+# ============================================================================
+
+:g16_unk46 dst_reg is opc8=0x46 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# ============================================================================
+# G16 opcode 0x8C — 4 per binary
+# ============================================================================
+
+:g16_unk8C is opc8=0x8C {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# G16 opcode 0x01 — metadata/preamble byte
+# ============================================================================
+
+:g16_unk01 is opc8=0x01 {
+    agx_wait(0:1);
+}
