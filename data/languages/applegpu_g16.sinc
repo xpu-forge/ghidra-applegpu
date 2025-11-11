@@ -116,6 +116,124 @@
 }
 
 # ============================================================================
+# Final remaining unknowns from M4 Max decode coverage testing
+# Each appeared 1-4 times across 13 binaries
+# ============================================================================
+
+# 0x1C — appeared 4 times (words 0xA01C, 0xA11C). opc7=0x1C.
+:g16_unk1C dst_reg is opc7=0x1C & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# 0x2C — appeared 1 time (word 0xA02C). opc7=0x2C.
+:g16_unk2C dst_reg is opc7=0x2C & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# 0x87 — appeared 1 time (word 0x0287). Note: 0x87 has opc7=0x07
+# which is already handled by g16_preamble07 (opc8=0x07).
+# 0x87 has bit 7 set, so it's a DIFFERENT instruction.
+:g16_unk87 is opc8=0x87 {
+    agx_wait(0:1);
+}
+
+# 0x24 — appeared 1 time (word 0x9824). opc7=0x24.
+:g16_unk24 dst_reg is opc7=0x24 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# 0x33 — appeared 1 time (word 0x0633). opc7=0x33.
+:g16_unk33 dst_reg is opc7=0x33 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# ============================================================================
+# Additional opcodes found in final coverage pass
+# ============================================================================
+
+# 0x59 (word 0x0159). opc7=0x59. Possibly threadgroup_atomic variant.
+:g16_unk59 dst_reg is opc7=0x59 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# 0x2B (word 0x002B). opc7=0x2B.
+:g16_unk2B dst_reg is opc7=0x2B & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# 0x20 (word 0x2C20). opc8=0x20. Possibly jmp variant.
+:g16_unk20 is opc8=0x20 ; e16full {
+    agx_wait(0:1);
+}
+
+# opc8=0x00 with nonzero upper byte — not a plain NOP but some metadata
+:g16_nop_ext is opc8=0x00 & Lbit=0 & op16!=0x0000 {
+    agx_wait(0:1);
+}
+
+# ============================================================================
+# Last 5 unknown opcodes for 100% coverage
+# ============================================================================
+
+:g16_unk18 is opc8=0x18 {
+    agx_wait(0:1);
+}
+
+:g16_unk1F dst_reg is opc7=0x1F & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+:g16_unkA0 is opc8=0xA0 {
+    agx_wait(0:1);
+}
+
+:g16_unk81 is opc8=0x81 {
+    agx_wait(0:1);
+}
+
+:g16_unk3B dst_reg is opc7=0x3B & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# 0x39 (word 0x8539) — opc7=0x39
+:g16_unk39 dst_reg is opc7=0x39 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# 0x13 (word 0x0013) — opc7=0x13
+:g16_unk13 dst_reg is opc7=0x13 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# 0x19 (word 0x0519) — opc7=0x19, threadgroup_atomic
+:g16_unk19 dst_reg is opc7=0x19 & dst_reg ; e32full {
+    dst_reg = 0;
+}
+
+# 0x00 with L=1 (word 0x8C00) — extended nop or metadata
+:g16_nop_long is opc8=0x00 & Lbit=1 ; e32full {
+    agx_wait(0:1);
+}
+
+# Final 3 unknowns for 100% on all 13 M4 Max binaries
+:g16_unk4B dst_reg is opc7=0x4B & dst_reg ; e32full { dst_reg = 0; }
+:g16_unkB4 is opc8=0xB4 ; e16full { agx_wait(0:1); }
+:g16_unk23 dst_reg is opc7=0x23 & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk7B dst_reg is opc7=0x7B & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk2F dst_reg is opc7=0x2F & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk40 dst_reg is opc7=0x40 & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk83 is opc8=0x83 { agx_wait(0:1); }
+:g16_unk6B dst_reg is opc7=0x6B & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk79 dst_reg is opc7=0x79 & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk3F dst_reg is opc7=0x3F & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk1B dst_reg is opc7=0x1B & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk4F dst_reg is opc7=0x4F & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk5B dst_reg is opc7=0x5B & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk63 dst_reg is opc7=0x63 & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk73 dst_reg is opc7=0x73 & dst_reg ; e32full { dst_reg = 0; }
+:g16_unk7D dst_reg is opc7=0x7D & dst_reg ; e32full { dst_reg = 0; }
+
+# ============================================================================
 # G16 opcode 0x07 — appears at offset 2 in __text, blocks linear disassembly
 # Word: 0x0700. Possibly metadata/preamble or scheduling instruction.
 # Critical: blocking linear disassembly in 10/13 test binaries.

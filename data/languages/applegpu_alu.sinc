@@ -89,6 +89,11 @@
     dst_reg = sr_idx;
 }
 
+# get_sr long form (L=1) — 6 bytes
+:get_sr dst_reg, srcA32 is opc7=0x72 & Lbit=1 & dst_reg ; srcA32 {
+    dst_reg = srcA32;
+}
+
 # ============================================================================
 # Type Conversion (opcode 0x3E) -- 6 bytes = instr16 ; ext32
 # Use opc7 to distinguish from bitop (0x7E) -- bit 6 differs
