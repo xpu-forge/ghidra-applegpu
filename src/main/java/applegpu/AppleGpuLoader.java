@@ -62,6 +62,11 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
     }
 
     @Override
+    public int getTierPriority() {
+        return 40; // Higher priority than built-in Mach-O loader (50)
+    }
+
+    @Override
     public Collection<LoadSpec> findSupportedLoadSpecs(ByteProvider provider)
             throws IOException {
         List<LoadSpec> loadSpecs = new ArrayList<>();
