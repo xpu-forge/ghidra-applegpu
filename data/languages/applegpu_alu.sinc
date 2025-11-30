@@ -53,8 +53,10 @@
 # Bitfield Insert (opcode 0x2E) -- 8 bytes = instr16 ; ext48
 # ============================================================================
 
+# bfi: bitfield insert — dst = (srcC & ~mask) | (srcA & mask), where mask from srcB
 :bfi dst_reg, srcA48, srcB48, srcC48 is opc6=0x2E & dst_reg ; srcA48 & srcB48 & srcC48 {
-    dst_reg = agx_bfi(srcA48, srcB48, srcC48);
+    local mask:4 = srcB48;
+    dst_reg = (srcA48 & mask) | (srcC48 & ~mask);
 }
 
 # ============================================================================
@@ -112,10 +114,63 @@
 # Use opc7 to distinguish from convert (0x3E) -- bit 6 differs
 # ============================================================================
 
+# Common truth table values decoded to real operations:
+#   0x80 = AND, 0xE8 = OR(AND), 0xFE = OR, 0x78 = XOR, 0x96 = XOR3
+#   0x0F = NOT(A), 0x02 = BIC(A&~B), 0xF0 = MOV(A)
+# For unknown tables, fall through to generic bitop pcodeop
+
+# AND (truth_tab = 0x80)
+:bitop.and dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x80 {
+    dst_reg = srcA32 & srcB32;
+}
+:bitop.and dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x80 {
+    dst_reg = srcA32 & srcB32;
+}
+
+# OR (truth_tab = 0xFE)
+:bitop.or dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0xFE {
+    dst_reg = srcA32 | srcB32;
+}
+:bitop.or dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0xFE {
+    dst_reg = srcA32 | srcB32;
+}
+
+# XOR (truth_tab = 0x78)
+:bitop.xor dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x78 {
+    dst_reg = srcA32 ^ srcB32;
+}
+:bitop.xor dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x78 {
+    dst_reg = srcA32 ^ srcB32;
+}
+
+# BIC / AND-NOT (truth_tab = 0x02, A & ~B)
+:bitop.bic dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x02 {
+    dst_reg = srcA32 & ~srcB32;
+}
+:bitop.bic dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x02 {
+    dst_reg = srcA32 & ~srcB32;
+}
+
+# NOT (truth_tab = 0x0F, ~A)
+:bitop.not dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x0F {
+    dst_reg = ~srcA32;
+}
+:bitop.not dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x0F {
+    dst_reg = ~srcA32;
+}
+
+# MOV (truth_tab = 0xF0, passthrough A)
+:bitop.mov dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0xF0 {
+    dst_reg = srcA32;
+}
+:bitop.mov dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0xF0 {
+    dst_reg = srcA32;
+}
+
+# Generic bitop (unknown truth table — keep pcodeop)
 :bitop dst_reg, srcA32, srcB32, "#"^truth_tab32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32 {
     dst_reg = agx_bitop(srcA32, srcB32, truth_tab32:1);
 }
-
 :bitop dst_reg, srcA32, srcB32, "#"^truth_tab32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32 {
     dst_reg = agx_bitop(srcA32, srcB32, truth_tab32:1);
 }
@@ -124,12 +179,22 @@
 # Integer Compare-Select (opcode 0x12) -- 8 bytes short / 10 bytes long
 # ============================================================================
 
+# icmpsel: dst = (srcA cmp srcB) ? srcC : 0  (short form)
 :icmpsel dst_reg, srcA48, srcB48, srcC48 is opc7=0x12 & Lbit=0 & dst_reg ; srcA48 & srcB48 & srcC48 {
-    dst_reg = agx_icmpsel(srcA48, srcB48, srcC48);
+    if (srcA48 == srcB48) goto <true>;
+    dst_reg = 0;
+    goto inst_next;
+    <true>
+    dst_reg = srcC48;
 }
 
+# icmpsel: dst = (srcA cmp srcB) ? srcC : srcD  (long form)
 :icmpsel dst_reg, srcA64, srcB64, srcC64, srcD64 is opc7=0x12 & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
-    dst_reg = agx_icmpsel(srcA64, srcB64, srcC64, srcD64);
+    if (srcA64 == srcB64) goto <true>;
+    dst_reg = srcD64;
+    goto inst_next;
+    <true>
+    dst_reg = srcC64;
 }
 
 # ============================================================================
@@ -152,8 +217,10 @@
 # Integer Compare Ballot (opcode 0x32) -- 8 bytes
 # ============================================================================
 
+# icmp_ballot: compare across SIMD group, return bitmask
 :icmp_ballot dst_reg, srcA48, srcB48 is opc7=0x32 & dst_reg ; srcA48 & srcB48 {
-    dst_reg = agx_icmpsel(srcA48, srcB48, 0:4);
+    local cmp:4 = zext(srcA48 == srcB48);
+    dst_reg = cmp;
 }
 
 # ============================================================================
@@ -161,7 +228,8 @@
 # ============================================================================
 
 :fcmp_ballot dst_reg, srcA48, srcB48 is opc7=0x22 & dst_reg ; srcA48 & srcB48 {
-    dst_reg = agx_fcmpsel(srcA48, srcB48, 0:4);
+    local cmp:4 = zext(srcA48 f== srcB48);
+    dst_reg = cmp;
 }
 
 # ============================================================================

@@ -1,82 +1,99 @@
 # Apple GPU (AGX) -- Memory Instructions
 #
-# 6-byte: instr16 ; ext32
-# 8-byte: instr16 ; ext48
+# Real P-code semantics for decompiler data flow analysis:
+#   device_load/store → *[device_mem]:4 memory access
+#   local_load/store  → *[local_mem]:4 memory access
+#   stack_load/store  → *[ram]:4 stack access via SP
+#   atomic            → keep pcodeop (side-effectful)
 
 # ============================================================================
 # Device Load (opcode 0x05) -- 6 bytes short / 8 bytes long
+# Loads from GPU global (device) memory via 64-bit base address
 # ============================================================================
 
 :device_load mem_reg, srcA32 is opc7=0x05 & Lbit=0 & mem_reg ; srcA32 {
-    mem_reg = agx_device_load(srcA32);
+    local addr:8 = zext(srcA32);
+    mem_reg = *[device_mem]:4 addr;
 }
 
 :device_load dev_reg, mem_base48, srcB48 is opc7=0x05 & Lbit=1 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
-    dev_reg = agx_device_load(mem_base48, srcB48, mem_mask48:1);
+    local addr:8 = zext(mem_base48) + zext(srcB48);
+    dev_reg = *[device_mem]:4 addr;
 }
 
 # ============================================================================
 # Device Store (opcode 0x45) -- 8 bytes
+# Stores to GPU global (device) memory
 # ============================================================================
 
 :device_store dev_reg, mem_base48, srcB48 is opc7=0x45 & Lbit=0 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
-    agx_device_store(dev_reg, mem_base48, srcB48, mem_mask48:1);
+    local addr:8 = zext(mem_base48) + zext(srcB48);
+    *[device_mem]:4 addr = dev_reg;
 }
 
 :device_store dev_reg, mem_base48, srcB48 is opc7=0x45 & Lbit=1 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
-    agx_device_store(dev_reg, mem_base48, srcB48, mem_mask48:1);
+    local addr:8 = zext(mem_base48) + zext(srcB48);
+    *[device_mem]:4 addr = dev_reg;
 }
 
 # ============================================================================
-# Stack Load (opcode 0x35) -- 6 bytes short / 8 bytes long
+# Stack Load (opcode 0x35) -- per-thread private stack
 # ============================================================================
 
 :stack_load mem_reg, srcA32 is opc8=0x35 & Lbit=0 & mem_reg ; srcA32 {
-    mem_reg = agx_stack_load(srcA32);
+    local addr:4 = sp + srcA32;
+    mem_reg = *[ram]:4 addr;
 }
 
 :stack_load dev_reg, srcA48 is opc8=0x35 & Lbit=1 & dev_reg ; srcA48 {
-    dev_reg = agx_stack_load(srcA48);
+    local addr:4 = sp + srcA48;
+    dev_reg = *[ram]:4 addr;
 }
 
 # ============================================================================
-# Stack Store (opcode 0xB5) -- 6 bytes short / 8 bytes long
+# Stack Store (opcode 0xB5)
 # ============================================================================
 
 :stack_store mem_reg, srcA32 is opc8=0xB5 & Lbit=0 & mem_reg ; srcA32 {
-    agx_stack_store(mem_reg, srcA32);
+    local addr:4 = sp + srcA32;
+    *[ram]:4 addr = mem_reg;
 }
 
 :stack_store dev_reg, srcA48 is opc8=0xB5 & Lbit=1 & dev_reg ; srcA48 {
-    agx_stack_store(dev_reg, srcA48);
+    local addr:4 = sp + srcA48;
+    *[ram]:4 addr = dev_reg;
 }
 
 # ============================================================================
-# Local (Threadgroup) Load (opcode 0x69) -- 6 bytes short / 8 bytes long
+# Local (Threadgroup) Load (opcode 0x69) -- shared memory
 # ============================================================================
 
 :local_load mem_reg, srcA32 is opc7=0x69 & Lbit=0 & mem_reg ; srcA32 {
-    mem_reg = agx_local_load(srcA32);
+    local addr:4 = srcA32;
+    mem_reg = *[local_mem]:4 addr;
 }
 
 :local_load dev_reg, srcA48 is opc7=0x69 & Lbit=1 & dev_reg ; srcA48 {
-    dev_reg = agx_local_load(srcA48);
+    local addr:4 = srcA48;
+    dev_reg = *[local_mem]:4 addr;
 }
 
 # ============================================================================
-# Local (Threadgroup) Store (opcode 0x29) -- 6 bytes short / 8 bytes long
+# Local (Threadgroup) Store (opcode 0x29)
 # ============================================================================
 
 :local_store mem_reg, srcA32 is opc7=0x29 & Lbit=0 & mem_reg ; srcA32 {
-    agx_local_store(mem_reg, srcA32);
+    local addr:4 = srcA32;
+    *[local_mem]:4 addr = mem_reg;
 }
 
 :local_store dev_reg, srcA48 is opc7=0x29 & Lbit=1 & dev_reg ; srcA48 {
-    agx_local_store(dev_reg, srcA48);
+    local addr:4 = srcA48;
+    *[local_mem]:4 addr = dev_reg;
 }
 
 # ============================================================================
-# Atomic (opcode 0x15) -- 8 bytes
+# Atomic (opcode 0x15) -- keep pcodeop (side effects)
 # ============================================================================
 
 :atomic dev_reg, srcA48, srcB48 is opc7=0x15 & Lbit=0 & dev_reg ; srcA48 & srcB48 & atomic_opc48 {
@@ -88,7 +105,7 @@
 }
 
 # ============================================================================
-# Local Atomic (opcode 0x65) -- 6 bytes
+# Local Atomic (opcode 0x65)
 # ============================================================================
 
 :local_atomic mem_reg, srcA32 is opc7=0x65 & Lbit=0 & mem_reg ; srcA32 {
@@ -100,7 +117,7 @@
 }
 
 # ============================================================================
-# Uniform Store (opcode 0xC5) -- 8 bytes
+# Uniform Store (opcode 0xC5) -- stores to uniform register file
 # ============================================================================
 
 :uniform_store dev_reg, srcA48 is opc8=0xC5 & Lbit=0 & dev_reg ; srcA48 {
@@ -112,34 +129,37 @@
 }
 
 # ============================================================================
-# Async Load (opcode 0x25) -- 8 bytes
-# Asynchronous device load (DMA-style)
+# Async Load (opcode 0x25)
 # ============================================================================
 
 :async_load dev_reg, srcA48 is opc8=0x25 & Lbit=0 & dev_reg ; srcA48 {
-    dev_reg = agx_device_load(srcA48);
+    local addr:8 = zext(srcA48);
+    dev_reg = *[device_mem]:4 addr;
 }
 
 :async_load dev_reg, srcA48 is opc8=0x25 & Lbit=1 & dev_reg ; srcA48 {
-    dev_reg = agx_device_load(srcA48);
+    local addr:8 = zext(srcA48);
+    dev_reg = *[device_mem]:4 addr;
 }
 
 # ============================================================================
-# Async Store (opcode 0xE5) -- 8 bytes
+# Async Store (opcode 0xE5)
 # ============================================================================
 
 :async_store dev_reg, srcA48 is opc8=0xE5 & Lbit=0 & dev_reg ; srcA48 {
-    agx_device_store(dev_reg, srcA48);
+    local addr:8 = zext(srcA48);
+    *[device_mem]:4 addr = dev_reg;
 }
 
 :async_store dev_reg, srcA48 is opc8=0xE5 & Lbit=1 & dev_reg ; srcA48 {
-    agx_device_store(dev_reg, srcA48);
+    local addr:8 = zext(srcA48);
+    *[device_mem]:4 addr = dev_reg;
 }
 
 # ============================================================================
-# Stack Get Pointer -- get address of stack slot
+# Stack Get Pointer
 # ============================================================================
 
 :stack_get_ptr dev_reg, srcA48 is opc8=0xD5 & dev_reg ; srcA48 {
-    dev_reg = agx_stack_load(srcA48);
+    dev_reg = sp + srcA48;
 }
