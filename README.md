@@ -9,9 +9,14 @@ The first public Ghidra module for Apple GPU code.
 
 | Generation | Codename | Chips | GPU | Status |
 |---|---|---|---|---|
-| **G13** | Tonga | A14, M1/Pro/Max/Ultra | AGX G13G | Primary |
-| **G14** | Staten | A15, A16, M2/Pro/Max/Ultra | AGX G14G | Supported |
-| **G15/G16** | — | A17 Pro, M3/M4 + Pro/Max | AGX G15+ | Supported |
+| **G13** | Tonga | A14, M1/Pro/Max/Ultra | AGX G13G | Primary (only spec with real constructors) |
+| **G14** | Staten | A15, A16, M2/Pro/Max/Ultra | AGX G14G | Stub (placeholder slaspec — see Status) |
+| **G15/G16** | — | A17 Pro, M3/M4 + Pro/Max | AGX G15+ | Stub / partial encoding only — see Status |
+
+> **Honest status:** the G14 and G15 `.sla` artifacts are currently
+> byte-identical to G13 (same MD5). Selecting G14 or G15 in Ghidra's
+> language picker does not yet give you generation-specific semantics.
+> See [`docs/GAP_AUDIT.md`](docs/GAP_AUDIT.md) for the full audit.
 
 ## Supported Binary Formats
 
@@ -52,9 +57,50 @@ The first public Ghidra module for Apple GPU code.
 - Force-disassembly for divergent GPU control flow
 - Wait/barrier/stop comments
 
-### Multi-Generation
-- G13, G14, G15 variants with generation-specific opcodes
-- User selects GPU generation during import
+### Multi-Generation (work in progress)
+- G13, G14, G15 language variants are declared in `applegpu.ldefs`
+- **Today:** G14 and G15 slaspecs contain no generation-specific
+  constructors; their compiled `.sla` is identical to G13. The picker
+  entries exist so future generation-specific work has a home, but
+  selecting G14 or G15 currently yields G13 semantics.
+- **Auto-selection:** `applegpu.opinion` forces G13 for every Mach-O
+  AppleGPU import regardless of `cpusubtype`. M2/M3/M4 binaries
+  silently land on the G13 spec.
+- See `docs/GAP_AUDIT.md` §1.1–1.3 and gaps G1, G9.
+
+## Status & Known Limitations
+
+This module is a work in progress. Treat the items below as load-bearing
+caveats when interpreting Ghidra output, and read
+[`docs/GAP_AUDIT.md`](docs/GAP_AUDIT.md) for the full read-only audit
+(gap IDs G1–G15, risk flags R1–R7, recommended priority sketch).
+
+- **G14 and G15 are currently placebos.** All three compiled `.sla`
+  files are byte-identical (MD5 `e6d2bb6e…`). G14/G15 slaspecs contain
+  only TODO comments where generation-specific constructors should
+  live. (Gap G1.)
+- **G16 / M4-class opcodes have empty semantic bodies.** All 53
+  `g16_unkXX` constructors in `applegpu_g16.sinc` decode the encoding
+  but emit no P-code, so the decompiler sees them as no-ops. Reported
+  "100% decode coverage" measures **encoding-match only**, not
+  semantics. (Gap G2, risk R2.)
+- **`applegpu.opinion` forces G13** on every Mach-O AppleGPU import
+  regardless of `cpusubtype` — multi-generation auto-selection does not
+  yet work. Manual language picking in Ghidra still functions. (Gap
+  G9, risk R3.)
+- **Fat-binary loader silently drops slices > 0.** `AppleGpuLoader.java`
+  loads only the first slice of a Metal Binary Archive (`if (i == 0)`).
+  Additional slices (e.g. M3/M4 in an Apple-shipped fat archive) are
+  discarded without a warning. (Gap G10, risk R4.)
+- **No ray-tracing, mesh / task shading, or M4 tensor / matrix-
+  cooperative instructions are modelled.** (Gaps G3, G4, G5.)
+- **`docs/opcodes.csv` is stale.** It covers ~45 opcodes; the 30+ new
+  G16 opcodes added to `applegpu_g16.sinc` are not yet in the CSV.
+  (Gap G8.)
+- **No Ghidra-headless integration test and no semantic regression
+  test.** `tests/test_sleigh.py` only lints source files; the kernel
+  corpus under `test/kernels/` is not yet exercised end-to-end in CI.
+  (Gap G11, risk R5.)
 
 ## Building
 
