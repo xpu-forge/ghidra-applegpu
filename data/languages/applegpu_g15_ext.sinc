@@ -1,0 +1,20 @@
+# ============================================================================
+# Apple GPU G15/G16 (M3/M4/A17 Pro/A18) — generation-specific extensions
+#
+# Status: SCAFFOLD. G15/G16 introduced (over G14):
+#   - Mesh shader instructions (mesh dispatch, task output)
+#   - Ray tracing instructions (ray_query_init/proceed/commit/abort,
+#     hardware ray-accelerator interface)
+#   - Enhanced texture instruction variants
+#   - Tensor / matrix-cooperative instructions (M4)
+#
+# The exact bit encodings for these are not modeled —
+# the GAP_AUDIT.md flagged that G14/G15 were placebos relative to G13.
+# This file exists so future per-gen encoding work has a home; until
+# then it stays empty and the G15 variant disassembles G13 instructions
+# correctly but emits UNKNOWN on G15-only encodings (ray tracing, mesh
+# shading, tensor cooperatives).
+#
+# Source citations (when populated): dougallj/applegpu, Asahi compiler
+# source, Apple Developer documentation on Metal 4 / Metal mesh shaders.
+# ============================================================================

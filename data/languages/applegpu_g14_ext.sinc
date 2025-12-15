@@ -1,0 +1,18 @@
+# ============================================================================
+# Apple GPU G14 (M2/A15/A16) — generation-specific extensions
+#
+# Status: SCAFFOLD. G14 introduced (over G13):
+#   - Additional SIMD / subgroup operations (reduce_*, broadcast_first, ...)
+#   - Extended texture instruction variants (additional sample modes)
+#   - New memory barrier modes
+#
+# The exact bit encodings for these are not modeled —
+# the GAP_AUDIT.md flagged that G14/G15 disassembly was reusing the G13
+# constructor set verbatim. This file exists so future per-gen encoding
+# work has a home; until then it stays empty and the G14 variant
+# disassembles G13 instructions correctly but emits UNKNOWN on G14-only
+# encodings.
+#
+# Source citations (when populated): dougallj/applegpu issues + Asahi
+# mesa-asahi compiler source.
+# ============================================================================

@@ -26,8 +26,7 @@
 # G14-specific additions
 # ============================================================================
 
-# Additional SIMD operations available on G14+
-# (placeholder — exact encoding TBD via hardware testing)
+@include "applegpu_g14_ext.sinc"
 
 # ============================================================================
 # Catch-all
