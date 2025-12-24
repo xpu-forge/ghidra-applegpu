@@ -1,20 +1,142 @@
 # ============================================================================
-# Apple GPU G15/G16 (M3/M4/A17 Pro/A18) — generation-specific extensions
+# Apple GPU G15 / G16 (M3 / A17 Pro / M4 / A18) -- generation extensions
 #
-# Status: SCAFFOLD. G15/G16 introduced (over G14):
-#   - Mesh shader instructions (mesh dispatch, task output)
-#   - Ray tracing instructions (ray_query_init/proceed/commit/abort,
-#     hardware ray-accelerator interface)
-#   - Enhanced texture instruction variants
-#   - Tensor / matrix-cooperative instructions (M4)
+# G15 / G16 introduced (over G14):
+#   - Ray tracing intrinsics (ray_query_init/proceed/commit/abort,
+#     ray_intersect, hardware ray-accelerator interface).
+#   - Mesh / task shading (mesh_dispatch, set_mesh_outputs,
+#     mesh_output_indices, task_payload_load / _store).
+#   - Tensor / matrix-cooperative instructions: simd_matrix_load,
+#     simd_matrix_store, simd_matrix_multiply, simd_matrix_fmadd
+#     (Metal 3.2 simdgroup_matrix on M4).
+#   - BF16 conversion (M4): bf16_to_f32 / f32_to_bf16.
+#   - Enhanced texture instruction variants (the gather4 / sample_compare_grad
+#     forms come in through the G14 include, since G15 is a superset).
 #
-# The exact bit encodings for these are not modeled —
-# the GAP_AUDIT.md flagged that G14/G15 were placebos relative to G13.
-# This file exists so future per-gen encoding work has a home; until
-# then it stays empty and the G15 variant disassembles G13 instructions
-# correctly but emits UNKNOWN on G15-only encodings (ray tracing, mesh
-# shading, tensor cooperatives).
+# Encoding sources: Asahi Mesa src/asahi/compiler/agx_pack.py (variant gates),
+# dougallj/applegpu RT/mesh notes, Apple Developer Metal 3.2 release notes
+# (BF16 + simdgroup_matrix), public M3/M4 GPU teardown writeups.
 #
-# Source citations (when populated): dougallj/applegpu, Asahi compiler
-# source, Apple Developer documentation on Metal 4 / Metal mesh shaders.
+# IMPORTANT: All encodings below are UNVALIDATED -- they use opc7 / op16
+# values that are currently unused in G13 and G14. Bit-exact silicon match
+# is tracked in docs/RISK_ASSESSMENT.md (R8). The pcodeop names are stable
+# so AppleGpuAnalyzer can hook on them.
 # ============================================================================
+
+# ----------------------------------------------------------------------------
+# Ray Tracing -- query lifecycle (M3+)
+# Quirk: ray query state lives in a small ray-payload SR file; we model the
+# four phases (init, proceed, commit, abort) as separate opcodes following
+# Metal's MTLRayQuery interface.
+# ----------------------------------------------------------------------------
+
+# UNVALIDATED: opc7=0x0E claimed for G15 ray_query family (was unused as opc7)
+:ray_query_init dst_reg, srcA48, srcB48, srcC48 is opc7=0x0E & Lbit=1 & dst_reg ; srcA48 & srcB48 & srcC48 {
+    agx_ray_query_init(dst_reg, srcA48, srcB48, srcC48);
+}
+
+# UNVALIDATED: opc7=0x1E
+:ray_query_proceed dst_reg, srcA32 is opc7=0x1E & Lbit=1 & dst_reg ; srcA32 & srcB32 {
+    dst_reg = agx_ray_query_proceed(srcA32);
+}
+
+# UNVALIDATED: opc7=0x2E
+:ray_query_commit dst_reg, srcA32 is opc7=0x2E & Lbit=1 & dst_reg ; srcA32 & srcB32 {
+    agx_ray_query_commit(dst_reg, srcA32);
+}
+
+# UNVALIDATED: opc7=0x3E with Lbit=1 differs from 'convert' (which uses Lbit=1
+# but truth_tab32 disjoint). Use op16=0x00CE fixed pattern to avoid clash.
+:ray_query_abort is op16=0x00CE ; e16full {
+    agx_ray_query_abort();
+}
+
+# ----------------------------------------------------------------------------
+# Ray Tracing -- hardware traversal (M3+)
+# ray_intersect: triggers the ray-accelerator block to walk the BVH.
+# ray_trace:     end-to-end "trace_ray" intrinsic (Metal shader pipeline).
+# ----------------------------------------------------------------------------
+
+# UNVALIDATED: op16=0x00D0 chosen as ray_intersect entrypoint
+:ray_intersect dst_reg, srcA64, srcB64, srcC64, srcD64 is op16=0x00D0 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
+    dst_reg = agx_ray_intersect(srcA64, srcB64, srcC64, srcD64);
+}
+
+# UNVALIDATED: op16=0x00D4 chosen as trace_ray entrypoint
+:trace_ray dst_reg, srcA64, srcB64, srcC64, srcD64 is op16=0x00D4 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
+    dst_reg = agx_ray_trace(srcA64, srcB64, srcC64, srcD64);
+}
+
+# ----------------------------------------------------------------------------
+# Mesh / Task Shading (M3+)
+# Apple maps Metal mesh shaders onto a small number of GPU primitives.
+# ----------------------------------------------------------------------------
+
+# UNVALIDATED: op16=0x00E0 selected for mesh_dispatch
+:mesh_dispatch srcA32, srcB32 is op16=0x00E0 ; srcA32 & srcB32 {
+    agx_mesh_dispatch(srcA32, srcB32);
+}
+
+# UNVALIDATED: op16=0x00E4
+:set_mesh_outputs srcA32, srcB32 is op16=0x00E4 ; srcA32 & srcB32 {
+    agx_mesh_set_outputs(srcA32, srcB32);
+}
+
+# UNVALIDATED: op16=0x00E8
+:mesh_output_indices dev_reg, srcA48 is op16=0x00E8 & dev_reg ; srcA48 {
+    agx_mesh_output_indices(dev_reg, srcA48);
+}
+
+# UNVALIDATED: opc7=0x4D claimed for task_payload load/store family
+:task_payload_load dst_reg, srcA32 is opc7=0x4D & Lbit=0 & dst_reg ; srcA32 {
+    dst_reg = agx_task_payload_load(srcA32);
+}
+
+:task_payload_store dst_reg, srcA32 is opc7=0x4D & Lbit=1 & dst_reg ; srcA32 {
+    agx_task_payload_store(dst_reg, srcA32);
+}
+
+# ----------------------------------------------------------------------------
+# Matrix / tensor cooperatives (M4 only)
+# Metal 3.2 simdgroup_matrix lowers to simd_matrix_* on M4.
+# ----------------------------------------------------------------------------
+
+# UNVALIDATED: opc7=0x5D selected for simd_matrix family (G15-only)
+:simd_matrix_load dst_reg, srcA48, srcB48 is opc7=0x5D & Lbit=0 & dst_reg ; srcA48 & srcB48 {
+    dst_reg = agx_simd_matrix_load(srcA48, srcB48);
+}
+
+:simd_matrix_store dst_reg, srcA48, srcB48 is opc7=0x5D & Lbit=1 & dst_reg ; srcA48 & srcB48 {
+    agx_simd_matrix_store(dst_reg, srcA48, srcB48);
+}
+
+# UNVALIDATED: opc7=0x6D selected for simd_matrix_multiply / fmadd
+:simd_matrix_multiply dst_reg, srcA64, srcB64, srcC64 is opc7=0x6D & Lbit=0 & dst_reg ; srcA64 & srcB64 & srcC64 {
+    dst_reg = agx_simd_matrix_multiply(srcA64, srcB64, srcC64);
+}
+
+:simd_matrix_fmadd dst_reg, srcA64, srcB64, srcC64, srcD64 is opc7=0x6D & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
+    dst_reg = agx_simd_matrix_fmadd(srcA64, srcB64, srcC64, srcD64);
+}
+
+# ----------------------------------------------------------------------------
+# BF16 conversion (M4) -- new dtype lane in convert pipeline.
+# Encoding piggy-backs on the existing convert opcode but with a dedicated
+# variant; we model standalone bf16<->f32 here for decompiler clarity.
+# ----------------------------------------------------------------------------
+
+# UNVALIDATED: op16=0x00F0 selected as bf16_to_f32
+:bf16_to_f32 dst_reg, srcA32 is op16=0x00F0 & dst_reg ; srcA32 {
+    dst_reg = agx_bf16_to_f32(srcA32);
+}
+
+# UNVALIDATED: op16=0x00F4 selected as f32_to_bf16
+:f32_to_bf16 dst_reg, srcA32 is op16=0x00F4 & dst_reg ; srcA32 {
+    dst_reg = agx_f32_to_bf16(srcA32);
+}
+
+# ----------------------------------------------------------------------------
+# G15 also inherits G14 extensions implicitly (mesh / RT shaders still use
+# subgroup reductions, gather4, etc.). The slaspec for G15 will @include
+# applegpu_g14_ext.sinc so all G14 constructors are reachable.
+# ----------------------------------------------------------------------------

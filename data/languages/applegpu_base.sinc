@@ -617,3 +617,37 @@ define pcodeop agx_bfi;
 define pcodeop agx_extr;
 define pcodeop agx_asr;
 define pcodeop agx_intl;
+
+# ============================================================================
+# G15 (M3 / A17 Pro / M4) generation-specific pcodeops
+#
+# Encoding details for these are UNVALIDATED -- bit-exact opcode allocation
+# is tracked in docs/RISK_ASSESSMENT.md. The pcodeops themselves are stable
+# names that downstream tooling (analyzer, scripts) can rely on.
+# ============================================================================
+
+# Ray tracing intrinsics (M3+)
+define pcodeop agx_ray_query_init;
+define pcodeop agx_ray_query_proceed;
+define pcodeop agx_ray_query_commit;
+define pcodeop agx_ray_query_abort;
+define pcodeop agx_ray_intersect;
+define pcodeop agx_ray_trace;
+
+# Mesh / task shading (M3+)
+define pcodeop agx_mesh_dispatch;
+define pcodeop agx_mesh_set_outputs;
+define pcodeop agx_mesh_output_indices;
+define pcodeop agx_task_payload_load;
+define pcodeop agx_task_payload_store;
+
+# Matrix / tensor cooperatives (M4)
+define pcodeop agx_simd_matrix_load;
+define pcodeop agx_simd_matrix_store;
+define pcodeop agx_simd_matrix_multiply;
+define pcodeop agx_simd_matrix_fmadd;
+
+# BF16 conversions (M4)
+define pcodeop agx_bf16_to_f32;
+define pcodeop agx_f32_to_bf16;
+

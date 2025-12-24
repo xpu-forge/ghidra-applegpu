@@ -24,8 +24,10 @@
 
 # ============================================================================
 # G15-specific: Mesh Shading + Ray Tracing + Tensor cooperatives
+# G15 is a superset of G14, so we pull in G14 extensions too.
 # ============================================================================
 
+@include "applegpu_g14_ext.sinc"
 @include "applegpu_g15_ext.sinc"
 
 # ============================================================================
