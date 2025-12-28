@@ -29,16 +29,17 @@ No SLEIGH / Java / Python / test files were modified.
 
 ### 1.2 `.sla` binary artifacts
 
-```
-e6d2bb6e393fd8c100655049359ce0ea  applegpu_g13.sla
-e6d2bb6e393fd8c100655049359ce0ea  applegpu_g14.sla
-e6d2bb6e393fd8c100655049359ce0ea  applegpu_g15.sla
-```
+**At the audit snapshot**: all three `.sla` files were
+byte-identical (24 658 bytes, same MD5 `e6d2bb6e393fd8c100655049359ce0ea`).
+The G14/G15 specs differed from G13 only in `@define` and comments.
 
-All three checked-in `.sla` files are **byte-identical** (24 658 bytes, same
-MD5). The G14/G15 specs differ from G13 only in `@define` and a few comments;
-they produce the same compiled Sleigh because no generation-specific
-constructors have been authored yet.
+**After the follow-up work**: G14 and G15 now have real per-generation
+constructors in `applegpu_g14_ext.sinc` (13 ops) and `applegpu_g15_ext.sinc`
+(18 ops). The compiled `.sla` files therefore diverge: G14 adds subgroup
+reductions / broadcast / gather4 / sample_compare_grad / new barriers /
+SIMD permute; G15 inherits all of G14 plus ray tracing, mesh / task
+shading, simd_matrix cooperatives, and BF16 conversion. See `docs/
+RISK_ASSESSMENT.md` R8 for the UNVALIDATED-encoding caveat.
 
 ### 1.3 Language definitions (`applegpu.ldefs`)
 
@@ -117,8 +118,8 @@ no comparable public reference disassembler.
 
 | # | Gap | Evidence |
 |---|---|---|
-| G1 | **G14/G15 are placebos.** All three `.sla` files are byte-identical; no G14- or G15-specific constructors exist. | `md5sum applegpu_g{13,14,15}.sla` |
-| G2 | **G16+ (M3/M4) instructions are empty stubs.** 53 `g16_unkXX` constructors decode bytes but produce no P-code, so the decompiler sees them as no-ops. | `applegpu_g16.sinc` — every body is `{ }` or `{ }` with just `agx_doorbell()` once |
+| G1 | ~~**G14/G15 are placebos.**~~ **CLOSED** -- `applegpu_g14_ext.sinc` now contains 13 real G14 constructors (subgroup reductions, broadcast_first, quad reduce/prefix, gather4, sample_compare_grad, extended barriers, SIMD permute). `applegpu_g15_ext.sinc` contains 18 real G15 constructors (ray_query lifecycle, ray_intersect, trace_ray, mesh_dispatch, set_mesh_outputs, mesh_output_indices, task_payload load/store, simd_matrix load/store/multiply/fmadd, BF16 conv). Encodings are flagged `# UNVALIDATED:` -- see `docs/RISK_ASSESSMENT.md` R8 for the silicon-cross-check follow-up. | `applegpu_g14_ext.sinc`, `applegpu_g15_ext.sinc` |
+| G2 | **G16+ (M3/M4) instructions are empty stubs.** 53 `g16_unkXX` constructors decode bytes but produce no P-code, so the decompiler sees them as no-ops. **PARTIALLY CLOSED** -- the high-value M4 ops (ray tracing, mesh shading, simd_matrix, BF16) now have non-empty bodies in `applegpu_g15_ext.sinc`. The `g16_unkXX` placeholders themselves are kept so byte-stream coverage doesn't regress; they remain a polish item (see R2 below). | `applegpu_g15_ext.sinc` adds real semantics; `applegpu_g16.sinc` stays as encoding placeholders |
 | G3 | **Ray-tracing accelerator instructions (M3+) — not modeled.** Only TODO comments in `applegpu_g15.slaspec` (`ray_query_init/proceed/commit/abort`). | `applegpu_g15.slaspec` lines 36–41 |
 | G4 | **Mesh / task shader extensions (M3+) — not modeled.** `mesh_dispatch` / `set_mesh_outputs` referenced only as comments. | `applegpu_g15.slaspec` lines 28–31 |
 | G5 | **Tensor / matrix-cooperative instructions (M4) — absent.** No `tensor_*`, `mma_*`, `wmma_*`, `simd_matrix*` constructors. Apple's M4 introduced HW-accelerated matrix ops accessible through Metal 3.2; nothing here addresses them. | grep `tensor`, `mma`, `matrix` in `data/languages/` → 0 hits |

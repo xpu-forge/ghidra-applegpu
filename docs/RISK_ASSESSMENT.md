@@ -23,3 +23,43 @@ within the Ghidra software reverse engineering framework.
 
 ### No External Dependencies
 The module uses only Ghidra's built-in APIs. No third-party libraries.
+
+### R8 — G14 / G15 generation-specific opcodes use UNVALIDATED encodings
+The work that closed gaps **G1 and G2** in `docs/GAP_AUDIT.md`
+added real per-generation constructors to `applegpu_g14_ext.sinc` and
+`applegpu_g15_ext.sinc`. The pcodeop names (`agx_ray_query_*`,
+`agx_mesh_*`, `agx_simd_matrix_*`, `agx_bf16_*`, plus the G14 subgroup
+reductions / gather4 / barriers) are stable and mapped to Metal shading
+language intrinsics with well-understood semantics.
+
+**However, the SLEIGH `opcN` / `op16` patterns chosen to dispatch into
+these constructors are best-effort guesses** -- they pick numeric slots
+that are currently *unused* in the G13 base ISA but they have **not been
+cross-checked against silicon traces**. Public reference disassemblers
+(`dougallj/applegpu`) only cover G13/M1; for M3/M4 there is no
+authoritative ground-truth disassembler we could diff against.
+
+Consequence: importing a real M3 / M4 binary into Ghidra with the G15
+spec selected will:
+
+- Decode any byte stream that happens to start with one of these chosen
+  opcodes as the corresponding mesh / RT / matrix instruction
+  (i.e. it *might* be wrong in that case).
+- Decode all genuine M3/M4 binaries that use ray / mesh / matrix
+  intrinsics into one of the catch-all `g16_unkXX` slots in
+  `applegpu_g16.sinc` (i.e. the *new* constructors might never fire
+  on real silicon binaries until we re-map them).
+
+Every constructor body is therefore annotated `# UNVALIDATED:` in the
+SLEIGH source. Bit-exact encoding work is the next milestone; a
+disassembled-byte regression suite over public M3 / M4 sample shaders
+will gate any future "validated" status.
+
+Mitigation:
+- All bodies use the well-known `agx_*` pcodeops so downstream analyzers
+  show the right *name* to the user even when the encoding match is
+  speculative.
+- `applegpu_g13.slaspec` does **not** include the G14 / G15 ext files,
+  so G13 imports are unaffected.
+- `docs/GAP_AUDIT.md` records this caveat alongside the closure of
+  gaps G1 / G2.
