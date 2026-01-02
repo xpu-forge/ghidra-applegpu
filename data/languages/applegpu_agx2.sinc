@@ -1,0 +1,349 @@
+# ============================================================================
+# AGX2 (G15/G16) instruction constructors -- GENERATED, DO NOT EDIT BY HAND.
+#
+# Source of truth: Mesa Asahi machine-readable ISA
+#   src/asahi/isa/AGX2.xml  (136 instructions, MIT licensed, Valve Corp 2025)
+# Generator: scripts/gen_agx2_sleigh.py  (mirrors Mesa isa.py match_instr()).
+#
+# This file is for the G15/G16 ("AGX2") Ghidra variant ONLY. It defines its own
+# agxlo/agxhi tokens and the full AGX2 opcode table. The legacy G13 grammar
+# (applegpu_base.sinc + applegpu_alu.sinc ...) is a different, hand-derived
+# encoding and is intentionally NOT included by the G15/G16 slaspec.
+#
+# Decode is mnemonic-faithful: each constructor pins exactly the discriminator
+# bits Mesa's exact.mask covers, after truncating to the instruction length and
+# pinning the length bit. Operand rendering / p-code semantics are out of scope
+# (the gate is base-mnemonic correctness against the Mesa oracle corpus).
+# ============================================================================
+
+define endian=little;
+define alignment=2;
+
+define space ram        type=ram_space      size=4 default;
+define space device_mem type=ram_space      size=8;
+define space local_mem  type=ram_space      size=4;
+define space register   type=register_space size=4;
+
+# Registers. These mirror the G13 base bank layout so the SHARED applegpu.pspec
+# (sr0..sr124 renames) and applegpu.cspec (which reference u0/u2.., r0, sp and
+# the device_mem / local_mem spaces) load cleanly against the G15/G16 variant.
+define register offset=0x0000 size=4 [
+    r0   r1   r2   r3   r4   r5   r6   r7
+    r8   r9   r10  r11  r12  r13  r14  r15
+    r16  r17  r18  r19  r20  r21  r22  r23
+    r24  r25  r26  r27  r28  r29  r30  r31
+    r32  r33  r34  r35  r36  r37  r38  r39
+    r40  r41  r42  r43  r44  r45  r46  r47
+    r48  r49  r50  r51  r52  r53  r54  r55
+    r56  r57  r58  r59  r60  r61  r62  r63
+    r64  r65  r66  r67  r68  r69  r70  r71
+    r72  r73  r74  r75  r76  r77  r78  r79
+    r80  r81  r82  r83  r84  r85  r86  r87
+    r88  r89  r90  r91  r92  r93  r94  r95
+    r96  r97  r98  r99  r100 r101 r102 r103
+    r104 r105 r106 r107 r108 r109 r110 r111
+    r112 r113 r114 r115 r116 r117 r118 r119
+    r120 r121 r122 r123 r124 r125 r126 r127
+];
+
+define register offset=0x0400 size=4 [
+    u0   u1   u2   u3   u4   u5   u6   u7
+    u8   u9   u10  u11  u12  u13  u14  u15
+    u16  u17  u18  u19  u20  u21  u22  u23
+    u24  u25  u26  u27  u28  u29  u30  u31
+    u32  u33  u34  u35  u36  u37  u38  u39
+    u40  u41  u42  u43  u44  u45  u46  u47
+    u48  u49  u50  u51  u52  u53  u54  u55
+    u56  u57  u58  u59  u60  u61  u62  u63
+];
+
+define register offset=0x0600 size=4 [
+    sr0   sr1   sr2   sr3   sr4   sr5   sr6   sr7
+    sr8   sr9   sr10  sr11  sr12  sr13  sr14  sr15
+    sr16  sr17  sr18  sr19  sr20  sr21  sr22  sr23
+    sr24  sr25  sr26  sr27  sr28  sr29  sr30  sr31
+    sr32  sr33  sr34  sr35  sr36  sr37  sr38  sr39
+    sr40  sr41  sr42  sr43  sr44  sr45  sr46  sr47
+    sr48  sr49  sr50  sr51  sr52  sr53  sr54  sr55
+    sr56  sr57  sr58  sr59  sr60  sr61  sr62  sr63
+    sr64  sr65  sr66  sr67  sr68  sr69  sr70  sr71
+    sr72  sr73  sr74  sr75  sr76  sr77  sr78  sr79
+    sr80  sr81  sr82  sr83  sr84  sr85  sr86  sr87
+    sr88  sr89  sr90  sr91  sr92  sr93  sr94  sr95
+    sr96  sr97  sr98  sr99  sr100 sr101 sr102 sr103
+    sr104 sr105 sr106 sr107 sr108 sr109 sr110 sr111
+    sr112 sr113 sr114 sr115 sr116 sr117 sr118 sr119
+    sr120 sr121 sr122 sr123 sr124 sr125 sr126 sr127
+];
+
+define register offset=0x0800 size=4 [ pc sp exec_mask exec_depth ];
+
+define pcodeop agx2_op;
+
+# bytes 0..1
+define token w0 (16)
+    w0_0_0 = (0,0)
+    w0_0_5 = (0,5)
+    w0_0_6 = (0,6)
+    w0_0_7 = (0,7)
+    w0_0_9 = (0,9)
+    w0_0_10 = (0,10)
+    w0_0_15 = (0,15)
+    w0_8_8 = (8,8)
+    w0_8_9 = (8,9)
+    w0_8_15 = (8,15)
+    w0_9_10 = (9,10)
+    w0_13_15 = (13,15)
+    w0_15_15 = (15,15)
+;
+
+# bytes 2..3
+define token w1 (16)
+    w1_0_0 = (0,0)
+    w1_0_3 = (0,3)
+    w1_0_9 = (0,9)
+    w1_0_11 = (0,11)
+    w1_0_15 = (0,15)
+    w1_4_4 = (4,4)
+    w1_6_6 = (6,6)
+    w1_6_7 = (6,7)
+    w1_7_7 = (7,7)
+    w1_8_14 = (8,14)
+    w1_8_15 = (8,15)
+    w1_10_10 = (10,10)
+    w1_10_11 = (10,11)
+    w1_10_13 = (10,13)
+    w1_10_15 = (10,15)
+    w1_11_11 = (11,11)
+    w1_12_15 = (12,15)
+    w1_13_13 = (13,13)
+    w1_15_15 = (15,15)
+;
+
+# bytes 4..5
+define token w2 (16)
+    w2_0_0 = (0,0)
+    w2_0_5 = (0,5)
+    w2_0_7 = (0,7)
+    w2_0_9 = (0,9)
+    w2_0_13 = (0,13)
+    w2_0_15 = (0,15)
+    w2_3_3 = (3,3)
+    w2_4_4 = (4,4)
+    w2_4_6 = (4,6)
+    w2_4_7 = (4,7)
+    w2_5_7 = (5,7)
+    w2_6_7 = (6,7)
+    w2_7_15 = (7,15)
+    w2_9_9 = (9,9)
+    w2_10_11 = (10,11)
+    w2_10_15 = (10,15)
+    w2_11_11 = (11,11)
+    w2_12_13 = (12,13)
+    w2_12_15 = (12,15)
+    w2_13_14 = (13,14)
+    w2_14_14 = (14,14)
+    w2_14_15 = (14,15)
+    w2_15_15 = (15,15)
+;
+
+# bytes 6..7
+define token w3 (16)
+    w3_0_0 = (0,0)
+    w3_0_2 = (0,2)
+    w3_0_7 = (0,7)
+    w3_0_15 = (0,15)
+    w3_1_12 = (1,12)
+    w3_2_3 = (2,3)
+    w3_4_7 = (4,7)
+    w3_10_11 = (10,11)
+    w3_15_15 = (15,15)
+;
+
+# bytes 8..9
+define token w4 (16)
+    w4_0_0 = (0,0)
+    w4_3_13 = (3,13)
+;
+
+# bytes 10..11
+define token w5 (16)
+    w5_0_0 = (0,0)
+;
+
+
+:update_exec is w0_0_6=0x42 & w0_8_15=0x0 ; w1_0_15=0x0 ; w2_0_13=0x0 { agx2_op(); }
+:pop_exec is w0_0_6=0x52 & w0_9_10=0x3 & w0_13_15=0x0 ; w1_0_15=0x0 ; w2_0_15=0x0 { agx2_op(); }
+:ballot is w0_0_6=0x32 ; w1_0_9=0x1 & w1_12_15=0x0 ; w2_0_5=0x0 & w2_15_15=0x1 ; w3_0_15=0x1 { agx2_op(); }
+:unmap is w0_0_10=0x75 ; w1_0_3=0x0 & w1_8_15=0x5 ; w2_5_7=0x0 & w2_10_15=0x30 ; w3_0_7=0x10 { agx2_op(); }
+:map is w0_0_10=0x75 ; w1_0_3=0x1 & w1_8_15=0x5 ; w2_5_7=0x0 & w2_10_15=0x30 ; w3_0_7=0x10 { agx2_op(); }
+:mov is w0_0_9=0xc5 ; w1_0_3=0x0 & w1_8_14=0x3d ; w2_4_7=0x0 & w2_10_11=0x0 & w2_15_15=0x1 ; w3_0_0=0x0 & w3_2_3=0x0 { agx2_op(); }
+:mov is w0_0_9=0xc5 ; w1_0_3=0x0 & w1_8_14=0x3d ; w2_4_7=0x0 & w2_10_11=0x0 & w2_15_15=0x0 { agx2_op(); }
+:shl is w0_0_6=0x2e & w0_15_15=0x0 ; w1_0_11=0x0 ; w2_6_7=0x0 ; w3_2_3=0x0 & w3_10_11=0x0 & w3_15_15=0x0 { agx2_op(); }
+:shr is w0_0_6=0x2e & w0_15_15=0x1 ; w1_0_11=0x0 ; w2_6_7=0x0 ; w3_2_3=0x0 & w3_10_11=0x0 & w3_15_15=0x0 { agx2_op(); }
+:imul is w0_0_5=0x1e & w0_15_15=0x0 ; w1_11_11=0x0 ; w2_7_15=0x0 ; w3_0_2=0x0 & w3_4_7=0x0 { agx2_op(); }
+:not_a is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_15=0x0 ; w2_0_9=0xc0 { agx2_op(); }
+:mov is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_15=0x2 ; w2_0_9=0x80 { agx2_op(); }
+:not is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_15=0x1 ; w2_0_9=0x40 { agx2_op(); }
+:mov_a is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_15=0x3 ; w2_0_9=0x0 { agx2_op(); }
+:jmp_incomplete is w0_0_15=0x0 ; w1_8_15=0x0 { agx2_op(); }
+:jmp_if_skipping_doorbell is w0_0_15=0x20 ; w1_8_15=0x0 { agx2_op(); }
+:u8_to_f is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0x0 ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:s8_to_f is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0x1 ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:f_to_u16 is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0x4 ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:f_to_s16 is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0x5 ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:u16_to_f is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0x6 ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:s16_to_f is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0x7 ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:f_to_u32 is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0x8 ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:f_to_s32 is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0x9 ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:u32_to_f is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0xa ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:s32_to_f is w0_0_6=0x3e & w0_15_15=0x1 ; w1_0_9=0xb ; w2_6_7=0x0 & w2_10_11=0x0 { agx2_op(); }
+:bitrev is w0_0_6=0x3e & w0_15_15=0x0 ; w1_10_15=0x1 ; w2_0_7=0x0 { agx2_op(); }
+:popcnt is w0_0_6=0x3e & w0_15_15=0x0 ; w1_10_15=0x2 ; w2_0_7=0x0 { agx2_op(); }
+:ffs is w0_0_6=0x3e & w0_15_15=0x0 ; w1_10_15=0x3 ; w2_0_7=0x0 { agx2_op(); }
+:uniform_store_unk is w0_0_6=0x45 ; w1_0_3=0x0 & w1_10_13=0xf ; w2_4_7=0x0 & w2_15_15=0x1 ; w3_2_3=0x0 { agx2_op(); }
+:imgwblk is w0_0_7=0xb1 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_11_11=0x1 & w2_14_14=0x1 ; w3_0_0=w3_0_0 ; w4_3_13=0x1 { agx2_op(); }
+:floor is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0x0 ; w2_0_9=0x0 { agx2_op(); }
+:rsqrts is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0x1 ; w2_0_9=0x0 { agx2_op(); }
+:rcp is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0x8 ; w2_0_9=0x0 { agx2_op(); }
+:rsqrt is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0x9 ; w2_0_9=0x0 { agx2_op(); }
+:sinr is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0xa ; w2_0_9=0x0 { agx2_op(); }
+:dfdx is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0x4 ; w2_0_9=0x0 { agx2_op(); }
+:dfdy is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0x6 ; w2_0_9=0x0 { agx2_op(); }
+:sinc is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0xe ; w2_0_9=0x0 { agx2_op(); }
+:log2 is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0xc ; w2_0_9=0x0 { agx2_op(); }
+:exp2 is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0xd ; w2_0_9=0x0 { agx2_op(); }
+:ceil is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0x0 ; w2_0_9=0x1 { agx2_op(); }
+:trunc is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0x0 ; w2_0_9=0x2 { agx2_op(); }
+:rint is w0_0_5=0xa & w0_15_15=0x1 ; w1_12_15=0x0 ; w2_0_9=0x3 { agx2_op(); }
+:uniform_store_unk is w0_0_6=0x45 ; w1_0_3=0x0 & w1_10_13=0xf ; w2_4_7=0x0 & w2_15_15=0x0 { agx2_op(); }
+:ballot is w0_0_6=0x32 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_1_12=0x0 { agx2_op(); }
+:ballot is w0_0_6=0x22 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_1_12=0x0 { agx2_op(); }
+:quad is w0_0_6=0x6f & w0_15_15=0x1 ; w1_10_11=0x0 & w1_13_13=0x0 & w1_15_15=0x0 ; w2_0_5=0x0 & w2_9_9=0x0 { agx2_op(); }
+:simd is w0_0_6=0x6f & w0_15_15=0x1 ; w1_10_11=0x0 & w1_13_13=0x1 & w1_15_15=0x0 ; w2_0_5=0x0 & w2_9_9=0x0 { agx2_op(); }
+:stack_adjust is w0_0_7=0xb5 ; w1_0_0=0x1 & w1_10_10=0x1 ; w2_4_6=0x2 & w2_12_15=0x0 { agx2_op(); }
+:stack_adjust is w0_0_7=0xb5 ; w1_0_0=0x1 & w1_10_10=0x1 ; w2_4_6=0x2 & w2_12_15=0x8 ; w3_0_0=w3_0_0 { agx2_op(); }
+:stop is w0_0_15=0x88 { agx2_op(); }
+:trap is w0_0_15=0x8 { agx2_op(); }
+:jmp_any is w0_0_15=0xc000 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:call is w0_0_15=0xc010 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:jmp_none is w0_0_15=0xc020 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:stack_load is w0_0_7=0x35 ; w1_10_10=0x1 ; w2_4_6=0x0 & w2_12_15=0x4 { agx2_op(); }
+:stack_load is w0_0_7=0x35 ; w1_10_10=0x1 ; w2_4_6=0x0 & w2_12_15=0xc ; w3_0_0=w3_0_0 { agx2_op(); }
+:stack_store is w0_0_7=0xb5 ; w1_10_10=0x1 ; w2_4_6=0x0 & w2_12_15=0x4 { agx2_op(); }
+:stack_store is w0_0_7=0xb5 ; w1_10_10=0x1 ; w2_4_6=0x0 & w2_12_15=0xc ; w3_0_0=w3_0_0 { agx2_op(); }
+:memory_barrier is w0_0_15=0x96f5 { agx2_op(); }
+:image_barrier_1 is w0_0_15=0xaaf5 { agx2_op(); }
+:image_barrier_2 is w0_0_15=0xaef5 { agx2_op(); }
+:image_barrier_3 is w0_0_15=0xa9f5 { agx2_op(); }
+:image_barrier_4 is w0_0_15=0xadf5 { agx2_op(); }
+:flush_memory_to_texture is w0_0_15=0x40f5 { agx2_op(); }
+:memory_barrier_2 is w0_0_15=0x9af5 { agx2_op(); }
+:memory_barrier_3 is w0_0_15=0x99f5 { agx2_op(); }
+:unknown_barrier_1 is w0_0_15=0x33f5 { agx2_op(); }
+:unknown_barrier_2 is w0_0_15=0x3f5 { agx2_op(); }
+:device_barrier_1 is w0_0_15=0x9df5 { agx2_op(); }
+:device_barrier_2 is w0_0_15=0x9ef5 { agx2_op(); }
+:if is w0_0_6=0x52 & w0_9_10=0x0 ; w1_10_11=0x0 ; w2_6_7=0x0 & w2_12_13=0x0 { agx2_op(); }
+:else is w0_0_6=0x52 & w0_9_10=0x1 ; w1_10_11=0x0 ; w2_6_7=0x0 & w2_12_13=0x0 { agx2_op(); }
+:while is w0_0_6=0x52 & w0_9_10=0x2 ; w1_10_11=0x0 ; w2_6_7=0x0 & w2_12_13=0x0 { agx2_op(); }
+:zero is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x0 ; w2_6_7=0x0 { agx2_op(); }
+:and is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x0 ; w2_6_7=0x2 { agx2_op(); }
+:andn1 is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x0 ; w2_6_7=0x1 { agx2_op(); }
+:andn2 is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x2 ; w2_6_7=0x0 { agx2_op(); }
+:xor is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x2 ; w2_6_7=0x1 { agx2_op(); }
+:or is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x2 ; w2_6_7=0x3 { agx2_op(); }
+:nor is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x1 ; w2_6_7=0x0 { agx2_op(); }
+:xnor is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x1 ; w2_6_7=0x2 { agx2_op(); }
+:orn1 is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x1 ; w2_6_7=0x3 { agx2_op(); }
+:orn2 is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x3 ; w2_6_7=0x2 { agx2_op(); }
+:nand is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x3 ; w2_6_7=0x1 { agx2_op(); }
+:one is w0_0_6=0x7e & w0_15_15=0x0 ; w1_10_11=0x3 ; w2_6_7=0x3 { agx2_op(); }
+:intl is w0_0_6=0x3e & w0_15_15=0x0 ; w1_10_11=0x0 ; w2_6_7=0x0 { agx2_op(); }
+:no_var is w0_0_9=0x51 ; w1_6_6=0x0 & w1_15_15=0x1 { agx2_op(); }
+:imgw is w0_0_7=0xf1 & w0_15_15=0x0 ; w1_7_7=0x1 ; w2_11_11=0x1 & w2_14_14=0x1 { agx2_op(); }
+:imgw is w0_0_7=0xf1 & w0_15_15=0x1 ; w1_7_7=0x1 ; w2_11_11=0x1 & w2_14_14=0x1 ; w3_0_0=w3_0_0 { agx2_op(); }
+:floor is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0x0 { agx2_op(); }
+:rsqrts is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0x1 { agx2_op(); }
+:rcp is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0x8 { agx2_op(); }
+:rsqrt is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0x9 { agx2_op(); }
+:sinr is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0xa { agx2_op(); }
+:dfdx is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0x4 { agx2_op(); }
+:dfdy is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0x6 { agx2_op(); }
+:sinc is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0xe { agx2_op(); }
+:log2 is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0xc { agx2_op(); }
+:exp2 is w0_0_5=0xa & w0_15_15=0x0 ; w1_12_15=0xd { agx2_op(); }
+:if is w0_0_6=0x42 & w0_9_10=0x0 ; w1_0_0=w1_0_0 ; w2_12_13=0x0 { agx2_op(); }
+:else is w0_0_6=0x42 & w0_9_10=0x1 ; w1_0_0=w1_0_0 ; w2_12_13=0x0 { agx2_op(); }
+:while is w0_0_6=0x42 & w0_9_10=0x2 ; w1_0_0=w1_0_0 ; w2_12_13=0x0 { agx2_op(); }
+:st_var is w0_0_6=0x11 & w0_8_9=0x0 ; w1_6_6=0x0 & w1_15_15=0x1 { agx2_op(); }
+:zs_emit is w0_0_7=0x41 & w0_15_15=0x0 ; w1_6_7=0x0 { agx2_op(); }
+:smpf is w0_0_7=0x31 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_13_14=0x3 ; w3_0_0=w3_0_0 { agx2_op(); }
+:smpf is w0_0_7=0x31 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_13_14=0x3 ; w3_0_0=w3_0_0 ; w4_0_0=w4_0_0 ; w5_0_0=w5_0_0 { agx2_op(); }
+:smpi is w0_0_7=0x71 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_13_14=0x3 ; w3_0_0=w3_0_0 { agx2_op(); }
+:smpi is w0_0_7=0x71 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_13_14=0x3 ; w3_0_0=w3_0_0 ; w4_0_0=w4_0_0 ; w5_0_0=w5_0_0 { agx2_op(); }
+:imgwblk is w0_0_7=0xb1 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_11_11=0x1 & w2_14_14=0x1 { agx2_op(); }
+:bfi is w0_0_6=0x2e & w0_15_15=0x0 ; w1_10_11=0x0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:bfeil is w0_0_6=0x2e & w0_15_15=0x1 ; w1_10_11=0x0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:extr is w0_0_6=0x2e & w0_15_15=0x0 ; w1_10_11=0x1 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:shlhi is w0_0_6=0x2e & w0_15_15=0x0 ; w1_10_11=0x2 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:shrhi is w0_0_6=0x2e & w0_15_15=0x1 ; w1_10_11=0x2 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:asr is w0_0_6=0x2e & w0_15_15=0x1 ; w1_10_11=0x1 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:asrh is w0_0_6=0x2e & w0_15_15=0x1 ; w1_10_11=0x3 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:load is w0_0_6=0x5 ; w1_10_10=0x1 ; w2_14_15=0x1 { agx2_op(); }
+:load is w0_0_6=0x5 ; w1_10_10=0x1 ; w2_14_15=0x3 ; w3_0_0=w3_0_0 { agx2_op(); }
+:store is w0_0_6=0x45 ; w1_10_10=0x1 ; w2_14_15=0x1 { agx2_op(); }
+:store is w0_0_6=0x45 ; w1_10_10=0x1 ; w2_14_15=0x3 ; w3_0_0=w3_0_0 { agx2_op(); }
+:ldimm is w0_0_6=0x62 & w0_8_8=0x0 & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:ldimm is w0_0_6=0x62 & w0_8_8=0x0 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:ldimm is w0_0_6=0x62 & w0_8_8=0x1 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:ldimm is w0_0_6=0x62 & w0_8_8=0x1 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:shuffle is w0_0_6=0x6f & w0_15_15=0x0 ; w1_11_11=0x0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:atomic is w0_0_5=0x15 ; w1_10_10=0x1 & w1_15_15=0x1 ; w2_14_14=0x1 ; w3_0_0=w3_0_0 { agx2_op(); }
+:latomic is w0_0_5=0x19 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_4_4=0x1 & w2_15_15=0x1 { agx2_op(); }
+:latomic is w0_0_5=0x19 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_4_4=0x1 & w2_15_15=0x1 ; w3_0_0=w3_0_0 ; w4_0_0=w4_0_0 { agx2_op(); }
+:load is w0_0_7=0xed ; w1_4_4=0x1 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:load is w0_0_7=0xad ; w1_4_4=0x1 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:ld_tile is w0_0_6=0x49 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_3_3=0x1 ; w3_0_0=w3_0_0 { agx2_op(); }
+:ld_tile is w0_0_6=0x49 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_3_3=0x1 ; w3_0_0=w3_0_0 ; w4_0_0=w4_0_0 { agx2_op(); }
+:sample_mask is w0_0_7=0xc1 & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:iter is w0_0_7=0x21 & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:iter is w0_0_7=0x21 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:iter is w0_0_7=0x61 & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:iter is w0_0_7=0x61 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:ldcf is w0_0_7=0xa1 & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:ldcf is w0_0_7=0xa1 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:mov is w0_0_6=0x72 & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:iadd is w0_0_5=0xe & w0_15_15=0x0 ; w1_11_11=0x0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:isub is w0_0_5=0xe & w0_15_15=0x0 ; w1_11_11=0x1 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:imadd is w0_0_5=0x1e & w0_15_15=0x0 ; w1_11_11=0x0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:imsub is w0_0_5=0x1e & w0_15_15=0x0 ; w1_11_11=0x1 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:csel is w0_0_6=0x12 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:csel is w0_0_6=0x12 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 ; w4_0_0=w4_0_0 { agx2_op(); }
+:csel is w0_0_6=0x2 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:csel is w0_0_6=0x2 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 ; w4_0_0=w4_0_0 { agx2_op(); }
+:pixwait is w0_0_7=0x48 ; w1_0_0=w1_0_0 { agx2_op(); }
+:pixrel is w0_0_7=0x58 ; w1_0_0=w1_0_0 { agx2_op(); }
+:wait is w0_0_7=0x38 { agx2_op(); }
+:lload is w0_0_6=0x69 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:lload is w0_0_6=0x69 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:lstore is w0_0_6=0x29 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:lstore is w0_0_6=0x29 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:barrier is w0_0_7=0x68 { agx2_op(); }
+:doorbell is w0_0_7=0x28 { agx2_op(); }
+:st_tile is w0_0_6=0x9 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:st_tile is w0_0_6=0x9 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 ; w4_0_0=w4_0_0 { agx2_op(); }
+:ffma is w0_0_5=0x3a & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:ffma is w0_0_5=0x3a & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:hfma is w0_0_5=0x36 & w0_15_15=0x0 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:hfma is w0_0_5=0x36 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 ; w3_0_0=w3_0_0 { agx2_op(); }
+:fadd is w0_0_5=0x2a & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:fadd is w0_0_5=0x2a & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:fmul is w0_0_5=0x1a & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:fmul is w0_0_5=0x1a & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:hadd is w0_0_5=0x26 & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:hadd is w0_0_5=0x26 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:hmul is w0_0_5=0x16 & w0_15_15=0x0 ; w1_0_0=w1_0_0 { agx2_op(); }
+:hmul is w0_0_5=0x16 & w0_15_15=0x1 ; w1_0_0=w1_0_0 ; w2_0_0=w2_0_0 { agx2_op(); }
+:ret is w0_0_6=0x14 { agx2_op(); }
+:call is w0_0_6=0x4 { agx2_op(); }

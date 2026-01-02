@@ -1,0 +1,17 @@
+# Apple GPU G16 (M4 / A18) — Sleigh Specification
+#
+# G16 is the M4-class AGX2 ISA. The encoding modelled here is identical to the
+# G15 spec (both are driven by Mesa's AGX2.xml, which Mesa labels the "AGX2"
+# G15/G16-era ISA). This host is an Apple M4 Max (G16-class), so the corpus that
+# validates this grammar is real-silicon-relevant.
+#
+# Grammar is GENERATED bit-exactly from AGX2.xml via scripts/gen_agx2_sleigh.py.
+
+@define G16 ""
+
+@include "applegpu_agx2.sinc"
+
+:UNKNOWN w0_0_15 is w0_0_15 {
+    local unk:4 = inst_start;
+    goto [unk];
+}

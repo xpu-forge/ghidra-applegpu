@@ -33,7 +33,19 @@
            slafile="applegpu_g15.sla"
            processorspec="applegpu.pspec"
            id="AppleGPU:LE:32:G15">
-    <description>Apple GPU G15/G16 (M3/M4/A17 Pro) — AGX G15+ (ray tracing, mesh / task shaders, simd_matrix cooperatives, BF16; encodings UNVALIDATED -- see docs/RISK_ASSESSMENT.md R8)</description>
+    <description>Apple GPU G15 (M3/A17 Pro) — AGX2 (real constructors generated from Mesa AGX2.xml, validated against the Mesa oracle corpus)</description>
+    <compiler name="default" spec="applegpu.cspec" id="default"/>
+  </language>
+
+  <language processor="AppleGPU"
+           endian="little"
+           size="32"
+           variant="G16"
+           version="1.0"
+           slafile="applegpu_g16.sla"
+           processorspec="applegpu.pspec"
+           id="AppleGPU:LE:32:G16">
+    <description>Apple GPU G16 (M4/A18) — AGX2 (real constructors generated from Mesa AGX2.xml, validated against the Mesa oracle corpus)</description>
     <compiler name="default" spec="applegpu.cspec" id="default"/>
   </language>
 

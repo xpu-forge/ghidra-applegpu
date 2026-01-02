@@ -1,0 +1,108 @@
+"""AGX2 (G15/G16) corpus decode test.
+
+Validates the generated AGX2 SLEIGH grammar against the Mesa oracle corpus
+(tests/corpus/agx2_cases.txt, 555 cases). For each case we disassemble the
+leading instruction's bytes with the compiled AppleGPU G16 (and G15) language
+and assert its base mnemonic matches Mesa's reference.
+
+Gate: >= 80% base-mnemonic match. Operand fidelity is not asserted.
+
+Decode path: pyghidra's embedded JVM cannot allocate an executable code cache in
+some sandboxed environments (SIGBUS in CodeHeap::allocate), so the primary,
+portable path drives Ghidra's headless analyzer in a separate JVM process via
+support/analyzeHeadless and the Agx2CorpusDecode.java postScript. If pyghidra
+runs cleanly in your environment, tests/agx2_decode_harness.py offers the
+in-process alternative.
+
+Skips gracefully when GHIDRA_INSTALL_DIR is unset (existing-suite convention).
+"""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+import pytest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CORPUS = os.path.join(REPO_ROOT, "tests", "corpus", "agx2_cases.txt")
+SCRIPTS = os.path.join(REPO_ROOT, "scripts")
+
+PASS_THRESHOLD = 0.80
+
+
+def _ghidra_dir():
+    gid = os.environ.get("GHIDRA_INSTALL_DIR")
+    if not gid or not os.path.isdir(gid):
+        pytest.skip("GHIDRA_INSTALL_DIR not set or invalid")
+    return gid
+
+
+def _run_headless(variant):
+    """Run the corpus decode under Ghidra headless for the given language id.
+
+    Returns (ok, total, misses) where misses is a list of (ref, got)."""
+    gid = _ghidra_dir()
+    headless = os.path.join(gid, "support", "analyzeHeadless")
+    if not os.path.exists(headless):
+        pytest.skip("analyzeHeadless not found")
+
+    proj = tempfile.mkdtemp(prefix="agx2_proj_")
+    dummy = os.path.join(proj, "dummy.bin")
+    with open(dummy, "wb") as f:
+        f.write(b"\x00" * 64)
+
+    cmd = [
+        headless, proj, "agx2",
+        "-import", dummy,
+        "-processor", variant,
+        "-scriptPath", SCRIPTS,
+        "-postScript", "Agx2CorpusDecode.java", CORPUS,
+        "-noanalysis", "-deleteProject",
+    ]
+    env = dict(os.environ, GHIDRA_INSTALL_DIR=gid)
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True,
+                             timeout=600, env=env).stdout
+    finally:
+        shutil.rmtree(proj, ignore_errors=True)
+
+    m = re.search(r"AGX2_RESULT (\d+) (\d+)", out)
+    if not m:
+        raise AssertionError(
+            "headless decode produced no AGX2_RESULT line; output tail:\n"
+            + "\n".join(out.splitlines()[-30:]))
+    ok, total = int(m.group(1)), int(m.group(2))
+    misses = re.findall(r"AGX2_MISS (\S+) (\S+)", out)
+    return ok, total, misses
+
+
+def test_corpus_present():
+    assert os.path.exists(CORPUS), "AGX2 corpus missing"
+    with open(CORPUS) as f:
+        lines = [ln for ln in f.read().splitlines() if ln.strip()]
+    assert len(lines) == 555, f"expected 555 corpus cases, got {len(lines)}"
+
+
+# G15 and G16 share the generated AGX2 grammar (M3/A17 = G15, M4/A18 = G16);
+# this host is an M4 Max (G16-class). The decode is heavy (a separate Ghidra
+# headless JVM per variant), so the always-on test validates the host's G16
+# variant. G15 is validated by an explicitly-requested slow test to avoid
+# launching two multi-minute JVMs in the default run.
+def test_corpus_base_mnemonic_g16():
+    ok, total, misses = _run_headless("AppleGPU:LE:32:G16")
+    rate = ok / total if total else 0.0
+    assert total == 555, f"G16: decoded {total} cases, expected 555"
+    assert rate >= PASS_THRESHOLD, (
+        f"G16: base-mnemonic match {ok}/{total} = {rate:.1%} "
+        f"< {PASS_THRESHOLD:.0%}. First misses: {misses[:15]}")
+
+
+@pytest.mark.slow
+def test_corpus_base_mnemonic_g15():
+    ok, total, misses = _run_headless("AppleGPU:LE:32:G15")
+    rate = ok / total if total else 0.0
+    assert total == 555, f"G15: decoded {total} cases, expected 555"
+    assert rate >= PASS_THRESHOLD, (
+        f"G15: base-mnemonic match {ok}/{total} = {rate:.1%} "
+        f"< {PASS_THRESHOLD:.0%}. First misses: {misses[:15]}")
