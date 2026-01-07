@@ -24,7 +24,7 @@ public class AppleGpuForceDisassemble extends GhidraScript {
         Disassembler disasm = Disassembler.getDisassembler(currentProgram, monitor,
             new DisassemblerMessageListener() {
                 @Override
-                public void disassemblerMessageReported(String msg) {
+                public void disassembleMessageReported(String msg) {
                     // Suppress noise
                 }
             });
