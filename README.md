@@ -57,16 +57,21 @@ The first public Ghidra module for Apple GPU code.
 - Force-disassembly for divergent GPU control flow
 - Wait/barrier/stop comments
 
-### Multi-Generation (work in progress)
-- G13, G14, G15 language variants are declared in `applegpu.ldefs`
-- **Today:** G14 and G15 slaspecs contain no generation-specific
-  constructors; their compiled `.sla` is identical to G13. The picker
-  entries exist so future generation-specific work has a home, but
-  selecting G14 or G15 currently yields G13 semantics.
-- **Auto-selection:** `applegpu.opinion` forces G13 for every Mach-O
-  AppleGPU import regardless of `cpusubtype`. M2/M3/M4 binaries
-  silently land on the G13 spec.
-- See `docs/GAP_AUDIT.md` §1.1–1.3 and gaps G1, G9.
+### Multi-Generation
+- G13, G14, G15, G16 language variants are declared in `applegpu.ldefs`.
+- **G15/G16 (AGX2) are real**, generated from Mesa's `AGX2.xml` by
+  `scripts/gen_agx2_sleigh.py` (not G13-identical placebos — the compiled
+  `g15.sla`/`g16.sla` differ from `g13.sla` and from each other).
+  **Verified: G16 decodes the 555-case Mesa oracle corpus at 100%
+  base-mnemonic match** (`tests/test_agx2_corpus.py`).
+- **G14** carries scaffold extensions (subgroup/gather4/barrier) whose
+  encodings remain UNVALIDATED (ldefs flags this; see
+  `docs/RISK_ASSESSMENT.md` R8).
+- **Auto-selection is still G13-only:** `applegpu.opinion` maps the
+  AppleGPU Mach-O cputype to G13 regardless of `cpusubtype`, so M3/M4
+  binaries load with the G13 spec unless the language is picked manually
+  (e.g. `-processor AppleGPU:LE:32:G16`). Per-`cpusubtype` family
+  selection is the next step (gap G9).
 
 ## Status & Known Limitations
 
@@ -75,15 +80,13 @@ caveats when interpreting Ghidra output, and read
 [`docs/GAP_AUDIT.md`](docs/GAP_AUDIT.md) for the full read-only audit
 (gap IDs G1–G15, risk flags R1–R7, recommended priority sketch).
 
-- **G14 and G15 are currently placebos.** All three compiled `.sla`
-  files are byte-identical (MD5 `e6d2bb6e…`). G14/G15 slaspecs contain
-  only TODO comments where generation-specific constructors should
-  live. (Gap G1.)
-- **G16 / M4-class opcodes have empty semantic bodies.** All 53
-  `g16_unkXX` constructors in `applegpu_g16.sinc` decode the encoding
-  but emit no P-code, so the decompiler sees them as no-ops. Reported
-  "100% decode coverage" measures **encoding-match only**, not
-  semantics. (Gap G2, risk R2.)
+- **G15/G16 (AGX2) are real, not placebos** (gap G1 closed in 659a1de):
+  generated from Mesa `AGX2.xml`; `g15.sla`/`g16.sla` are distinct from
+  `g13.sla`. G16 is verified at **100% base-mnemonic decode** on the
+  555-case Mesa oracle corpus. G14 extensions remain UNVALIDATED.
+- **Decode vs. semantics.** Decode coverage measures **encoding match**;
+  P-code/semantic fidelity for the newest opcodes is tracked separately
+  (gap G2 / risk R2, see `docs/GAP_AUDIT.md`).
 - **`applegpu.opinion` forces G13** on every Mach-O AppleGPU import
   regardless of `cpusubtype` — multi-generation auto-selection does not
   yet work. Manual language picking in Ghidra still functions. (Gap
@@ -97,10 +100,11 @@ caveats when interpreting Ghidra output, and read
 - **`docs/opcodes.csv` is stale.** It covers ~45 opcodes; the 30+ new
   G16 opcodes added to `applegpu_g16.sinc` are not yet in the CSV.
   (Gap G8.)
-- **No Ghidra-headless integration test and no semantic regression
-  test.** `tests/test_sleigh.py` only lints source files; the kernel
-  corpus under `test/kernels/` is not yet exercised end-to-end in CI.
-  (Gap G11, risk R5.)
+- **Headless decode regression now exists:** `tests/test_agx2_corpus.py`
+  drives `analyzeHeadless` + `scripts/Agx2CorpusDecode.java` over the
+  555-case Mesa oracle (G16 + G15) and gates on base-mnemonic match.
+  Semantic (P-code) regression on `test/kernels/` is still TODO.
+  (Gap G11, risk R5 — partially addressed.)
 
 ## Building
 

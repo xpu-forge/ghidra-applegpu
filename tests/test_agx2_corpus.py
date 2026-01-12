@@ -28,7 +28,11 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORPUS = os.path.join(REPO_ROOT, "tests", "corpus", "agx2_cases.txt")
 SCRIPTS = os.path.join(REPO_ROOT, "scripts")
 
-PASS_THRESHOLD = 0.80
+# The generated AGX2 grammar decodes the full Mesa oracle corpus exactly:
+# G16 is verified at 555/555 (100%) base-mnemonic match. Gate at 100% so any
+# regression in the generated constructors is caught. (G15 shares the AGX2
+# grammar and is expected to match; it runs under the on-demand `slow` mark.)
+PASS_THRESHOLD = 1.00
 
 
 def _ghidra_dir():
