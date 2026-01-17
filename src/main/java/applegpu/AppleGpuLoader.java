@@ -56,6 +56,69 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
     private static final int LC_UUID         = 0x1B;
     private static final int LC_BUILD_VERSION = 0x32;
 
+    // ---- GPU family selection from Mach-O cpusubtype --------------------
+    // Empirically derived from macOS `file` ground truth across M1–M4
+    //   (System framework metallibs, macOS 26.5):
+    //     low nibble 0x3              -> AGX2 (M3 G15 / M4 G16)  -> G16
+    //     low nibble 0x2, bit 0x80=0  -> AGX1 M1 (g13 g/s/d)     -> G13
+    //     low nibble 0x2, bit 0x80=1  -> AGX1 M2 (g14 g/s/d)     -> G14
+    //   observed: g13 {0x142,0x212,0x252}; g14 {0x192,0x1b2,0x1f2};
+    //   AGX2 {0x53,0x73,0xa3,0xb3,0x113,0x123,0x143,0x153,0x163,0x193,0x1a3,0x1d3}.
+    // G15 and G16 share the generated AGX2 grammar, so AGX2 maps to G16.
+    // Returns null when the subtype is unrecognized.
+    private static String variantForCpusubtype(int cpusubtype) {
+        int s = cpusubtype & 0x00ffffff; // strip capability bits
+        int nibble = s & 0xf;
+        if (nibble == 0x3) {
+            return "G16";
+        }
+        if (nibble == 0x2) {
+            return ((s & 0x80) != 0) ? "G14" : "G13";
+        }
+        return null;
+    }
+
+    private static int variantRank(String v) {
+        switch (v) {
+            case "G16": return 4;
+            case "G15": return 3;
+            case "G14": return 2;
+            case "G13": return 1;
+            default:    return 0;
+        }
+    }
+
+    /** GPU families present in the binary, newest first (G16 > G13). */
+    private java.util.List<String> detectVariants(BinaryReader reader, ByteProvider provider,
+            long magic, long magicBE) throws IOException {
+        // newest-first; distinct variants always have distinct ranks
+        java.util.TreeSet<String> set =
+            new java.util.TreeSet<>((a, b) -> Integer.compare(variantRank(b), variantRank(a)));
+        if (magicBE == METAL_FAT_MAGIC || magicBE == FAT_MAGIC) {
+            BinaryReader be = new BinaryReader(provider, false);
+            int nfat = be.readInt(4);
+            for (int i = 0; i < nfat && i < 32; i++) {
+                String v = variantForCpusubtype(be.readInt(8 + i * 20 + 4));
+                if (v != null) set.add(v);
+            }
+        } else if (magic == MH_MAGIC_64 && provider.length() >= 12) {
+            String v = variantForCpusubtype((int) reader.readUnsignedInt(8));
+            if (v != null) set.add(v);
+        }
+        return new java.util.ArrayList<>(set);
+    }
+
+    /** The GPU family the chosen LoadSpec selected, e.g. "G16" (null if none). */
+    private static String variantFromSettings(Loader.ImporterSettings settings) {
+        try {
+            String id = settings.loadSpec().getLanguageCompilerSpec().languageID.getIdAsString();
+            int idx = id.lastIndexOf(':');
+            return (idx >= 0) ? id.substring(idx + 1) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     @Override
     public String getName() {
         return "Apple GPU Binary";
@@ -103,12 +166,20 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
         }
 
         if (supported) {
-            loadSpecs.add(new LoadSpec(this, 0,
-                new LanguageCompilerSpecPair("AppleGPU:LE:32:G13", "default"), true));
-            loadSpecs.add(new LoadSpec(this, 0,
-                new LanguageCompilerSpecPair("AppleGPU:LE:32:G14", "default"), false));
-            loadSpecs.add(new LoadSpec(this, 0,
-                new LanguageCompilerSpecPair("AppleGPU:LE:32:G15", "default"), false));
+            // Offer the GPU family/families actually present (per the
+            // Mach-O cpusubtype), newest preferred, so an M3/M4 binary
+            // lands on the AGX2 (G16) spec instead of always G13. Falls
+            // back to the full family list when the subtype is unknown.
+            java.util.List<String> variants = detectVariants(reader, provider, magic, magicBE);
+            if (variants.isEmpty()) {
+                variants = java.util.Arrays.asList("G16", "G15", "G14", "G13");
+            }
+            boolean first = true;
+            for (String v : variants) {
+                loadSpecs.add(new LoadSpec(this, 0,
+                    new LanguageCompilerSpecPair("AppleGPU:LE:32:" + v, "default"), first));
+                first = false;
+            }
         }
 
         return loadSpecs;
@@ -128,8 +199,11 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
         long magic = reader.readUnsignedInt(0);
         long magicBE = Integer.toUnsignedLong(Integer.reverseBytes((int) magic));
 
+        String targetVariant = variantFromSettings(settings);
+
         if (magicBE == METAL_FAT_MAGIC || magicBE == FAT_MAGIC) {
-            loadMetalBinaryArchive(reader, provider, api, addressSpace, program, monitor, log);
+            loadMetalBinaryArchive(reader, provider, api, addressSpace, program, monitor, log,
+                targetVariant);
         } else if (magic == MH_MAGIC_64) {
             loadMachOGpuDylib(reader, provider, api, addressSpace, program, 0, monitor, log);
         } else {
@@ -142,28 +216,39 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
      */
     private void loadMetalBinaryArchive(BinaryReader reader, ByteProvider provider,
             FlatProgramAPI api, AddressSpace addressSpace, Program program,
-            TaskMonitor monitor, MessageLog log) throws IOException {
+            TaskMonitor monitor, MessageLog log, String targetVariant) throws IOException {
 
         BinaryReader beReader = new BinaryReader(provider, false);
         int nfat = beReader.readInt(4);
 
-        log.appendMsg("Metal Binary Archive: " + nfat + " architecture slice(s)");
+        log.appendMsg("Metal Binary Archive: " + nfat + " architecture slice(s); "
+            + "target family " + (targetVariant != null ? targetVariant : "(default)"));
 
+        // Pick the slice whose cpusubtype matches the chosen GPU family; fall
+        // back to the first slice if none matches (e.g. unknown subtype).
+        int chosenOffset = -1;
+        int firstOffset = -1;
         for (int i = 0; i < nfat; i++) {
             int baseOff = 8 + i * 20;
             int cputype = beReader.readInt(baseOff);
             int cpusubtype = beReader.readInt(baseOff + 4);
             int offset = beReader.readInt(baseOff + 8);
             int size = beReader.readInt(baseOff + 12);
+            String v = variantForCpusubtype(cpusubtype);
 
-            log.appendMsg(String.format("  Slice %d: cputype=0x%X cpusubtype=0x%X offset=0x%X size=0x%X",
-                i, cputype, cpusubtype, offset, size));
+            log.appendMsg(String.format(
+                "  Slice %d: cputype=0x%X cpusubtype=0x%X (%s) offset=0x%X size=0x%X",
+                i, cputype, cpusubtype, (v != null ? v : "?"), offset, size));
 
-            // Load the first GPU slice
-            if (i == 0) {
-                loadMachOGpuDylib(reader, provider, api, addressSpace, program,
-                    offset, monitor, log);
+            if (i == 0) firstOffset = offset;
+            if (chosenOffset < 0 && targetVariant != null && targetVariant.equals(v)) {
+                chosenOffset = offset;
             }
+        }
+        if (chosenOffset < 0) chosenOffset = firstOffset;
+        if (chosenOffset >= 0) {
+            loadMachOGpuDylib(reader, provider, api, addressSpace, program,
+                chosenOffset, monitor, log);
         }
     }
 

@@ -1,4 +1,16 @@
 <opinions>
+    <!--
+      Per-cpusubtype GPU-family selection (G13/G14/G15/G16) is done by the
+      custom AppleGpuLoader (higher tier priority than the built-in Mach-O
+      loader), NOT here: Ghidra's "Mac OS X Mach-O" opinion keys 64-bit
+      Mach-O on the cputype alone (cpusubtype is only used for 32-bit
+      cputype.cpusubtype keys), and the AppleGPU cputype 0x1000013 carries
+      the 64-bit ABI bit — so a cpusubtype constraint here would never match.
+      This entry is only the fallback for the built-in loader; it maps the
+      AppleGPU cputype to G13 (the conservative AGX1 baseline). See
+      AppleGpuLoader.variantForCpusubtype / detectVariants for the real
+      family picker.
+    -->
     <constraint loader="Mac OS X Mach-O" compilerSpecID="default">
         <constraint primary="16777235" processor="AppleGPU" endian="little" size="32" variant="G13" />
     </constraint>

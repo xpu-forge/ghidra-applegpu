@@ -67,11 +67,14 @@ The first public Ghidra module for Apple GPU code.
 - **G14** carries scaffold extensions (subgroup/gather4/barrier) whose
   encodings remain UNVALIDATED (ldefs flags this; see
   `docs/RISK_ASSESSMENT.md` R8).
-- **Auto-selection is still G13-only:** `applegpu.opinion` maps the
-  AppleGPU Mach-O cputype to G13 regardless of `cpusubtype`, so M3/M4
-  binaries load with the G13 spec unless the language is picked manually
-  (e.g. `-processor AppleGPU:LE:32:G16`). Per-`cpusubtype` family
-  selection is the next step (gap G9).
+- **Auto-selection by GPU family:** `AppleGpuLoader` reads the Mach-O
+  `cpusubtype` and offers the matching language (G13/G14/G16), newest
+  preferred, and loads the matching fat slice — so an M3/M4 binary lands
+  on the AGX2 (G16) spec automatically. The `applegpu.opinion` entry is
+  only a fallback for the built-in Mach-O loader (which keys 64-bit
+  Mach-O on cputype alone and so cannot pick by `cpusubtype`). Family map
+  is empirical from macOS `file` (M1–M4); see
+  `AppleGpuLoader.variantForCpusubtype`. (Gap G9 addressed.)
 
 ## Status & Known Limitations
 
@@ -87,10 +90,10 @@ caveats when interpreting Ghidra output, and read
 - **Decode vs. semantics.** Decode coverage measures **encoding match**;
   P-code/semantic fidelity for the newest opcodes is tracked separately
   (gap G2 / risk R2, see `docs/GAP_AUDIT.md`).
-- **`applegpu.opinion` forces G13** on every Mach-O AppleGPU import
-  regardless of `cpusubtype` — multi-generation auto-selection does not
-  yet work. Manual language picking in Ghidra still functions. (Gap
-  G9, risk R3.)
+- **GPU-family auto-selection** is handled by `AppleGpuLoader` from the
+  Mach-O `cpusubtype` (not the opinion — Ghidra keys 64-bit Mach-O on
+  cputype alone). M1→G13, M2→G14, M3/M4→G16 (AGX2). Unknown subtypes
+  fall back to G13. (Gap G9 addressed; risk R3 reduced.)
 - **Fat-binary loader silently drops slices > 0.** `AppleGpuLoader.java`
   loads only the first slice of a Metal Binary Archive (`if (i == 0)`).
   Additional slices (e.g. M3/M4 in an Apple-shipped fat archive) are
