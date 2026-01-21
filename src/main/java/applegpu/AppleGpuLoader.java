@@ -44,9 +44,13 @@ import ghidra.util.task.TaskMonitor;
 
 public class AppleGpuLoader extends AbstractLibrarySupportLoader {
 
-    private static final int METAL_FAT_MAGIC = 0xCBFEBABE;
-    private static final int FAT_MAGIC       = 0xCAFEBABE;
-    private static final int MH_MAGIC_64     = 0xFEEDFACF;
+    // long literals: these are compared against unsigned 32-bit magics widened
+    // to long (readUnsignedInt / toUnsignedLong). As int constants, 0xCAFEBABE
+    // etc. are negative and would sign-extend to 0xFFFFFFFFCAFEBABE on widening,
+    // so the comparison never matched and findSupportedLoadSpecs returned nothing.
+    private static final long METAL_FAT_MAGIC = 0xCBFEBABEL;
+    private static final long FAT_MAGIC       = 0xCAFEBABEL;
+    private static final long MH_MAGIC_64     = 0xFEEDFACFL;
     private static final int CPU_TYPE_APPLEGPU = 0x1000013;
 
     // Mach-O load commands
