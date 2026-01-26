@@ -10,7 +10,7 @@
  * - Fat binary multi-architecture parsing with GPU generation auto-detection
  * - Full Mach-O load command processing (LC_SEGMENT_64, LC_SYMTAB, LC_DYSYMTAB)
  * - Symbol table parsing for shader entry point names
- * - Code section mapping (__text, __compute, __vertex, __fragment)
+ * - Code section mapping (__text, __compute, __vertex, __fragment, __visible, __kernel)
  * - Multi-generation support (G13/G14/G15) with cpusubtype detection
  * - Raw binary fallback with heuristic instruction pattern detection
  *
@@ -518,8 +518,14 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
 
     private boolean isCodeSection(String name) {
         String trimmed = name.trim();
+        // __visible holds Metal "visible function" code (visible-function
+        // tables, intersection functions, dynamic libs); __kernel holds compute
+        // kernel code. Both carry real AGX instructions — some shader libraries
+        // (e.g. IconRendering) keep all their code in __visible, so omitting it
+        // makes the loader create no code block and decode coverage reads 0.
         return trimmed.equals("__text") || trimmed.equals("__compute") ||
-               trimmed.equals("__vertex") || trimmed.equals("__fragment");
+               trimmed.equals("__vertex") || trimmed.equals("__fragment") ||
+               trimmed.equals("__visible") || trimmed.equals("__kernel");
     }
 
     /**

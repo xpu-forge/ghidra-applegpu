@@ -45,7 +45,7 @@ The first public Ghidra module for Apple GPU code.
 ### Loader
 - Metal Binary Archive fat binary parsing (multi-architecture)
 - Mach-O GPU dylib load commands and section parsing
-- Code sections: `__TEXT,__compute`, `__TEXT,__vertex`, `__TEXT,__fragment`, `__TEXT,__text`
+- Code sections: `__TEXT,__compute`, `__TEXT,__vertex`, `__TEXT,__fragment`, `__TEXT,__text`, `__TEXT,__visible`, `__TEXT,__kernel`
 - Symbol table parsing for shader entry points
 - Raw binary fallback with heuristic detection
 
