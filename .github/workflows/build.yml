@@ -97,6 +97,7 @@ jobs:
         "
 
     - name: Upload artifact
+      continue-on-error: true   # an artifact upload failure must not fail a good build
       uses: actions/upload-artifact@v4
       with:
         name: ghidra-applegpu-${{ matrix.ghidra-version }}
