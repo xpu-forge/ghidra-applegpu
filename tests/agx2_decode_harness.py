@@ -35,18 +35,8 @@ def _get_language(variant):
     from ghidra.program.util import DefaultLanguageService
     from ghidra.program.model.lang import LanguageID
 
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    languages_dir = os.path.join(repo_root, "data", "languages")
-
-    # Register this module's language directory so the SLEIGH .sla we compiled
-    # is discoverable even though it lives outside the Ghidra install.
-    try:
-        from ghidra.framework import Application
-        # Best-effort: most Ghidra builds auto-discover via the module layout,
-        # but a standalone repo needs the dir added explicitly.
-    except Exception:
-        pass
-
+    # The language is found through Ghidra's normal module layout; nothing
+    # extra needs registering here.
     svc = DefaultLanguageService.getLanguageService()
     lang = svc.getLanguage(LanguageID(variant))
     _LANG[variant] = lang
@@ -60,7 +50,6 @@ def decode_one(lang, raw_bytes, base_addr=0x0):
     """
     import jpype
     from ghidra.program.model.mem import ByteMemBufferImpl
-    from ghidra.program.model.lang import InstructionBlock, InstructionSet
     from ghidra.app.plugin.processors.sleigh import SleighInstructionPrototype  # noqa
 
     addr_space = lang.getAddressFactory().getDefaultAddressSpace()
