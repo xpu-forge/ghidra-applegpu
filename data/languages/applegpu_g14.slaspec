@@ -1,35 +1,37 @@
-# Apple GPU G14 (M2/A15/A16) — Sleigh Specification
+# Apple GPU G14 (M2 / A15 / A16) -- Sleigh Specification
 #
-# AGX G14G ISA — extends G13 with additional ALU instructions
-# and minor encoding changes.
+# G14 shares the G13 instruction grammar. Nothing generation-specific is
+# modelled here, and that is deliberate: the G14 additions this file used to
+# carry (subgroup reduce/broadcast/prefix, quad permute, gather4,
+# sample_compare_grad, extra barrier forms) were opcode assignments chosen by
+# hand and marked UNVALIDATED in their own comments. None of them is present in
+# either community reference for this ISA -- dougallj/applegpu or Mesa's Asahi
+# AGX model -- and one of them, the opc7=0x2D family, covered lead byte 0xAD,
+# which the reference decodes as sampler_state_store, so it was shadowing a real
+# encoding rather than adding a new one. `sleigh -l` reported that collision as
+# indistinguishable from applegpu_texture.sinc:159.
 #
-# Differences from G13:
-#   - Additional SIMD/subgroup operations
-#   - Extended texture instruction variants
-#   - New memory barrier modes
-#   - Core ISA is backward-compatible with G13
+# They were withdrawn rather than re-encoded: an unverifiable guess about a
+# GPU generation nobody has published an encoding for is worse than an honest
+# gap, and a wrong guess in a decoder is not visible to its user.
+#
+# The variant is kept so that existing projects and language ids keep loading,
+# and because the G13 grammar is a defensible starting point for G14 -- the
+# core AGX encoding is stable across these generations. It is not a claim that
+# G14-specific instructions decode.
 
 @define G14 ""
 
-# Base definitions (shared with G13)
 @include "applegpu_base.sinc"
 
-# All instruction categories (same constructors, G14 additions below)
 @include "applegpu_alu.sinc"
 @include "applegpu_float.sinc"
 @include "applegpu_flow.sinc"
 @include "applegpu_memory.sinc"
 @include "applegpu_texture.sinc"
-@include "applegpu_g16.sinc"
 
 # ============================================================================
-# G14-specific additions
-# ============================================================================
-
-@include "applegpu_g14_ext.sinc"
-
-# ============================================================================
-# Catch-all
+# Catch-all: unknown 2-byte instruction. Must be LAST (lowest priority).
 # ============================================================================
 
 :UNKNOWN op16 is op16 {

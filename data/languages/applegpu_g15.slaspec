@@ -1,14 +1,17 @@
 # Apple GPU G15/G16 (M3 / M4 / A17 Pro / A18) — Sleigh Specification
 #
-# AGX2 ("AGX2" / G15+) ISA. Unlike the G13 spec (a hand-derived encoding from
-# the dougallj/applegpu era), the G15/G16 grammar is GENERATED bit-exactly from
-# Mesa's machine-readable AGX2.xml via scripts/gen_agx2_sleigh.py, and validated
-# against the Mesa oracle corpus (tests/corpus/agx2_cases.txt, 555 cases).
+# Generated bit-exactly from Mesa's machine-readable AGX2.xml via
+# scripts/gen_agx2_sleigh.py, and checked against Mesa's own 555-case test
+# corpus (tests/corpus/agx2_cases.txt).
 #
-# This replaces the former placebo G15 spec, whose .sla was byte-identical to
-# G13 with TODO-only generation-specific bodies. The AGX2 encoding has its own
-# token layout (variable length, deep discriminator bits) so it does NOT share
-# the G13 .sinc files — including them would mix two incompatible encodings.
+# That check is a transcription check, not a validation: it asks whether this
+# SLEIGH translation decodes the way the model it was generated from decodes.
+# It says nothing about the silicon, and "AGX2" is Mesa's model name rather
+# than a GPU generation -- see docs/VALIDATION.md sections 1 and 2. NOT
+# VALIDATED FOR G15 SILICON.
+#
+# The grammar is mnemonic-only: no operands, no semantics. It does not share
+# the G13 .sinc files, which encode the same ISA family a different way.
 
 @define G15 ""
 
