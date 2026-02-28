@@ -13,40 +13,40 @@
 # opc6=0x0E (bits 0-5), alu_sat=bit 6, neg48_bit=bit 11 of ext48
 # ============================================================================
 
-:iadd dst_reg, srcA48, srcB48 is opc6=0x0E & alu_sat=0 & dst_reg ; srcA48 & srcB48 & neg48_bit=0 {
-    dst_reg = srcA48 + srcB48;
+:iadd dstA, srcA48x, srcB48x is opc6=0x0E & alu_sat=0 & dstA ; srcA48x & srcB48x & neg48_bit=0 {
+    dstA = srcA48x + srcB48x;
 }
 
-:iadd.sat dst_reg, srcA48, srcB48 is opc6=0x0E & alu_sat=1 & dst_reg ; srcA48 & srcB48 & neg48_bit=0 {
-    dst_reg = srcA48 + srcB48;
+:iadd.sat dstA, srcA48x, srcB48x is opc6=0x0E & alu_sat=1 & dstA ; srcA48x & srcB48x & neg48_bit=0 {
+    dstA = srcA48x + srcB48x;
 }
 
-:isub dst_reg, srcA48, srcB48 is opc6=0x0E & alu_sat=0 & dst_reg ; srcA48 & srcB48 & neg48_bit=1 {
-    dst_reg = srcA48 - srcB48;
+:isub dstA, srcA48x, srcB48x is opc6=0x0E & alu_sat=0 & dstA ; srcA48x & srcB48x & neg48_bit=1 {
+    dstA = srcA48x - srcB48x;
 }
 
-:isub.sat dst_reg, srcA48, srcB48 is opc6=0x0E & alu_sat=1 & dst_reg ; srcA48 & srcB48 & neg48_bit=1 {
-    dst_reg = srcA48 - srcB48;
+:isub.sat dstA, srcA48x, srcB48x is opc6=0x0E & alu_sat=1 & dstA ; srcA48x & srcB48x & neg48_bit=1 {
+    dstA = srcA48x - srcB48x;
 }
 
 # ============================================================================
 # Integer Multiply-Add (opcode 0x1E) -- 8 bytes = instr16 ; ext48
 # ============================================================================
 
-:imad dst_reg, srcA48, srcB48, srcC48 is opc6=0x1E & alu_sat=0 & dst_reg ; srcA48 & srcB48 & srcC48 & neg48_bit=0 {
-    dst_reg = (srcA48 * srcB48) + srcC48;
+:imad dstA, srcA48x, srcB48x, srcC48 is opc6=0x1E & alu_sat=0 & dstA ; srcA48x & srcB48x & srcC48 & neg48_bit=0 {
+    dstA = (srcA48x * srcB48x) + srcC48;
 }
 
-:imad.sat dst_reg, srcA48, srcB48, srcC48 is opc6=0x1E & alu_sat=1 & dst_reg ; srcA48 & srcB48 & srcC48 & neg48_bit=0 {
-    dst_reg = (srcA48 * srcB48) + srcC48;
+:imad.sat dstA, srcA48x, srcB48x, srcC48 is opc6=0x1E & alu_sat=1 & dstA ; srcA48x & srcB48x & srcC48 & neg48_bit=0 {
+    dstA = (srcA48x * srcB48x) + srcC48;
 }
 
-:imsub dst_reg, srcA48, srcB48, srcC48 is opc6=0x1E & alu_sat=0 & dst_reg ; srcA48 & srcB48 & srcC48 & neg48_bit=1 {
-    dst_reg = (srcA48 * srcB48) - srcC48;
+:imsub dstA, srcA48x, srcB48x, srcC48 is opc6=0x1E & alu_sat=0 & dstA ; srcA48x & srcB48x & srcC48 & neg48_bit=1 {
+    dstA = (srcA48x * srcB48x) - srcC48;
 }
 
-:imsub.sat dst_reg, srcA48, srcB48, srcC48 is opc6=0x1E & alu_sat=1 & dst_reg ; srcA48 & srcB48 & srcC48 & neg48_bit=1 {
-    dst_reg = (srcA48 * srcB48) - srcC48;
+:imsub.sat dstA, srcA48x, srcB48x, srcC48 is opc6=0x1E & alu_sat=1 & dstA ; srcA48x & srcB48x & srcC48 & neg48_bit=1 {
+    dstA = (srcA48x * srcB48x) - srcC48;
 }
 
 # ============================================================================
@@ -54,46 +54,46 @@
 # ============================================================================
 
 # bfi: bitfield insert — dst = (srcC & ~mask) | (srcA & mask), where mask from srcB
-:bfi dst_reg, srcA48, srcB48, srcC48 is opc6=0x2E & dst_reg ; srcA48 & srcB48 & srcC48 {
+:bfi dstA, srcA48, srcB48, srcC48 is opc6=0x2E & dstA ; srcA48 & srcB48 & srcC48 {
     local mask:4 = srcB48;
-    dst_reg = (srcA48 & mask) | (srcC48 & ~mask);
+    dstA = (srcA48 & mask) | (srcC48 & ~mask);
 }
 
 # ============================================================================
 # Move Immediate 16-bit (opcode 0x62, fmt=0, L=0) -- 4 bytes = instr16 ; ext16
 # ============================================================================
 
-:mov dst_reg, "#"^imm16 is opc7=0x62 & Lbit=0 & mov_fmt=0 & dst_reg ; imm16 {
-    dst_reg = zext(imm16:2);
+:mov dstA, "#"^imm16 is opc7=0x62 & Lbit=0 & mov_fmt=0 & dstA ; imm16 {
+    dstA = zext(imm16:2);
 }
 
 # ============================================================================
 # Move long (opcode 0x62, L=1) -- 6 bytes = instr16 ; ext32
 # ============================================================================
 
-:mov dst_reg, srcA32 is opc7=0x62 & Lbit=1 & dst_reg ; srcA32 {
-    dst_reg = srcA32;
+:mov dstA, srcA32 is opc7=0x62 & Lbit=1 & dstA ; srcA32 {
+    dstA = srcA32;
 }
 
 # ============================================================================
 # Move Immediate 32-bit (opcode 0x62, fmt=1, L=0) -- 6 bytes = instr16 ; ext32
 # ============================================================================
 
-:mov32 dst_reg, "#"^imm32 is opc7=0x62 & Lbit=0 & mov_fmt=1 & dst_reg ; imm32 {
-    dst_reg = imm32;
+:mov32 dstA, "#"^imm32 is opc7=0x62 & Lbit=0 & mov_fmt=1 & dstA ; imm32 {
+    dstA = imm32;
 }
 
 # ============================================================================
 # Get Special Register (opcode 0x72) -- 4 bytes = instr16 ; ext16
 # ============================================================================
 
-:get_sr dst_reg, sr_idx is opc7=0x72 & Lbit=0 & dst_reg ; sr_idx {
-    dst_reg = sr_idx;
+:get_sr dstA, sr_idx is opc7=0x72 & Lbit=0 & dstA ; sr_idx {
+    dstA = sr_idx;
 }
 
 # get_sr long form (L=1) — 6 bytes
-:get_sr dst_reg, srcA32 is opc7=0x72 & Lbit=1 & dst_reg ; srcA32 {
-    dst_reg = srcA32;
+:get_sr dstA, srcA32 is opc7=0x72 & Lbit=1 & dstA ; srcA32 {
+    dstA = srcA32;
 }
 
 # ============================================================================
@@ -101,12 +101,12 @@
 # Use opc7 to distinguish from bitop (0x7E) -- bit 6 differs
 # ============================================================================
 
-:convert dst_reg, srcA32, srcB32 is opc7=0x3E & Lbit=0 & dst_reg ; srcA32 & srcB32 {
-    dst_reg = agx_convert(srcA32, srcB32);
+:convert dstA, srcA32, srcB32 is opc7=0x3E & Lbit=0 & dstA ; srcA32 & srcB32 {
+    dstA = agx_convert(srcA32, srcB32);
 }
 
-:convert dst_reg, srcA32, srcB32 is opc7=0x3E & Lbit=1 & dst_reg ; srcA32 & srcB32 {
-    dst_reg = agx_convert(srcA32, srcB32);
+:convert dstA, srcA32, srcB32 is opc7=0x3E & Lbit=1 & dstA ; srcA32 & srcB32 {
+    dstA = agx_convert(srcA32, srcB32);
 }
 
 # ============================================================================
@@ -119,60 +119,105 @@
 #   0x0F = NOT(A), 0x02 = BIC(A&~B), 0xF0 = MOV(A)
 # For unknown tables, fall through to generic bitop pcodeop
 
-# AND (truth_tab = 0x80)
-:bitop.and dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x80 {
-    dst_reg = srcA32 & srcB32;
-}
-:bitop.and dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x80 {
-    dst_reg = srcA32 & srcB32;
+# Bitwise truth-table operation (opcode 0x7E, 6 bytes)
+#
+# The four table bits are instruction bits 26, 27, 38 and 39 -- inside the two
+# sources' modifier fields -- printed in that order. The previous version read
+# bits 40..47 as an eight-bit table and matched constants (0x80, 0xFE, 0x78,
+# 0x02, 0x0F, 0xF0) that correspond to nothing in the encoding, so every alias
+# fired on the wrong instructions. The reference's alias set is used here
+# verbatim, including its rule that the unary spellings (`mov`, `not`) apply
+# only when the second source is the immediate zero.
+#
+# The reference pins bit 15 to zero for this opcode, so the L=1 form is left
+# undecoded rather than aliased on a guess.
+
+:bitop "0000", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=0 & tt2_32=0 & tt3_32=0 {
+    dstA = agx_bitop(srcA32, srcB32, 0:1);
 }
 
-# OR (truth_tab = 0xFE)
-:bitop.or dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0xFE {
-    dst_reg = srcA32 | srcB32;
-}
-:bitop.or dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0xFE {
-    dst_reg = srcA32 | srcB32;
+:nor dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=0 & tt2_32=0 & tt3_32=0 {
+    dstA = ~(srcA32 | srcB32);
 }
 
-# XOR (truth_tab = 0x78)
-:bitop.xor dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x78 {
-    dst_reg = srcA32 ^ srcB32;
-}
-:bitop.xor dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x78 {
-    dst_reg = srcA32 ^ srcB32;
+:bitop "0100", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=1 & tt2_32=0 & tt3_32=0 {
+    dstA = agx_bitop(srcA32, srcB32, 2:1);
 }
 
-# BIC / AND-NOT (truth_tab = 0x02, A & ~B)
-:bitop.bic dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x02 {
-    dst_reg = srcA32 & ~srcB32;
-}
-:bitop.bic dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x02 {
-    dst_reg = srcA32 & ~srcB32;
+:bitop_mov_a "1100", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=1 & tt2_32=0 & tt3_32=0 {
+    dstA = agx_bitop(srcA32, srcB32, 3:1);
 }
 
-# NOT (truth_tab = 0x0F, ~A)
-:bitop.not dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x0F {
-    dst_reg = ~srcA32;
-}
-:bitop.not dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0x0F {
-    dst_reg = ~srcA32;
+:bitop "0010", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=0 & tt2_32=1 & tt3_32=0 {
+    dstA = agx_bitop(srcA32, srcB32, 4:1);
 }
 
-# MOV (truth_tab = 0xF0, passthrough A)
-:bitop.mov dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32=0xF0 {
-    dst_reg = srcA32;
-}
-:bitop.mov dst_reg, srcA32, srcB32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32=0xF0 {
-    dst_reg = srcA32;
+:not dstA, srcA32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=0 & tt2_32=1 & tt3_32=0 & srcB32_thi=0b00 & srcB32_tlo=0b00 & srcB32_val=0 {
+    dstA = ~srcA32;
 }
 
-# Generic bitop (unknown truth table — keep pcodeop)
-:bitop dst_reg, srcA32, srcB32, "#"^truth_tab32 is opc7=0x7E & Lbit=0 & dst_reg ; srcA32 & srcB32 & truth_tab32 {
-    dst_reg = agx_bitop(srcA32, srcB32, truth_tab32:1);
+:bitop "1010", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=0 & tt2_32=1 & tt3_32=0 & srcB32_thi!=0b00 {
+    dstA = agx_bitop(srcA32, srcB32, 5:1);
 }
-:bitop dst_reg, srcA32, srcB32, "#"^truth_tab32 is opc7=0x7E & Lbit=1 & dst_reg ; srcA32 & srcB32 & truth_tab32 {
-    dst_reg = agx_bitop(srcA32, srcB32, truth_tab32:1);
+
+:bitop "1010", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=0 & tt2_32=1 & tt3_32=0 & srcB32_thi=0b00 & srcB32_tlo!=0b00 {
+    dstA = agx_bitop(srcA32, srcB32, 5:1);
+}
+
+:bitop "1010", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=0 & tt2_32=1 & tt3_32=0 & srcB32_thi=0b00 & srcB32_tlo=0b00 & srcB32_val!=0 {
+    dstA = agx_bitop(srcA32, srcB32, 5:1);
+}
+
+:xor dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=1 & tt2_32=1 & tt3_32=0 {
+    dstA = srcA32 ^ srcB32;
+}
+
+:nand dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=1 & tt2_32=1 & tt3_32=0 {
+    dstA = ~(srcA32 & srcB32);
+}
+
+:and dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=0 & tt2_32=0 & tt3_32=1 {
+    dstA = srcA32 & srcB32;
+}
+
+:xnor dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=0 & tt2_32=0 & tt3_32=1 {
+    dstA = ~(srcA32 ^ srcB32);
+}
+
+:mov dstA, srcA32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=1 & tt2_32=0 & tt3_32=1 & srcB32_thi=0b00 & srcB32_tlo=0b00 & srcB32_val=0 {
+    dstA = srcA32;
+}
+
+:bitop "0101", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=1 & tt2_32=0 & tt3_32=1 & srcB32_thi!=0b00 {
+    dstA = agx_bitop(srcA32, srcB32, 10:1);
+}
+
+:bitop "0101", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=1 & tt2_32=0 & tt3_32=1 & srcB32_thi=0b00 & srcB32_tlo!=0b00 {
+    dstA = agx_bitop(srcA32, srcB32, 10:1);
+}
+
+:bitop "0101", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=1 & tt2_32=0 & tt3_32=1 & srcB32_thi=0b00 & srcB32_tlo=0b00 & srcB32_val!=0 {
+    dstA = agx_bitop(srcA32, srcB32, 10:1);
+}
+
+:bitop "1101", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=1 & tt2_32=0 & tt3_32=1 {
+    dstA = agx_bitop(srcA32, srcB32, 11:1);
+}
+
+:bitop_mov_a "0011", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=0 & tt2_32=1 & tt3_32=1 {
+    dstA = agx_bitop(srcA32, srcB32, 12:1);
+}
+
+:bitop "1011", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=0 & tt2_32=1 & tt3_32=1 {
+    dstA = agx_bitop(srcA32, srcB32, 13:1);
+}
+
+:or dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=0 & tt1_32=1 & tt2_32=1 & tt3_32=1 {
+    dstA = srcA32 | srcB32;
+}
+
+:bitop "1111", dstA, srcA32, srcB32 is opc7=0x7E & Lbit=0 & dstA ; srcA32 & srcB32 & tt0_32=1 & tt1_32=1 & tt2_32=1 & tt3_32=1 {
+    dstA = agx_bitop(srcA32, srcB32, 15:1);
 }
 
 # ============================================================================
@@ -180,21 +225,21 @@
 # ============================================================================
 
 # icmpsel: dst = (srcA cmp srcB) ? srcC : 0  (short form)
-:icmpsel dst_reg, srcA48, srcB48, srcC48 is opc7=0x12 & Lbit=0 & dst_reg ; srcA48 & srcB48 & srcC48 {
+:icmpsel dstA, srcA48, srcB48, srcC48 is opc7=0x12 & Lbit=0 & dstA ; srcA48 & srcB48 & srcC48 {
     if (srcA48 == srcB48) goto <true>;
-    dst_reg = 0;
+    dstA = 0;
     goto inst_next;
     <true>
-    dst_reg = srcC48;
+    dstA = srcC48;
 }
 
 # icmpsel: dst = (srcA cmp srcB) ? srcC : srcD  (long form)
-:icmpsel dst_reg, srcA64, srcB64, srcC64, srcD64 is opc7=0x12 & Lbit=1 & dst_reg ; srcA64 & srcB64 & srcC64 & srcD64 {
+:icmpsel dstA, srcA64, srcB64, srcC64, srcD64 is opc7=0x12 & Lbit=1 & dstA ; srcA64 & srcB64 & srcC64 & srcD64 {
     if (srcA64 == srcB64) goto <true>;
-    dst_reg = srcD64;
+    dstA = srcD64;
     goto inst_next;
     <true>
-    dst_reg = srcC64;
+    dstA = srcC64;
 }
 
 # ============================================================================
@@ -205,12 +250,12 @@
 # icmp_ballot, fcmp_ballot
 # ============================================================================
 
-:simd_op dst_reg, srcA32, srcB32 is opc7=0x6F & Lbit=0 & dst_reg ; srcA32 & srcB32 {
-    dst_reg = agx_simd_shuffle(srcA32, srcB32);
+:simd_op dstA, srcA32, srcB32 is opc7=0x6F & Lbit=0 & dstA ; srcA32 & srcB32 {
+    dstA = agx_simd_shuffle(srcA32, srcB32);
 }
 
-:simd_op dst_reg, srcA32, srcB32 is opc7=0x6F & Lbit=1 & dst_reg ; srcA32 & srcB32 {
-    dst_reg = agx_simd_shuffle(srcA32, srcB32);
+:simd_op dstA, srcA32, srcB32 is opc7=0x6F & Lbit=1 & dstA ; srcA32 & srcB32 {
+    dstA = agx_simd_shuffle(srcA32, srcB32);
 }
 
 # ============================================================================
@@ -218,25 +263,32 @@
 # ============================================================================
 
 # icmp_ballot: compare across SIMD group, return bitmask
-:icmp_ballot dst_reg, srcA48, srcB48 is opc7=0x32 & dst_reg ; srcA48 & srcB48 {
+:icmp_ballot dstA, srcA48, srcB48 is opc7=0x32 & dstA ; srcA48 & srcB48 {
     local cmp:4 = zext(srcA48 == srcB48);
-    dst_reg = cmp;
+    dstA = cmp;
 }
 
 # ============================================================================
 # Float Compare Ballot (opcode 0x22) -- 8 bytes
 # ============================================================================
 
-:fcmp_ballot dst_reg, srcA48, srcB48 is opc7=0x22 & dst_reg ; srcA48 & srcB48 {
+:fcmp_ballot dstA, srcA48, srcB48 is opc7=0x22 & dstA ; srcA48 & srcB48 {
     local cmp:4 = zext(srcA48 f== srcB48);
-    dst_reg = cmp;
+    dstA = cmp;
 }
 
 # ============================================================================
-# Move Register (opcode 0xD2) -- varies
-# Register-to-register move (alias for iadd Rd, Rs, #0 in practice)
+# WITHDRAWN: mov_reg (opcode 0xD2)
+#
+# There is no register-to-register move at 0xD2. Bits 0..6 of 0xD2 are 0x52,
+# the integer compare-and-push-exec family (if_icmp / else_icmp / while_icmp in
+# applegpu_flow.sinc), and bit 7 -- the bit this constructor pinned to 1 -- is
+# the low bit of that family's condition code, not an opcode bit. Both
+# community references (dougallj/applegpu and Mesa's AGX2 model) decode 0xD2 as
+# if/else/while_icmp with a condition, and neither has any move there.
+#
+# The constructor therefore did not merely duplicate a pattern: it shadowed
+# real control-flow encodings, and `sleigh -l` reported it as indistinguishable
+# from applegpu_flow.sinc:86. Removed rather than re-encoded, because there is
+# no evidence for what a 0xD2 move would be.
 # ============================================================================
-
-:mov_reg dst_reg, srcA32 is opc8=0xD2 & dst_reg ; srcA32 {
-    dst_reg = srcA32;
-}

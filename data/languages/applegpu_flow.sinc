@@ -55,8 +55,8 @@
 # Return (opcode 0x14) -- 2 bytes
 # ============================================================================
 
-:ret ret_reg is opc7=0x14 & ret_reg {
-    return [ret_reg];
+:ret reg32_7 is opc7=0x14 & reg32_7 {
+    return [reg32_7];
 }
 
 # ============================================================================
@@ -75,8 +75,22 @@
 # Doorbell -- 2 bytes
 # ============================================================================
 
-:doorbell is opc8=0x28 {
+:doorbell db_imm is opc8=0x28 & db_imm {
     agx_doorbell();
+}
+
+# ============================================================================
+# Jump if skipping doorbell (op16 = 0x0020) -- 4 bytes
+#
+# Restored from the withdrawn G16 guesswork file, where it was the one
+# constructor with reference support, and given the operand it was missing.
+# The reference pins the high byte of the offset word to zero, so encodings
+# with anything there stay UNKNOWN rather than being decoded on a guess.
+# ============================================================================
+
+:jmp_if_skipping_doorbell br_off8 is op16=0x0020 ; br_off8 & e16_hi=0x00 {
+    local t:4 = inst_start + br_off8;
+    goto [t];
 }
 
 # ============================================================================
@@ -171,8 +185,8 @@
 # Indirect call via register
 # ============================================================================
 
-:call_reg ret_reg is opc7=0x04 & ret_reg {
-    call [ret_reg];
+:call_reg reg32_7 is opc7=0x04 & reg32_7 {
+    call [reg32_7];
 }
 
 # ============================================================================

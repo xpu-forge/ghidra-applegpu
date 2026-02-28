@@ -145,6 +145,9 @@ define token instr16 (16)
     Lbit        = (15,15)
     dst_raw     = (7,14)
     dst_cache   = (7,7)
+    dst_size    = (8,8)
+    dst_v16     = (9,14)
+    dst_n16     = (9,14)
     dst_reg     = (10,14)
     dst_reg_raw = (10,14)
     cf_type     = (9,10)
@@ -157,7 +160,9 @@ define token instr16 (16)
     mov_fmt     = (8,8)
     alu_sat     = (6,6)
     ret_reg     = (8,13)
+    reg32_7     = (9,15)
     wait_slots  = (8,14)
+    db_imm      = (8,15)
 ;
 
 # --- 16-bit extension for 4-byte instructions: bytes [2,3] ---
@@ -167,6 +172,13 @@ define token ext16 (16)
     e16full     = (0,15)
     # Source A: 12 bits
     srcA16_val  = (0,5)
+    srcA16_r16   = (0,5)
+    srcA16_r32   = (1,5)
+    srcA16_u16   = (0,5)
+    srcA16_u32   = (1,5)
+    srcA16_tlo   = (6,7)
+    srcA16_t1    = (7,7)
+    srcA16_thi   = (8,9)
     srcA16_typ  = (6,9)
     srcA16_tyhi = (8,9)
     srcA16_mod  = (10,11)
@@ -178,6 +190,8 @@ define token ext16 (16)
     funop_code  = (10,15)
     # neg_bit
     neg16_bit   = (11,11)
+    br_off8     = (0,7) signed
+    e16_hi      = (8,15)
 ;
 
 # --- 32-bit extension for 6-byte instructions: bytes [2,5] ---
@@ -186,11 +200,25 @@ define token ext32 (32)
     e32full     = (0,31)
     # Source A: bits 0-11
     srcA32_val  = (0,5)
+    srcA32_r16   = (0,5)
+    srcA32_r32   = (1,5)
+    srcA32_u16   = (0,5)
+    srcA32_u32   = (1,5)
+    srcA32_tlo   = (6,7)
+    srcA32_t1    = (7,7)
+    srcA32_thi   = (8,9)
     srcA32_typ  = (6,9)
     srcA32_tyhi = (8,9)
     srcA32_mod  = (10,11)
     # Source B: bits 12-23
     srcB32_val  = (12,17)
+    srcB32_r16   = (12,17)
+    srcB32_r32   = (13,17)
+    srcB32_u16   = (12,17)
+    srcB32_u32   = (13,17)
+    srcB32_tlo   = (18,19)
+    srcB32_t1    = (19,19)
+    srcB32_thi   = (20,21)
     srcB32_typ  = (18,21)
     srcB32_tyhi = (20,21)
     srcB32_mod  = (22,23)
@@ -199,6 +227,10 @@ define token ext32 (32)
     extA32      = (26,27)
     ext_dst32   = (28,29)
     truth_tab32 = (24,31)
+    tt0_32      = (10,10)
+    tt1_32      = (11,11)
+    tt2_32      = (22,22)
+    tt3_32      = (23,23)
     # Branch offset (signed, 32-bit)
     branch_off32 = (0,31) signed
     # mov imm32 (full 32-bit)
@@ -220,16 +252,39 @@ define token ext48 (48)
     e48full     = (0,47)
     # Source A: bits 0-11
     srcA48_val  = (0,5)
+    srcA48_r16   = (0,5)
+    srcA48_r32   = (1,5)
+    srcA48_u16   = (0,5)
+    srcA48_u32   = (1,5)
+    srcA48_tlo   = (6,7)
+    srcA48_t1    = (7,7)
+    srcA48_thi   = (8,9)
     srcA48_typ  = (6,9)
     srcA48_tyhi = (8,9)
     srcA48_mod  = (10,11)
+    srcA48_sx   = (10,10)
     # Source B: bits 12-23
     srcB48_val  = (12,17)
+    srcB48_r16   = (12,17)
+    srcB48_r32   = (13,17)
+    srcB48_u16   = (12,17)
+    srcB48_u32   = (13,17)
+    srcB48_tlo   = (18,19)
+    srcB48_t1    = (19,19)
+    srcB48_thi   = (20,21)
     srcB48_typ  = (18,21)
     srcB48_tyhi = (20,21)
     srcB48_mod  = (22,23)
+    srcB48_sx   = (22,22)
     # Source C: bits 24-35
     srcC48_val  = (24,29)
+    srcC48_r16   = (24,29)
+    srcC48_r32   = (25,29)
+    srcC48_u16   = (24,29)
+    srcC48_u32   = (25,29)
+    srcC48_tlo   = (30,31)
+    srcC48_t1    = (31,31)
+    srcC48_thi   = (32,33)
     srcC48_typ  = (30,33)
     srcC48_tyhi = (32,33)
     srcC48_mod  = (34,35)
@@ -257,21 +312,49 @@ define token ext64 (64)
     e64full     = (0,63)
     # Source A: bits 0-11
     srcA64_val  = (0,5)
+    srcA64_r16   = (0,5)
+    srcA64_r32   = (1,5)
+    srcA64_u16   = (0,5)
+    srcA64_u32   = (1,5)
+    srcA64_tlo   = (6,7)
+    srcA64_t1    = (7,7)
+    srcA64_thi   = (8,9)
     srcA64_typ  = (6,9)
     srcA64_tyhi = (8,9)
     srcA64_mod  = (10,11)
     # Source B: bits 12-23
     srcB64_val  = (12,17)
+    srcB64_r16   = (12,17)
+    srcB64_r32   = (13,17)
+    srcB64_u16   = (12,17)
+    srcB64_u32   = (13,17)
+    srcB64_tlo   = (18,19)
+    srcB64_t1    = (19,19)
+    srcB64_thi   = (20,21)
     srcB64_typ  = (18,21)
     srcB64_tyhi = (20,21)
     srcB64_mod  = (22,23)
     # Source C: bits 24-35
     srcC64_val  = (24,29)
+    srcC64_r16   = (24,29)
+    srcC64_r32   = (25,29)
+    srcC64_u16   = (24,29)
+    srcC64_u32   = (25,29)
+    srcC64_tlo   = (30,31)
+    srcC64_t1    = (31,31)
+    srcC64_thi   = (32,33)
     srcC64_typ  = (30,33)
     srcC64_tyhi = (32,33)
     srcC64_mod  = (34,35)
     # Source D: bits 36-47
     srcD64_val  = (36,41)
+    srcD64_r16   = (36,41)
+    srcD64_r32   = (37,41)
+    srcD64_u16   = (36,41)
+    srcD64_u32   = (37,41)
+    srcD64_tlo   = (42,43)
+    srcD64_t1    = (43,43)
+    srcD64_thi   = (44,45)
     srcD64_typ  = (42,45)
     srcD64_tyhi = (44,45)
     srcD64_mod  = (46,47)
@@ -296,6 +379,347 @@ attach variables [ dst_reg ] [
     r24  r25  r26  r27  r28  r29  r30  r31
 ];
 
+attach variables [ dst_v16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+
+attach variables [ srcA16_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcA16_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcA16_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcA16_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
+attach variables [ srcA32_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcA32_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcA32_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcA32_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
+attach variables [ srcB32_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcB32_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcB32_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcB32_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
+attach variables [ srcA48_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcA48_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcA48_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcA48_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
+attach variables [ srcB48_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcB48_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcB48_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcB48_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
+attach variables [ srcC48_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcC48_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcC48_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcC48_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
+attach variables [ srcA64_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcA64_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcA64_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcA64_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
+attach variables [ srcB64_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcB64_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcB64_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcB64_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
+attach variables [ srcC64_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcC64_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcC64_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcC64_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
+attach variables [ srcD64_r16 ] [
+    r0l   r0h   r1l   r1h   r2l   r2h   r3l   r3h
+    r4l   r4h   r5l   r5h   r6l   r6h   r7l   r7h
+    r8l   r8h   r9l   r9h   r10l  r10h  r11l  r11h
+    r12l  r12h  r13l  r13h  r14l  r14h  r15l  r15h
+    r16l  r16h  r17l  r17h  r18l  r18h  r19l  r19h
+    r20l  r20h  r21l  r21h  r22l  r22h  r23l  r23h
+    r24l  r24h  r25l  r25h  r26l  r26h  r27l  r27h
+    r28l  r28h  r29l  r29h  r30l  r30h  r31l  r31h
+];
+attach variables [ srcD64_r32 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7
+    r8    r9    r10   r11   r12   r13   r14   r15
+    r16   r17   r18   r19   r20   r21   r22   r23
+    r24   r25   r26   r27   r28   r29   r30   r31
+];
+attach variables [ srcD64_u16 ] [
+    u0l   u0h   u1l   u1h   u2l   u2h   u3l   u3h
+    u4l   u4h   u5l   u5h   u6l   u6h   u7l   u7h
+    u8l   u8h   u9l   u9h   u10l  u10h  u11l  u11h
+    u12l  u12h  u13l  u13h  u14l  u14h  u15l  u15h
+    u16l  u16h  u17l  u17h  u18l  u18h  u19l  u19h
+    u20l  u20h  u21l  u21h  u22l  u22h  u23l  u23h
+    u24l  u24h  u25l  u25h  u26l  u26h  u27l  u27h
+    u28l  u28h  u29l  u29h  u30l  u30h  u31l  u31h
+];
+attach variables [ srcD64_u32 ] [
+    u0    u1    u2    u3    u4    u5    u6    u7
+    u8    u9    u10   u11   u12   u13   u14   u15
+    u16   u17   u18   u19   u20   u21   u22   u23
+    u24   u25   u26   u27   u28   u29   u30   u31
+];
+
 # 6-bit register fields for ret, memory dest
 attach variables [ ret_reg mem_reg dev_reg ] [
     r0   r1   r2   r3   r4   r5   r6   r7
@@ -306,6 +730,26 @@ attach variables [ ret_reg mem_reg dev_reg ] [
     r40  r41  r42  r43  r44  r45  r46  r47
     r48  r49  r50  r51  r52  r53  r54  r55
     r56  r57  r58  r59  r60  r61  r62  r63
+];
+
+# 7-bit 32-bit-register field used by ret and call_reg.
+attach variables [ reg32_7 ] [
+    r0    r1    r2    r3    r4    r5    r6    r7   
+    r8    r9    r10   r11   r12   r13   r14   r15  
+    r16   r17   r18   r19   r20   r21   r22   r23  
+    r24   r25   r26   r27   r28   r29   r30   r31  
+    r32   r33   r34   r35   r36   r37   r38   r39  
+    r40   r41   r42   r43   r44   r45   r46   r47  
+    r48   r49   r50   r51   r52   r53   r54   r55  
+    r56   r57   r58   r59   r60   r61   r62   r63  
+    r64   r65   r66   r67   r68   r69   r70   r71  
+    r72   r73   r74   r75   r76   r77   r78   r79  
+    r80   r81   r82   r83   r84   r85   r86   r87  
+    r88   r89   r90   r91   r92   r93   r94   r95  
+    r96   r97   r98   r99   r100  r101  r102  r103 
+    r104  r105  r106  r107  r108  r109  r110  r111 
+    r112  r113  r114  r115  r116  r117  r118  r119 
+    r120  r121  r122  r123  r124  r125  r126  r127 
 ];
 
 # 7-bit SR index
@@ -329,180 +773,524 @@ attach variables [ sr_idx ] [
 ];
 
 # ============================================================================
-# Source Operand Subtables -- ext16 (4-byte instructions)
+# ALU / move destination
+#
+# The destination is a 6-bit value at bits 9..14 with a 2-bit type at bits 7..8:
+# bit 8 selects a 32-bit GPR (register number = value >> 1) over a 16-bit GPR
+# half, and bit 7 is a cache hint the reference prints as `.cache`.
+#
+# The previous `dst_reg = (10,14)` read the value one bit too high. That halved
+# every destination register number and erased the half-register distinction,
+# so `mov_imm r0l, 0` and `mov_imm r0h, 0` both printed as `mov r0`.
+#
+# Both branches export four bytes, because SLEIGH requires one export size per
+# table. For a 16-bit half that is wider than the architectural write: the
+# display names the correct half and the p-code writes the containing 32-bit
+# slot. That approximation is recorded here rather than hidden -- it is a
+# semantic gap, not a decode one.
 # ============================================================================
 
-srcA16: srcA16_val is srcA16_val & srcA16_tyhi=0b10 {
-    local regoff:4 = srcA16_val * 4;
-    export *[register]:4 regoff;
+dstA: dst_v16 is dst_size=0 & dst_cache=0 & dst_v16 & dst_n16 {
+    local off:4 = dst_n16 * 2; export *[register]:4 off;
 }
-srcA16: srcA16_val".64" is srcA16_val & srcA16_tyhi=0b11 {
-    local regoff:4 = srcA16_val * 4;
-    export *[register]:4 regoff;
+dstA: dst_v16^".cache" is dst_size=0 & dst_cache=1 & dst_v16 & dst_n16 {
+    local off:4 = dst_n16 * 2; export *[register]:4 off;
 }
-srcA16: srcA16_val is srcA16_val & srcA16_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcA16_val * 4;
-    export *[register]:4 regoff;
+dstA: dst_reg is dst_size=1 & dst_cache=0 & dst_reg {
+    export dst_reg;
 }
-srcA16: "#"^srcA16_val is srcA16_val & srcA16_tyhi=0b00 {
+dstA: dst_reg^".cache" is dst_size=1 & dst_cache=1 & dst_reg {
+    export dst_reg;
+}
+
+# ============================================================================
+# Source Operand Subtables
+#
+# One table per source position. The type field is the reference decoder's
+# 4-bit `flags`:
+#
+#   flags == 0b0000                     8-bit zero-extended immediate
+#   flags[3:2] == 0b01                  uniform register, 32-bit if flags[1]
+#   flags[3:2] == 0b00, flags[1:0] != 0 16-bit GPR half (rNl / rNh)
+#   flags[3]   == 1                     32-bit GPR, value >> 1
+#
+# and flags[1:0] carries a cache hint: 0b10 prints .cache, 0b11 prints
+# .discard. The previous version of these tables read only bits 8..9 of the
+# type field and displayed the raw value field, so every 16-bit register source
+# printed as an immediate and no source ever named a register.
+#
+# Each table is total over all sixteen type values. That is not cosmetic:
+# SLEIGH does not backtrack, so a source table that fails to resolve does not
+# fall through to the UNKNOWN constructor -- it halts disassembly at that
+# address and loses the rest of the section, while the UNKNOWN count still
+# reads zero.
+#
+# flags[3:2] in {0b10, 0b11} with flags[1:0] == 0 is decoded as a plain 32-bit
+# register. The reference decoder leaves that combination undefined, so this is
+# the natural reading rather than an established one.
+#
+# Known gaps, deliberately not guessed at: the per-operand sign-extend bit that
+# the integer add/multiply forms carry (the reference prints `.sx`), and the
+# shift amount those forms append (`lsl n`). Both are instruction-specific
+# rather than properties of the source field, and are not modelled here.
+# ============================================================================
+
+# srcA16: srcA16 operand -- see the note in gen_operands.py.
+srcA16: "#"^srcA16_val is srcA16_thi=0b00 & srcA16_tlo=0b00 & srcA16_val {
     local imm:4 = zext(srcA16_val:1); export imm;
 }
+srcA16: srcA16_u16 is srcA16_thi=0b01 & srcA16_t1=0 & srcA16_u16 & srcA16_val {
+    local off:4 = 0x400 + (srcA16_val * 2); export *[register]:4 off;
+}
+srcA16: srcA16_u32 is srcA16_thi=0b01 & srcA16_t1=1 & srcA16_u32 {
+    export srcA16_u32;
+}
+srcA16: srcA16_r16 is srcA16_thi=0b00 & srcA16_tlo=0b01 & srcA16_r16 & srcA16_val {
+    local off:4 = srcA16_val * 2; export *[register]:4 off;
+}
+srcA16: srcA16_r16^".cache" is srcA16_thi=0b00 & srcA16_tlo=0b10 & srcA16_r16 & srcA16_val {
+    local off:4 = srcA16_val * 2; export *[register]:4 off;
+}
+srcA16: srcA16_r16^".discard" is srcA16_thi=0b00 & srcA16_tlo=0b11 & srcA16_r16 & srcA16_val {
+    local off:4 = srcA16_val * 2; export *[register]:4 off;
+}
+srcA16: srcA16_r32 is srcA16_thi=0b10 & srcA16_tlo=0b00 & srcA16_r32 {
+    export srcA16_r32;
+}
+srcA16: srcA16_r32 is srcA16_thi=0b10 & srcA16_tlo=0b01 & srcA16_r32 {
+    export srcA16_r32;
+}
+srcA16: srcA16_r32^".cache" is srcA16_thi=0b10 & srcA16_tlo=0b10 & srcA16_r32 {
+    export srcA16_r32;
+}
+srcA16: srcA16_r32^".discard" is srcA16_thi=0b10 & srcA16_tlo=0b11 & srcA16_r32 {
+    export srcA16_r32;
+}
+srcA16: srcA16_r32 is srcA16_thi=0b11 & srcA16_tlo=0b00 & srcA16_r32 {
+    export srcA16_r32;
+}
+srcA16: srcA16_r32 is srcA16_thi=0b11 & srcA16_tlo=0b01 & srcA16_r32 {
+    export srcA16_r32;
+}
+srcA16: srcA16_r32^".cache" is srcA16_thi=0b11 & srcA16_tlo=0b10 & srcA16_r32 {
+    export srcA16_r32;
+}
+srcA16: srcA16_r32^".discard" is srcA16_thi=0b11 & srcA16_tlo=0b11 & srcA16_r32 {
+    export srcA16_r32;
+}
 
-# ============================================================================
-# Source Operand Subtables -- ext32 (6-byte instructions)
-# ============================================================================
-
-srcA32: srcA32_val is srcA32_val & srcA32_tyhi=0b10 {
-    local regoff:4 = srcA32_val * 4;
-    export *[register]:4 regoff;
-}
-srcA32: srcA32_val".64" is srcA32_val & srcA32_tyhi=0b11 {
-    local regoff:4 = srcA32_val * 4;
-    export *[register]:4 regoff;
-}
-srcA32: srcA32_val is srcA32_val & srcA32_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcA32_val * 4;
-    export *[register]:4 regoff;
-}
-srcA32: "#"^srcA32_val is srcA32_val & srcA32_tyhi=0b00 {
+# srcA32: srcA32 operand -- see the note in gen_operands.py.
+srcA32: "#"^srcA32_val is srcA32_thi=0b00 & srcA32_tlo=0b00 & srcA32_val {
     local imm:4 = zext(srcA32_val:1); export imm;
 }
+srcA32: srcA32_u16 is srcA32_thi=0b01 & srcA32_t1=0 & srcA32_u16 & srcA32_val {
+    local off:4 = 0x400 + (srcA32_val * 2); export *[register]:4 off;
+}
+srcA32: srcA32_u32 is srcA32_thi=0b01 & srcA32_t1=1 & srcA32_u32 {
+    export srcA32_u32;
+}
+srcA32: srcA32_r16 is srcA32_thi=0b00 & srcA32_tlo=0b01 & srcA32_r16 & srcA32_val {
+    local off:4 = srcA32_val * 2; export *[register]:4 off;
+}
+srcA32: srcA32_r16^".cache" is srcA32_thi=0b00 & srcA32_tlo=0b10 & srcA32_r16 & srcA32_val {
+    local off:4 = srcA32_val * 2; export *[register]:4 off;
+}
+srcA32: srcA32_r16^".discard" is srcA32_thi=0b00 & srcA32_tlo=0b11 & srcA32_r16 & srcA32_val {
+    local off:4 = srcA32_val * 2; export *[register]:4 off;
+}
+srcA32: srcA32_r32 is srcA32_thi=0b10 & srcA32_tlo=0b00 & srcA32_r32 {
+    export srcA32_r32;
+}
+srcA32: srcA32_r32 is srcA32_thi=0b10 & srcA32_tlo=0b01 & srcA32_r32 {
+    export srcA32_r32;
+}
+srcA32: srcA32_r32^".cache" is srcA32_thi=0b10 & srcA32_tlo=0b10 & srcA32_r32 {
+    export srcA32_r32;
+}
+srcA32: srcA32_r32^".discard" is srcA32_thi=0b10 & srcA32_tlo=0b11 & srcA32_r32 {
+    export srcA32_r32;
+}
+srcA32: srcA32_r32 is srcA32_thi=0b11 & srcA32_tlo=0b00 & srcA32_r32 {
+    export srcA32_r32;
+}
+srcA32: srcA32_r32 is srcA32_thi=0b11 & srcA32_tlo=0b01 & srcA32_r32 {
+    export srcA32_r32;
+}
+srcA32: srcA32_r32^".cache" is srcA32_thi=0b11 & srcA32_tlo=0b10 & srcA32_r32 {
+    export srcA32_r32;
+}
+srcA32: srcA32_r32^".discard" is srcA32_thi=0b11 & srcA32_tlo=0b11 & srcA32_r32 {
+    export srcA32_r32;
+}
 
-srcB32: srcB32_val is srcB32_val & srcB32_tyhi=0b10 {
-    local regoff:4 = srcB32_val * 4;
-    export *[register]:4 regoff;
-}
-srcB32: srcB32_val".64" is srcB32_val & srcB32_tyhi=0b11 {
-    local regoff:4 = srcB32_val * 4;
-    export *[register]:4 regoff;
-}
-srcB32: srcB32_val is srcB32_val & srcB32_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcB32_val * 4;
-    export *[register]:4 regoff;
-}
-srcB32: "#"^srcB32_val is srcB32_val & srcB32_tyhi=0b00 {
+# srcB32: srcB32 operand -- see the note in gen_operands.py.
+srcB32: "#"^srcB32_val is srcB32_thi=0b00 & srcB32_tlo=0b00 & srcB32_val {
     local imm:4 = zext(srcB32_val:1); export imm;
 }
+srcB32: srcB32_u16 is srcB32_thi=0b01 & srcB32_t1=0 & srcB32_u16 & srcB32_val {
+    local off:4 = 0x400 + (srcB32_val * 2); export *[register]:4 off;
+}
+srcB32: srcB32_u32 is srcB32_thi=0b01 & srcB32_t1=1 & srcB32_u32 {
+    export srcB32_u32;
+}
+srcB32: srcB32_r16 is srcB32_thi=0b00 & srcB32_tlo=0b01 & srcB32_r16 & srcB32_val {
+    local off:4 = srcB32_val * 2; export *[register]:4 off;
+}
+srcB32: srcB32_r16^".cache" is srcB32_thi=0b00 & srcB32_tlo=0b10 & srcB32_r16 & srcB32_val {
+    local off:4 = srcB32_val * 2; export *[register]:4 off;
+}
+srcB32: srcB32_r16^".discard" is srcB32_thi=0b00 & srcB32_tlo=0b11 & srcB32_r16 & srcB32_val {
+    local off:4 = srcB32_val * 2; export *[register]:4 off;
+}
+srcB32: srcB32_r32 is srcB32_thi=0b10 & srcB32_tlo=0b00 & srcB32_r32 {
+    export srcB32_r32;
+}
+srcB32: srcB32_r32 is srcB32_thi=0b10 & srcB32_tlo=0b01 & srcB32_r32 {
+    export srcB32_r32;
+}
+srcB32: srcB32_r32^".cache" is srcB32_thi=0b10 & srcB32_tlo=0b10 & srcB32_r32 {
+    export srcB32_r32;
+}
+srcB32: srcB32_r32^".discard" is srcB32_thi=0b10 & srcB32_tlo=0b11 & srcB32_r32 {
+    export srcB32_r32;
+}
+srcB32: srcB32_r32 is srcB32_thi=0b11 & srcB32_tlo=0b00 & srcB32_r32 {
+    export srcB32_r32;
+}
+srcB32: srcB32_r32 is srcB32_thi=0b11 & srcB32_tlo=0b01 & srcB32_r32 {
+    export srcB32_r32;
+}
+srcB32: srcB32_r32^".cache" is srcB32_thi=0b11 & srcB32_tlo=0b10 & srcB32_r32 {
+    export srcB32_r32;
+}
+srcB32: srcB32_r32^".discard" is srcB32_thi=0b11 & srcB32_tlo=0b11 & srcB32_r32 {
+    export srcB32_r32;
+}
 
-# ============================================================================
-# Source Operand Subtables -- ext48 (8-byte instructions)
-# ============================================================================
-
-srcA48: srcA48_val is srcA48_val & srcA48_tyhi=0b10 {
-    local regoff:4 = srcA48_val * 4;
-    export *[register]:4 regoff;
-}
-srcA48: srcA48_val".64" is srcA48_val & srcA48_tyhi=0b11 {
-    local regoff:4 = srcA48_val * 4;
-    export *[register]:4 regoff;
-}
-srcA48: srcA48_val is srcA48_val & srcA48_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcA48_val * 4;
-    export *[register]:4 regoff;
-}
-srcA48: "#"^srcA48_val is srcA48_val & srcA48_tyhi=0b00 {
+# srcA48: srcA48 operand -- see the note in gen_operands.py.
+srcA48: "#"^srcA48_val is srcA48_thi=0b00 & srcA48_tlo=0b00 & srcA48_val {
     local imm:4 = zext(srcA48_val:1); export imm;
 }
+srcA48: srcA48_u16 is srcA48_thi=0b01 & srcA48_t1=0 & srcA48_u16 & srcA48_val {
+    local off:4 = 0x400 + (srcA48_val * 2); export *[register]:4 off;
+}
+srcA48: srcA48_u32 is srcA48_thi=0b01 & srcA48_t1=1 & srcA48_u32 {
+    export srcA48_u32;
+}
+srcA48: srcA48_r16 is srcA48_thi=0b00 & srcA48_tlo=0b01 & srcA48_r16 & srcA48_val {
+    local off:4 = srcA48_val * 2; export *[register]:4 off;
+}
+srcA48: srcA48_r16^".cache" is srcA48_thi=0b00 & srcA48_tlo=0b10 & srcA48_r16 & srcA48_val {
+    local off:4 = srcA48_val * 2; export *[register]:4 off;
+}
+srcA48: srcA48_r16^".discard" is srcA48_thi=0b00 & srcA48_tlo=0b11 & srcA48_r16 & srcA48_val {
+    local off:4 = srcA48_val * 2; export *[register]:4 off;
+}
+srcA48: srcA48_r32 is srcA48_thi=0b10 & srcA48_tlo=0b00 & srcA48_r32 {
+    export srcA48_r32;
+}
+srcA48: srcA48_r32 is srcA48_thi=0b10 & srcA48_tlo=0b01 & srcA48_r32 {
+    export srcA48_r32;
+}
+srcA48: srcA48_r32^".cache" is srcA48_thi=0b10 & srcA48_tlo=0b10 & srcA48_r32 {
+    export srcA48_r32;
+}
+srcA48: srcA48_r32^".discard" is srcA48_thi=0b10 & srcA48_tlo=0b11 & srcA48_r32 {
+    export srcA48_r32;
+}
+srcA48: srcA48_r32 is srcA48_thi=0b11 & srcA48_tlo=0b00 & srcA48_r32 {
+    export srcA48_r32;
+}
+srcA48: srcA48_r32 is srcA48_thi=0b11 & srcA48_tlo=0b01 & srcA48_r32 {
+    export srcA48_r32;
+}
+srcA48: srcA48_r32^".cache" is srcA48_thi=0b11 & srcA48_tlo=0b10 & srcA48_r32 {
+    export srcA48_r32;
+}
+srcA48: srcA48_r32^".discard" is srcA48_thi=0b11 & srcA48_tlo=0b11 & srcA48_r32 {
+    export srcA48_r32;
+}
 
-srcB48: srcB48_val is srcB48_val & srcB48_tyhi=0b10 {
-    local regoff:4 = srcB48_val * 4;
-    export *[register]:4 regoff;
-}
-srcB48: srcB48_val".64" is srcB48_val & srcB48_tyhi=0b11 {
-    local regoff:4 = srcB48_val * 4;
-    export *[register]:4 regoff;
-}
-srcB48: srcB48_val is srcB48_val & srcB48_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcB48_val * 4;
-    export *[register]:4 regoff;
-}
-srcB48: "#"^srcB48_val is srcB48_val & srcB48_tyhi=0b00 {
+# srcB48: srcB48 operand -- see the note in gen_operands.py.
+srcB48: "#"^srcB48_val is srcB48_thi=0b00 & srcB48_tlo=0b00 & srcB48_val {
     local imm:4 = zext(srcB48_val:1); export imm;
 }
+srcB48: srcB48_u16 is srcB48_thi=0b01 & srcB48_t1=0 & srcB48_u16 & srcB48_val {
+    local off:4 = 0x400 + (srcB48_val * 2); export *[register]:4 off;
+}
+srcB48: srcB48_u32 is srcB48_thi=0b01 & srcB48_t1=1 & srcB48_u32 {
+    export srcB48_u32;
+}
+srcB48: srcB48_r16 is srcB48_thi=0b00 & srcB48_tlo=0b01 & srcB48_r16 & srcB48_val {
+    local off:4 = srcB48_val * 2; export *[register]:4 off;
+}
+srcB48: srcB48_r16^".cache" is srcB48_thi=0b00 & srcB48_tlo=0b10 & srcB48_r16 & srcB48_val {
+    local off:4 = srcB48_val * 2; export *[register]:4 off;
+}
+srcB48: srcB48_r16^".discard" is srcB48_thi=0b00 & srcB48_tlo=0b11 & srcB48_r16 & srcB48_val {
+    local off:4 = srcB48_val * 2; export *[register]:4 off;
+}
+srcB48: srcB48_r32 is srcB48_thi=0b10 & srcB48_tlo=0b00 & srcB48_r32 {
+    export srcB48_r32;
+}
+srcB48: srcB48_r32 is srcB48_thi=0b10 & srcB48_tlo=0b01 & srcB48_r32 {
+    export srcB48_r32;
+}
+srcB48: srcB48_r32^".cache" is srcB48_thi=0b10 & srcB48_tlo=0b10 & srcB48_r32 {
+    export srcB48_r32;
+}
+srcB48: srcB48_r32^".discard" is srcB48_thi=0b10 & srcB48_tlo=0b11 & srcB48_r32 {
+    export srcB48_r32;
+}
+srcB48: srcB48_r32 is srcB48_thi=0b11 & srcB48_tlo=0b00 & srcB48_r32 {
+    export srcB48_r32;
+}
+srcB48: srcB48_r32 is srcB48_thi=0b11 & srcB48_tlo=0b01 & srcB48_r32 {
+    export srcB48_r32;
+}
+srcB48: srcB48_r32^".cache" is srcB48_thi=0b11 & srcB48_tlo=0b10 & srcB48_r32 {
+    export srcB48_r32;
+}
+srcB48: srcB48_r32^".discard" is srcB48_thi=0b11 & srcB48_tlo=0b11 & srcB48_r32 {
+    export srcB48_r32;
+}
 
-srcC48: srcC48_val is srcC48_val & srcC48_tyhi=0b10 {
-    local regoff:4 = srcC48_val * 4;
-    export *[register]:4 regoff;
-}
-srcC48: srcC48_val".64" is srcC48_val & srcC48_tyhi=0b11 {
-    local regoff:4 = srcC48_val * 4;
-    export *[register]:4 regoff;
-}
-srcC48: srcC48_val is srcC48_val & srcC48_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcC48_val * 4;
-    export *[register]:4 regoff;
-}
-srcC48: "#"^srcC48_val is srcC48_val & srcC48_tyhi=0b00 {
+# srcC48: srcC48 operand -- see the note in gen_operands.py.
+srcC48: "#"^srcC48_val is srcC48_thi=0b00 & srcC48_tlo=0b00 & srcC48_val {
     local imm:4 = zext(srcC48_val:1); export imm;
 }
+srcC48: srcC48_u16 is srcC48_thi=0b01 & srcC48_t1=0 & srcC48_u16 & srcC48_val {
+    local off:4 = 0x400 + (srcC48_val * 2); export *[register]:4 off;
+}
+srcC48: srcC48_u32 is srcC48_thi=0b01 & srcC48_t1=1 & srcC48_u32 {
+    export srcC48_u32;
+}
+srcC48: srcC48_r16 is srcC48_thi=0b00 & srcC48_tlo=0b01 & srcC48_r16 & srcC48_val {
+    local off:4 = srcC48_val * 2; export *[register]:4 off;
+}
+srcC48: srcC48_r16^".cache" is srcC48_thi=0b00 & srcC48_tlo=0b10 & srcC48_r16 & srcC48_val {
+    local off:4 = srcC48_val * 2; export *[register]:4 off;
+}
+srcC48: srcC48_r16^".discard" is srcC48_thi=0b00 & srcC48_tlo=0b11 & srcC48_r16 & srcC48_val {
+    local off:4 = srcC48_val * 2; export *[register]:4 off;
+}
+srcC48: srcC48_r32 is srcC48_thi=0b10 & srcC48_tlo=0b00 & srcC48_r32 {
+    export srcC48_r32;
+}
+srcC48: srcC48_r32 is srcC48_thi=0b10 & srcC48_tlo=0b01 & srcC48_r32 {
+    export srcC48_r32;
+}
+srcC48: srcC48_r32^".cache" is srcC48_thi=0b10 & srcC48_tlo=0b10 & srcC48_r32 {
+    export srcC48_r32;
+}
+srcC48: srcC48_r32^".discard" is srcC48_thi=0b10 & srcC48_tlo=0b11 & srcC48_r32 {
+    export srcC48_r32;
+}
+srcC48: srcC48_r32 is srcC48_thi=0b11 & srcC48_tlo=0b00 & srcC48_r32 {
+    export srcC48_r32;
+}
+srcC48: srcC48_r32 is srcC48_thi=0b11 & srcC48_tlo=0b01 & srcC48_r32 {
+    export srcC48_r32;
+}
+srcC48: srcC48_r32^".cache" is srcC48_thi=0b11 & srcC48_tlo=0b10 & srcC48_r32 {
+    export srcC48_r32;
+}
+srcC48: srcC48_r32^".discard" is srcC48_thi=0b11 & srcC48_tlo=0b11 & srcC48_r32 {
+    export srcC48_r32;
+}
 
-# ============================================================================
-# Source Operand Subtables -- ext64 (10-byte instructions)
-# ============================================================================
-
-srcA64: srcA64_val is srcA64_val & srcA64_tyhi=0b10 {
-    local regoff:4 = srcA64_val * 4;
-    export *[register]:4 regoff;
-}
-srcA64: srcA64_val".64" is srcA64_val & srcA64_tyhi=0b11 {
-    local regoff:4 = srcA64_val * 4;
-    export *[register]:4 regoff;
-}
-srcA64: srcA64_val is srcA64_val & srcA64_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcA64_val * 4;
-    export *[register]:4 regoff;
-}
-srcA64: "#"^srcA64_val is srcA64_val & srcA64_tyhi=0b00 {
+# srcA64: srcA64 operand -- see the note in gen_operands.py.
+srcA64: "#"^srcA64_val is srcA64_thi=0b00 & srcA64_tlo=0b00 & srcA64_val {
     local imm:4 = zext(srcA64_val:1); export imm;
 }
+srcA64: srcA64_u16 is srcA64_thi=0b01 & srcA64_t1=0 & srcA64_u16 & srcA64_val {
+    local off:4 = 0x400 + (srcA64_val * 2); export *[register]:4 off;
+}
+srcA64: srcA64_u32 is srcA64_thi=0b01 & srcA64_t1=1 & srcA64_u32 {
+    export srcA64_u32;
+}
+srcA64: srcA64_r16 is srcA64_thi=0b00 & srcA64_tlo=0b01 & srcA64_r16 & srcA64_val {
+    local off:4 = srcA64_val * 2; export *[register]:4 off;
+}
+srcA64: srcA64_r16^".cache" is srcA64_thi=0b00 & srcA64_tlo=0b10 & srcA64_r16 & srcA64_val {
+    local off:4 = srcA64_val * 2; export *[register]:4 off;
+}
+srcA64: srcA64_r16^".discard" is srcA64_thi=0b00 & srcA64_tlo=0b11 & srcA64_r16 & srcA64_val {
+    local off:4 = srcA64_val * 2; export *[register]:4 off;
+}
+srcA64: srcA64_r32 is srcA64_thi=0b10 & srcA64_tlo=0b00 & srcA64_r32 {
+    export srcA64_r32;
+}
+srcA64: srcA64_r32 is srcA64_thi=0b10 & srcA64_tlo=0b01 & srcA64_r32 {
+    export srcA64_r32;
+}
+srcA64: srcA64_r32^".cache" is srcA64_thi=0b10 & srcA64_tlo=0b10 & srcA64_r32 {
+    export srcA64_r32;
+}
+srcA64: srcA64_r32^".discard" is srcA64_thi=0b10 & srcA64_tlo=0b11 & srcA64_r32 {
+    export srcA64_r32;
+}
+srcA64: srcA64_r32 is srcA64_thi=0b11 & srcA64_tlo=0b00 & srcA64_r32 {
+    export srcA64_r32;
+}
+srcA64: srcA64_r32 is srcA64_thi=0b11 & srcA64_tlo=0b01 & srcA64_r32 {
+    export srcA64_r32;
+}
+srcA64: srcA64_r32^".cache" is srcA64_thi=0b11 & srcA64_tlo=0b10 & srcA64_r32 {
+    export srcA64_r32;
+}
+srcA64: srcA64_r32^".discard" is srcA64_thi=0b11 & srcA64_tlo=0b11 & srcA64_r32 {
+    export srcA64_r32;
+}
 
-srcB64: srcB64_val is srcB64_val & srcB64_tyhi=0b10 {
-    local regoff:4 = srcB64_val * 4;
-    export *[register]:4 regoff;
-}
-srcB64: srcB64_val".64" is srcB64_val & srcB64_tyhi=0b11 {
-    local regoff:4 = srcB64_val * 4;
-    export *[register]:4 regoff;
-}
-srcB64: srcB64_val is srcB64_val & srcB64_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcB64_val * 4;
-    export *[register]:4 regoff;
-}
-srcB64: "#"^srcB64_val is srcB64_val & srcB64_tyhi=0b00 {
+# srcB64: srcB64 operand -- see the note in gen_operands.py.
+srcB64: "#"^srcB64_val is srcB64_thi=0b00 & srcB64_tlo=0b00 & srcB64_val {
     local imm:4 = zext(srcB64_val:1); export imm;
 }
+srcB64: srcB64_u16 is srcB64_thi=0b01 & srcB64_t1=0 & srcB64_u16 & srcB64_val {
+    local off:4 = 0x400 + (srcB64_val * 2); export *[register]:4 off;
+}
+srcB64: srcB64_u32 is srcB64_thi=0b01 & srcB64_t1=1 & srcB64_u32 {
+    export srcB64_u32;
+}
+srcB64: srcB64_r16 is srcB64_thi=0b00 & srcB64_tlo=0b01 & srcB64_r16 & srcB64_val {
+    local off:4 = srcB64_val * 2; export *[register]:4 off;
+}
+srcB64: srcB64_r16^".cache" is srcB64_thi=0b00 & srcB64_tlo=0b10 & srcB64_r16 & srcB64_val {
+    local off:4 = srcB64_val * 2; export *[register]:4 off;
+}
+srcB64: srcB64_r16^".discard" is srcB64_thi=0b00 & srcB64_tlo=0b11 & srcB64_r16 & srcB64_val {
+    local off:4 = srcB64_val * 2; export *[register]:4 off;
+}
+srcB64: srcB64_r32 is srcB64_thi=0b10 & srcB64_tlo=0b00 & srcB64_r32 {
+    export srcB64_r32;
+}
+srcB64: srcB64_r32 is srcB64_thi=0b10 & srcB64_tlo=0b01 & srcB64_r32 {
+    export srcB64_r32;
+}
+srcB64: srcB64_r32^".cache" is srcB64_thi=0b10 & srcB64_tlo=0b10 & srcB64_r32 {
+    export srcB64_r32;
+}
+srcB64: srcB64_r32^".discard" is srcB64_thi=0b10 & srcB64_tlo=0b11 & srcB64_r32 {
+    export srcB64_r32;
+}
+srcB64: srcB64_r32 is srcB64_thi=0b11 & srcB64_tlo=0b00 & srcB64_r32 {
+    export srcB64_r32;
+}
+srcB64: srcB64_r32 is srcB64_thi=0b11 & srcB64_tlo=0b01 & srcB64_r32 {
+    export srcB64_r32;
+}
+srcB64: srcB64_r32^".cache" is srcB64_thi=0b11 & srcB64_tlo=0b10 & srcB64_r32 {
+    export srcB64_r32;
+}
+srcB64: srcB64_r32^".discard" is srcB64_thi=0b11 & srcB64_tlo=0b11 & srcB64_r32 {
+    export srcB64_r32;
+}
 
-srcC64: srcC64_val is srcC64_val & srcC64_tyhi=0b10 {
-    local regoff:4 = srcC64_val * 4;
-    export *[register]:4 regoff;
-}
-srcC64: srcC64_val".64" is srcC64_val & srcC64_tyhi=0b11 {
-    local regoff:4 = srcC64_val * 4;
-    export *[register]:4 regoff;
-}
-srcC64: srcC64_val is srcC64_val & srcC64_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcC64_val * 4;
-    export *[register]:4 regoff;
-}
-srcC64: "#"^srcC64_val is srcC64_val & srcC64_tyhi=0b00 {
+# srcC64: srcC64 operand -- see the note in gen_operands.py.
+srcC64: "#"^srcC64_val is srcC64_thi=0b00 & srcC64_tlo=0b00 & srcC64_val {
     local imm:4 = zext(srcC64_val:1); export imm;
 }
+srcC64: srcC64_u16 is srcC64_thi=0b01 & srcC64_t1=0 & srcC64_u16 & srcC64_val {
+    local off:4 = 0x400 + (srcC64_val * 2); export *[register]:4 off;
+}
+srcC64: srcC64_u32 is srcC64_thi=0b01 & srcC64_t1=1 & srcC64_u32 {
+    export srcC64_u32;
+}
+srcC64: srcC64_r16 is srcC64_thi=0b00 & srcC64_tlo=0b01 & srcC64_r16 & srcC64_val {
+    local off:4 = srcC64_val * 2; export *[register]:4 off;
+}
+srcC64: srcC64_r16^".cache" is srcC64_thi=0b00 & srcC64_tlo=0b10 & srcC64_r16 & srcC64_val {
+    local off:4 = srcC64_val * 2; export *[register]:4 off;
+}
+srcC64: srcC64_r16^".discard" is srcC64_thi=0b00 & srcC64_tlo=0b11 & srcC64_r16 & srcC64_val {
+    local off:4 = srcC64_val * 2; export *[register]:4 off;
+}
+srcC64: srcC64_r32 is srcC64_thi=0b10 & srcC64_tlo=0b00 & srcC64_r32 {
+    export srcC64_r32;
+}
+srcC64: srcC64_r32 is srcC64_thi=0b10 & srcC64_tlo=0b01 & srcC64_r32 {
+    export srcC64_r32;
+}
+srcC64: srcC64_r32^".cache" is srcC64_thi=0b10 & srcC64_tlo=0b10 & srcC64_r32 {
+    export srcC64_r32;
+}
+srcC64: srcC64_r32^".discard" is srcC64_thi=0b10 & srcC64_tlo=0b11 & srcC64_r32 {
+    export srcC64_r32;
+}
+srcC64: srcC64_r32 is srcC64_thi=0b11 & srcC64_tlo=0b00 & srcC64_r32 {
+    export srcC64_r32;
+}
+srcC64: srcC64_r32 is srcC64_thi=0b11 & srcC64_tlo=0b01 & srcC64_r32 {
+    export srcC64_r32;
+}
+srcC64: srcC64_r32^".cache" is srcC64_thi=0b11 & srcC64_tlo=0b10 & srcC64_r32 {
+    export srcC64_r32;
+}
+srcC64: srcC64_r32^".discard" is srcC64_thi=0b11 & srcC64_tlo=0b11 & srcC64_r32 {
+    export srcC64_r32;
+}
 
-srcD64: srcD64_val is srcD64_val & srcD64_tyhi=0b10 {
-    local regoff:4 = srcD64_val * 4;
-    export *[register]:4 regoff;
-}
-srcD64: srcD64_val".64" is srcD64_val & srcD64_tyhi=0b11 {
-    local regoff:4 = srcD64_val * 4;
-    export *[register]:4 regoff;
-}
-srcD64: srcD64_val is srcD64_val & srcD64_tyhi=0b01 {
-    local regoff:4 = 0x400 + srcD64_val * 4;
-    export *[register]:4 regoff;
-}
-srcD64: "#"^srcD64_val is srcD64_val & srcD64_tyhi=0b00 {
+# srcD64: srcD64 operand -- see the note in gen_operands.py.
+srcD64: "#"^srcD64_val is srcD64_thi=0b00 & srcD64_tlo=0b00 & srcD64_val {
     local imm:4 = zext(srcD64_val:1); export imm;
 }
+srcD64: srcD64_u16 is srcD64_thi=0b01 & srcD64_t1=0 & srcD64_u16 & srcD64_val {
+    local off:4 = 0x400 + (srcD64_val * 2); export *[register]:4 off;
+}
+srcD64: srcD64_u32 is srcD64_thi=0b01 & srcD64_t1=1 & srcD64_u32 {
+    export srcD64_u32;
+}
+srcD64: srcD64_r16 is srcD64_thi=0b00 & srcD64_tlo=0b01 & srcD64_r16 & srcD64_val {
+    local off:4 = srcD64_val * 2; export *[register]:4 off;
+}
+srcD64: srcD64_r16^".cache" is srcD64_thi=0b00 & srcD64_tlo=0b10 & srcD64_r16 & srcD64_val {
+    local off:4 = srcD64_val * 2; export *[register]:4 off;
+}
+srcD64: srcD64_r16^".discard" is srcD64_thi=0b00 & srcD64_tlo=0b11 & srcD64_r16 & srcD64_val {
+    local off:4 = srcD64_val * 2; export *[register]:4 off;
+}
+srcD64: srcD64_r32 is srcD64_thi=0b10 & srcD64_tlo=0b00 & srcD64_r32 {
+    export srcD64_r32;
+}
+srcD64: srcD64_r32 is srcD64_thi=0b10 & srcD64_tlo=0b01 & srcD64_r32 {
+    export srcD64_r32;
+}
+srcD64: srcD64_r32^".cache" is srcD64_thi=0b10 & srcD64_tlo=0b10 & srcD64_r32 {
+    export srcD64_r32;
+}
+srcD64: srcD64_r32^".discard" is srcD64_thi=0b10 & srcD64_tlo=0b11 & srcD64_r32 {
+    export srcD64_r32;
+}
+srcD64: srcD64_r32 is srcD64_thi=0b11 & srcD64_tlo=0b00 & srcD64_r32 {
+    export srcD64_r32;
+}
+srcD64: srcD64_r32 is srcD64_thi=0b11 & srcD64_tlo=0b01 & srcD64_r32 {
+    export srcD64_r32;
+}
+srcD64: srcD64_r32^".cache" is srcD64_thi=0b11 & srcD64_tlo=0b10 & srcD64_r32 {
+    export srcD64_r32;
+}
+srcD64: srcD64_r32^".discard" is srcD64_thi=0b11 & srcD64_tlo=0b11 & srcD64_r32 {
+    export srcD64_r32;
+}
+# srcA48x: srcA48 plus the sign-extend flag the integer add and multiply
+# forms carry. The reference applies `.sx` only when the source is a register,
+# so the immediate form is spelled out separately rather than folded in.
+srcA48x: srcA48 is srcA48_thi=0b00 & srcA48_tlo=0b00 & srcA48 { export srcA48; }
+srcA48x: srcA48 is srcA48_thi!=0b00 & srcA48_sx=0 & srcA48 { export srcA48; }
+srcA48x: srcA48^".sx" is srcA48_thi!=0b00 & srcA48_sx=1 & srcA48 { export srcA48; }
+srcA48x: srcA48 is srcA48_thi=0b00 & srcA48_tlo!=0b00 & srcA48_sx=0 & srcA48 { export srcA48; }
+srcA48x: srcA48^".sx" is srcA48_thi=0b00 & srcA48_tlo!=0b00 & srcA48_sx=1 & srcA48 { export srcA48; }
+
+# srcB48x: srcB48 plus the sign-extend flag the integer add and multiply
+# forms carry. The reference applies `.sx` only when the source is a register,
+# so the immediate form is spelled out separately rather than folded in.
+srcB48x: srcB48 is srcB48_thi=0b00 & srcB48_tlo=0b00 & srcB48 { export srcB48; }
+srcB48x: srcB48 is srcB48_thi!=0b00 & srcB48_sx=0 & srcB48 { export srcB48; }
+srcB48x: srcB48^".sx" is srcB48_thi!=0b00 & srcB48_sx=1 & srcB48 { export srcB48; }
+srcB48x: srcB48 is srcB48_thi=0b00 & srcB48_tlo!=0b00 & srcB48_sx=0 & srcB48 { export srcB48; }
+srcB48x: srcB48^".sx" is srcB48_thi=0b00 & srcB48_tlo!=0b00 & srcB48_sx=1 & srcB48 { export srcB48; }
 
 # ============================================================================
 # Float Source Subtables (with abs/neg modifier)

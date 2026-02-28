@@ -7,13 +7,13 @@
 #   atomic            → keep pcodeop (side-effectful)
 
 # ============================================================================
-# Device Load (opcode 0x05) -- 6 bytes short / 8 bytes long
+# Device Load (opcode 0x05) -- 8 bytes in both L forms
 # Loads from GPU global (device) memory via 64-bit base address
 # ============================================================================
 
-:device_load mem_reg, srcA32 is opc7=0x05 & Lbit=0 & mem_reg ; srcA32 {
-    local addr:8 = zext(srcA32);
-    mem_reg = *[device_mem]:4 addr;
+:device_load dev_reg, mem_base48, srcB48 is opc7=0x05 & Lbit=0 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
+    local addr:8 = zext(mem_base48) + zext(srcB48);
+    dev_reg = *[device_mem]:4 addr;
 }
 
 :device_load dev_reg, mem_base48, srcB48 is opc7=0x05 & Lbit=1 & dev_reg ; mem_base48 & srcB48 & mem_mask48 {
@@ -40,9 +40,9 @@
 # Stack Load (opcode 0x35) -- per-thread private stack
 # ============================================================================
 
-:stack_load mem_reg, srcA32 is opc8=0x35 & Lbit=0 & mem_reg ; srcA32 {
-    local addr:4 = sp + srcA32;
-    mem_reg = *[ram]:4 addr;
+:stack_load dev_reg, srcA48 is opc8=0x35 & Lbit=0 & dev_reg ; srcA48 {
+    local addr:4 = sp + srcA48;
+    dev_reg = *[ram]:4 addr;
 }
 
 :stack_load dev_reg, srcA48 is opc8=0x35 & Lbit=1 & dev_reg ; srcA48 {
