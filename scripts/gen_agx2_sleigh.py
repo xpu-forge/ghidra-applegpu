@@ -1,10 +1,19 @@
 #!/usr/bin/env python3.12
-# Apple GPU AGX2 (G15/G16) SLEIGH constructor generator.
+# Apple GPU AGX SLEIGH constructor generator (Mesa "AGX2" model).
 #
 # Drives the Mesa Asahi machine-readable ISA (src/asahi/isa/AGX2.xml, parsed by
-# isa.py) to emit REAL, bit-exact AGX2 instruction constructors for the G15/G16
-# Ghidra processor variants. This is the G15/G16-era ("AGX2") encoding used by
-# Apple M3/M4 (G15+) GPUs.
+# isa.py) to emit bit-exact instruction constructors for the G15/G16 Ghidra
+# processor variants.
+#
+# What "AGX2" means here: it is the name of Mesa's second-generation *model* of
+# the Apple GPU ISA, not GPU generation two. It is not established to describe
+# G15/G16 silicon, and the evidence is against it -- dougallj/applegpu, a
+# decoder written for the G13 (A14/M1) generation only, decodes all 555
+# encodings in Mesa's own AGX2 test corpus with 100% instruction-length
+# agreement, and real M4-class shader code decodes under neither model. See
+# docs/VALIDATION.md sections 1 and 2. The variants keep their G15/G16 names so
+# existing language ids resolve; their ldefs descriptions say plainly that they
+# are not validated for that silicon.
 #
 # Why generated rather than hand-written: the AGX2 encoding is genuinely
 # variable length (2..12 bytes) and many mnemonics share a low opcode byte and
@@ -149,10 +158,20 @@ def build():
             if len(ins.length) <= 1:
                 break
 
-    # Ensure a tautology field (bit 0) exists on every word for "consume but
-    # don't constrain" patterns.
+    # Ensure a whole-word field exists on every word, for "consume this word but
+    # do not constrain it" patterns.
+    #
+    # The previous idiom for that was `wN_0_0=wN_0_0`, believed to be a
+    # tautology. It is not: SLEIGH evaluates the right-hand side of a pattern
+    # equality as a constant, and a bare field name there evaluates to 0, so the
+    # idiom silently pinned bit 0 of the word to zero. Every constructor using
+    # it -- 75 of them -- therefore matched only half (or a quarter, for two
+    # such words) of the encodings it was supposed to match, and the rest fell
+    # through to whatever else the decision tree happened to reach. A bare field
+    # reference is the idiom that actually consumes a token without
+    # constraining it.
     for w in range(MAX_WORDS):
-        word_fields[w].add((0, 1))
+        word_fields[w].add((0, WORD_BITS))
 
     # Token / field definitions ---------------------------------------------
     field_lines = []
@@ -177,8 +196,9 @@ def build():
                 word_pats.append(" & ".join(terms))
             else:
                 # No constraint on this word but it must still be consumed:
-                # reference a tautology field on it.
-                word_pats.append(f"w{w}_0_0=w{w}_0_0")
+                # name the whole-word field without an operator, which extends
+                # the constructor's token span without pinning any bit.
+                word_pats.append(field_name(w, 0, WORD_BITS))
         d["pat"] = " ; ".join(word_pats)
 
     # Collapse identical bit-patterns. AGX2 has forms (notably the 4-byte funop
@@ -195,16 +215,214 @@ def build():
             by_pattern[key] = d
     chosen = list(by_pattern.values())
 
-    # Emit more-specific (more pinned bits) first so SLEIGH prefers the most-
-    # constrained match (e.g. imul ahead of its generic parent imadd). Ties by
-    # Mesa order for determinism.
+    # Emit more-specific (more pinned bits) first, then by Mesa order. This is
+    # only for readability: SLEIGH does not resolve an ambiguity by source
+    # order, which is exactly why the disambiguation pass below exists.
     chosen.sort(key=lambda d: (-d["popcount"], d["order"]))
+    chosen = disambiguate(chosen)
 
     ctor_lines = []
     for d in chosen:
-        ctor_lines.append(f":{d['display']} is {d['pat']} {{ agx2_op(); }}")
+        ctor_lines.append(f":{d['display']} is {render_pat(d)} {{ agx2_op(); }}")
 
     return "\n".join(field_lines), "\n".join(ctor_lines)
+
+
+
+def _cons_list(d):
+    """Flatten a constructor's constraints to [(word, lsb, n, value)]."""
+    out = []
+    for w, terms in d["constraints"].items():
+        for (ls, n, v) in terms:
+            out.append((w, ls, n, v))
+    return sorted(out)
+
+
+def _bits(d):
+    """(mask, value) over the whole instruction, as big integers."""
+    mask = val = 0
+    for (w, ls, n, v) in _cons_list(d):
+        base = w * WORD_BITS + ls
+        m = ((1 << n) - 1) << base
+        mask |= m
+        val |= (v << base) & m
+    for (w, ls, n, v, neg) in d.get("extra", []):
+        if not neg:
+            base = w * WORD_BITS + ls
+            m = ((1 << n) - 1) << base
+            mask |= m
+            val |= (v << base) & m
+    return mask, val
+
+
+def render_pat(d):
+    """Render the SLEIGH bit pattern, including any disambiguating terms."""
+    words_used = (d["length"] + 1) // 2
+    extra = d.get("extra", [])
+    word_pats = []
+    for w in range(words_used):
+        terms = []
+        for (ls, n, v) in sorted(d["constraints"].get(w, [])):
+            terms.append(f"{field_name(w, ls, n)}=0x{v:x}")
+        for (ew, ls, n, v, neg) in extra:
+            if ew != w:
+                continue
+            op = "!=" if neg else "="
+            terms.append(f"{field_name(w, ls, n)}{op}0x{v:x}")
+        if terms:
+            word_pats.append(" & ".join(terms))
+        else:
+            word_pats.append(field_name(w, 0, WORD_BITS))
+    return " ; ".join(word_pats)
+
+
+
+def _satisfiable(d):
+    """Is this constructor's pattern satisfiable by some encoding?
+
+    Successive rounds of complement expansion can pin a field both to a value
+    and away from it -- and, because AGX2 fields overlap (`w2_14_15=3` already
+    forces bit 15), the contradiction is often between *different* fields. The
+    check therefore works at bit level rather than per named field. SLEIGH
+    rejects an unsatisfiable constructor outright ("Impossible pattern--always
+    false"), and it would cover nothing anyway, so drop it here.
+    """
+    mask = val = 0
+    for (w, ls, n, v) in _cons_list(d):
+        base = w * WORD_BITS + ls
+        fm = ((1 << n) - 1) << base
+        if (mask & fm) and ((val ^ (v << base)) & mask & fm):
+            return False
+        mask |= fm
+        val = (val & ~fm) | ((v << base) & fm)
+    negs = []
+    for (w, ls, n, v, is_neg) in d.get("extra", []):
+        base = w * WORD_BITS + ls
+        fm = ((1 << n) - 1) << base
+        if is_neg:
+            negs.append((base, fm, v))
+            continue
+        if (mask & fm) and ((val ^ (v << base)) & mask & fm):
+            return False
+        mask |= fm
+        val = (val & ~fm) | ((v << base) & fm)
+    for (base, fm, v) in negs:
+        # A "not this value" term is impossible when the positives already pin
+        # every bit of the field to exactly that value.
+        if (mask & fm) == fm and ((val & fm) >> base) == v:
+            return False
+    return True
+
+
+def _excludes(x, y):
+    """Does x carry a `field != value` term that y's fixed bits contradict?"""
+    my, vy = _bits(y)
+    for (w, ls, n, v, is_neg) in x.get("extra", []):
+        if not is_neg:
+            continue
+        base = w * WORD_BITS + ls
+        fm = ((1 << n) - 1) << base
+        if (my & fm) == fm and ((vy & fm) >> base) == v:
+            return True
+    return False
+
+
+def _disjoint(a, b):
+    """Can no encoding match both constructors?"""
+    ma, va = _bits(a)
+    mb, vb = _bits(b)
+    if (va ^ vb) & ma & mb:
+        return True
+    return _excludes(a, b) or _excludes(b, a)
+
+
+
+def disambiguate(chosen, rounds=400):
+    """Make every pair of constructors either disjoint or strictly ordered.
+
+    Mesa's reference decoder is first-match-wins over ISA order, so two forms
+    may legitimately overlap: the earlier one simply takes precedence. SLEIGH
+    has no such rule -- it resolves an overlap only when one pattern's fixed
+    bits are a superset of the other's, and reports anything else as
+    "constructor patterns cannot be distinguished", a hard error under
+    `sleigh -l` and an arbitrary silent pick without it.
+
+    Resolution splits the EARLIER form A against the bits the later form B pins
+    and A does not. Writing those extra constraints c1..ck, A is replaced by
+
+        A & c1 & ... & ck          -- now a strict superset of B, so SLEIGH
+                                      prefers it exactly where Mesa would
+        A & !c1
+        A & c1 & !c2
+        ...                        -- the rest of A, disjoint from B
+
+    which is an exact, disjoint cover of A: no encoding is lost, none is
+    claimed twice, and B keeps everything Mesa would have given it. Splitting A
+    rather than subtracting A from B matters: subtracting would need the same
+    expansion on the far larger B, and an approximate subtraction would leave
+    encodings decoding as UNKNOWN that the reference decodes fine.
+    """
+    work = list(chosen)
+    for _ in range(rounds):
+        pair = None
+        for i in range(len(work)):
+            for j in range(i + 1, len(work)):
+                a, b = work[i], work[j]
+                if a["length"] != b["length"]:
+                    continue
+                if _disjoint(a, b):
+                    continue
+                ma, mb = _bits(a)[0], _bits(b)[0]
+                if (ma & mb) == mb or (ma & mb) == ma:
+                    continue                      # one strictly refines the other
+                pair = (i, j)
+                break
+            if pair:
+                break
+        if not pair:
+            break
+        i, j = pair
+        a, b = work[i], work[j]
+        if a["order"] > b["order"]:
+            a, b = b, a
+            i, j = j, i
+        ma = _bits(a)[0]
+        # The constraints of B that A does not already pin every bit of.
+        add = []
+        for (w, ls, n, v) in _cons_list(b):
+            base = w * WORD_BITS + ls
+            fm = ((1 << n) - 1) << base
+            if (ma & fm) != fm:
+                add.append((w, ls, n, v))
+        for (w, ls, n, v, is_neg) in b.get("extra", []):
+            if is_neg:
+                continue
+            base = w * WORD_BITS + ls
+            fm = ((1 << n) - 1) << base
+            if (ma & fm) != fm:
+                add.append((w, ls, n, v))
+        replacements = []
+        if add:
+            sup = dict(a)
+            sup["extra"] = list(a.get("extra", [])) + [(w, ls, n, v, False)
+                                                       for (w, ls, n, v) in add]
+            if _satisfiable(sup):
+                replacements.append(sup)
+            for k, (w, ls, n, v) in enumerate(add):
+                na = dict(a)
+                na["extra"] = list(a.get("extra", []))
+                for (pw, pls, pn, pv) in add[:k]:
+                    na["extra"].append((pw, pls, pn, pv, False))
+                na["extra"].append((w, ls, n, v, True))
+                if _satisfiable(na):
+                    replacements.append(na)
+        if replacements:
+            work[i:i + 1] = replacements
+        else:
+            # A pins nothing B does not: A is wholly inside B and Mesa's order
+            # gives every shared encoding to A anyway. Drop B.
+            work.pop(j)
+    return work
 
 
 HEADER = """# ============================================================================
@@ -214,15 +432,18 @@ HEADER = """# ==================================================================
 #   src/asahi/isa/AGX2.xml  (136 instructions, MIT licensed, Valve Corp 2025)
 # Generator: scripts/gen_agx2_sleigh.py  (mirrors Mesa isa.py match_instr()).
 #
-# This file is for the G15/G16 ("AGX2") Ghidra variant ONLY. It defines its own
-# agxlo/agxhi tokens and the full AGX2 opcode table. The legacy G13 grammar
-# (applegpu_base.sinc + applegpu_alu.sinc ...) is a different, hand-derived
-# encoding and is intentionally NOT included by the G15/G16 slaspec.
+# This file is for the G15/G16 Ghidra variants ONLY. It defines its own tokens
+# and opcode table; the hand-written G13 grammar (applegpu_base.sinc +
+# applegpu_alu.sinc ...) is a different encoding of the same ISA family and is
+# intentionally NOT included by the G15/G16 slaspec.
 #
-# Decode is mnemonic-faithful: each constructor pins exactly the discriminator
-# bits Mesa's exact.mask covers, after truncating to the instruction length and
-# pinning the length bit. Operand rendering / p-code semantics are out of scope
-# (the gate is base-mnemonic correctness against the Mesa oracle corpus).
+# MNEMONIC ONLY. Each constructor pins the discriminator bits Mesa's exact.mask
+# covers and renders nothing else: no operands, and one opaque p-code op. On
+# Mesa's own 555-case corpus that scores 100% on base mnemonic and instruction
+# length and 2% on full rendered text, the 2% being the two-byte instructions
+# that have no operands. Anyone quoting the 100% should quote the 2% beside it.
+#
+# "AGX2" is Mesa's model name, not a GPU generation -- see docs/VALIDATION.md.
 # ============================================================================
 
 define endian=little;
