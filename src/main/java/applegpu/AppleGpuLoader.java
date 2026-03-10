@@ -362,7 +362,7 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
             long sectSize = reader.readLong(sectOffset + 40);
             long sectFileOff = reader.readInt(sectOffset + 48) & 0xFFFFFFFFL;
 
-            boolean isCode = isCodeSection(sectname);
+            boolean isCode = isCodeSection(sectSegname, sectname);
             boolean isData = sectname.trim().equals("__const") ||
                              sectname.trim().equals("__data");
 
@@ -516,13 +516,32 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
         }
     }
 
-    private boolean isCodeSection(String name) {
+    /**
+     * Is this section GPU instructions?
+     *
+     * The test is on the segment AND the section, not the section alone. Apple's
+     * GPU dylibs put their compiler metadata in sections that are also called
+     * "__compute" -- __GPU_METADATA,__compute, __GPU_LD_MD,__compute,
+     * __GPU_ARCH_LD_MD,__compute and __GPU_STATS_MD,__compute -- and every one
+     * of those is FlatBuffers data, not code. Matching on the section name alone
+     * mapped all of them executable.
+     *
+     * That is not a cosmetic problem. Across the thirteen M4-class binaries in
+     * test/kernels the real code (__TEXT,__text) totals about 4.9 KB while the
+     * metadata sections total about 9.5 KB, so roughly two thirds of everything
+     * the module "successfully disassembled" in those files was never code, and
+     * any coverage figure computed over it was measuring the disassembly of
+     * serialised metadata.
+     *
+     * Only __TEXT carries instructions. Within it, Apple's compiler emits
+     * __text; the other names are kept because shader libraries built for other
+     * stages do use them (some keep all their code in __visible).
+     */
+    private boolean isCodeSection(String segname, String name) {
+        if (!"__TEXT".equals(segname.trim())) {
+            return false;
+        }
         String trimmed = name.trim();
-        // __visible holds Metal "visible function" code (visible-function
-        // tables, intersection functions, dynamic libs); __kernel holds compute
-        // kernel code. Both carry real AGX instructions — some shader libraries
-        // (e.g. IconRendering) keep all their code in __visible, so omitting it
-        // makes the loader create no code block and decode coverage reads 0.
         return trimmed.equals("__text") || trimmed.equals("__compute") ||
                trimmed.equals("__vertex") || trimmed.equals("__fragment") ||
                trimmed.equals("__visible") || trimmed.equals("__kernel");
