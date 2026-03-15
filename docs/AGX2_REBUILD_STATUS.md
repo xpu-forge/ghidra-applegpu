@@ -1,5 +1,14 @@
 # AGX2 (G15/G16) rebuild status
 
+> **Superseded in part.** This document predates the operand-level audit in
+> [`VALIDATION.md`](VALIDATION.md). Three of its conclusions no longer hold:
+> the "AGX2" grammar is not a G15/G16 model (it is bit-compatible with a
+> G13-only decoder on all 555 of Mesa's own test encodings); the `g16_unkXX`
+> constructors it treats as encoding coverage were placeholders with invented
+> names and guessed lengths, and have been withdrawn; and the G14/G15
+> extension constructors it records as "real" were self-declared UNVALIDATED
+> opcode assignments, also withdrawn. Read `VALIDATION.md` first.
+
 ## Summary
 
 The G15 and G16 Ghidra variants now carry a **real, machine-generated AGX2

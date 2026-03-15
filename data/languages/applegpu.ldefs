@@ -9,7 +9,7 @@
            slafile="applegpu_g13.sla"
            processorspec="applegpu.pspec"
            id="AppleGPU:LE:32:G13">
-    <description>Apple GPU G13 (M1/A14) — AGX G13G</description>
+    <description>Apple GPU G13 (M1/A14) — AGX. 18.8% exact operand-level agreement with the community reference; see docs/VALIDATION.md</description>
     <compiler name="default" spec="applegpu.cspec" id="default"/>
   </language>
 
@@ -21,7 +21,7 @@
            slafile="applegpu_g14.sla"
            processorspec="applegpu.pspec"
            id="AppleGPU:LE:32:G14">
-    <description>Apple GPU G14 (M2/A15/A16) — AGX G14G (subgroup reductions, gather4, sample_compare_grad, SIMD permute; encodings UNVALIDATED -- see docs/RISK_ASSESSMENT.md R8)</description>
+    <description>Apple GPU G14 (M2/A15/A16) — shares the G13 grammar; no G14-specific encodings are modelled</description>
     <compiler name="default" spec="applegpu.cspec" id="default"/>
   </language>
 
@@ -33,7 +33,7 @@
            slafile="applegpu_g15.sla"
            processorspec="applegpu.pspec"
            id="AppleGPU:LE:32:G15">
-    <description>Apple GPU G15 (M3/A17 Pro) — AGX2 (real constructors generated from Mesa AGX2.xml, validated against the Mesa oracle corpus)</description>
+    <description>Apple GPU G15 (M3/A17 Pro) — mnemonic-only grammar transcribed from Mesa AGX2.xml; NOT validated for G15 silicon, see docs/VALIDATION.md</description>
     <compiler name="default" spec="applegpu.cspec" id="default"/>
   </language>
 
@@ -45,7 +45,7 @@
            slafile="applegpu_g16.sla"
            processorspec="applegpu.pspec"
            id="AppleGPU:LE:32:G16">
-    <description>Apple GPU G16 (M4/A18) — AGX2 (real constructors generated from Mesa AGX2.xml, validated against the Mesa oracle corpus)</description>
+    <description>Apple GPU G16 (M4/A18) — mnemonic-only grammar transcribed from Mesa AGX2.xml; NOT validated for G16 silicon, see docs/VALIDATION.md</description>
     <compiler name="default" spec="applegpu.cspec" id="default"/>
   </language>
 

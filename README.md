@@ -8,16 +8,48 @@ The first public Ghidra module for Apple GPU code.
 
 ## Supported Hardware
 
-| Generation | Codename | Chips | GPU | Status |
-|---|---|---|---|---|
-| **G13** | Tonga | A14, M1/Pro/Max/Ultra | AGX G13G | Primary (only spec with real constructors) |
-| **G14** | Staten | A15, A16, M2/Pro/Max/Ultra | AGX G14G | Stub (placeholder slaspec — see Status) |
-| **G15/G16** | — | A17 Pro, M3/M4 + Pro/Max | AGX G15+ | Stub / partial encoding only — see Status |
+| Generation | Codename | Chips | Status |
+|---|---|---|---|
+| **G13** | Tonga | A14, M1 / Pro / Max / Ultra | Modelled. Measured at **18.8% exact operand-level agreement** with the community reference — see below |
+| **G14** | Staten | A15, A16, M2 / Pro / Max / Ultra | Shares the G13 grammar. No G14-specific encodings are modelled |
+| **G15 / G16** | — | A17 Pro, M3 / M4 + Pro / Max | A mnemonic-only grammar transcribed from Mesa's AGX model. **Not validated for G15/G16 silicon — see below** |
 
-> **Honest status:** the G14 and G15 `.sla` artifacts are currently
-> byte-identical to G13 (same MD5). Selecting G14 or G15 in Ghidra's
-> language picker does not yet give you generation-specific semantics.
-> See [`docs/GAP_AUDIT.md`](docs/GAP_AUDIT.md) for the full audit.
+## Accuracy and validation status
+
+Apple publishes no GPU disassembler and no ISA documentation, so **nothing in
+this module has been checked against the vendor**, and no claim here should be
+read as vendor-confirmed.
+
+What has been measured, against the two independent community models of this
+ISA (dougallj/applegpu and Mesa's Asahi AGX model, which agree on the
+instruction length of all 555 encodings in Mesa's test corpus and map
+one-to-one on mnemonics):
+
+- **G13: 18.8% of encodings decode with fully correct operands** (103 of 549
+  scorable cases), and **91% decode to the correct instruction length**. Those
+  are the real numbers, measured at operand level for the first time; the
+  figure before this audit was 2.2%. It is not a good score. It is a measured
+  one, and the gaps behind it are enumerated in
+  [`docs/VALIDATION.md`](docs/VALIDATION.md) rather than papered over.
+- **G15/G16: unvalidated, and not validatable today.** The grammar for these
+  variants is generated from Mesa's `AGX2.xml`, and it reproduces that model
+  exactly (555/555 mnemonics and lengths). But "AGX2" is Mesa's second-
+  generation *model of the ISA*, not GPU generation two: a decoder written
+  purely for the G13 (M1) generation decodes Mesa's entire AGX2 corpus with
+  100% length agreement. And real M4-class shader code — the thirteen genuine
+  Apple binaries in `test/kernels/` — is decoded by **neither** community
+  reference at any alignment. **The G15/G16-era encoding is not publicly
+  modelled. This module does not decode it, and does not claim to.**
+- **On real M4-class shader bodies, roughly 61% of the instruction stream does
+  not decode at all** and comes back UNKNOWN. That number used to read 3.2%,
+  because 45 placeholder constructors with invented names, guessed lengths and
+  empty semantics had been added to absorb exactly those bytes. They have been
+  withdrawn.
+
+A low UNKNOWN count is not evidence of correct decoding, and this module is a
+worked example of why. See [`docs/VALIDATION.md`](docs/VALIDATION.md) for the
+method, the per-family breakdown, the full list of what is deliberately left
+undecoded, and instructions for reproducing every figure above.
 
 ## Supported Binary Formats
 
@@ -59,56 +91,54 @@ The first public Ghidra module for Apple GPU code.
 - Wait/barrier/stop comments
 
 ### Multi-Generation
-- G13, G14, G15, G16 language variants are declared in `applegpu.ldefs`.
-- **G15/G16 (AGX2) are real**, generated from Mesa's `AGX2.xml` by
-  `scripts/gen_agx2_sleigh.py` (not G13-identical placebos — the compiled
-  `g15.sla`/`g16.sla` differ from `g13.sla` and from each other).
-  **Verified: G16 decodes the 555-case Mesa oracle corpus at 100%
-  base-mnemonic match** (`tests/test_agx2_corpus.py`).
-- **G14** carries scaffold extensions (subgroup/gather4/barrier) whose
-  encodings remain UNVALIDATED (ldefs flags this; see
-  `docs/RISK_ASSESSMENT.md` R8).
+- G13, G14, G15 and G16 language variants are declared in `applegpu.ldefs`.
+  All four build clean under `sleigh -l` (zero "cannot be distinguished").
+- **G13** is the hand-written grammar and the only one with operands and
+  p-code. **G14** shares it; no G14-specific encoding is modelled.
+- **G15/G16** carry a separate grammar generated from Mesa's `AGX2.xml` by
+  `scripts/gen_agx2_sleigh.py`. It is mnemonic-only — every constructor is
+  `:mnemonic is <bits> { agx2_op(); }`, with no operands and no semantics — and
+  the model it transcribes is a G13/G14-era one despite the file's name. See
+  [`docs/VALIDATION.md`](docs/VALIDATION.md) §1–2.
 - **Auto-selection by GPU family:** `AppleGpuLoader` reads the Mach-O
   `cpusubtype` and offers the matching language (G13/G14/G16), newest
-  preferred, and loads the matching fat slice — so an M3/M4 binary lands
-  on the AGX2 (G16) spec automatically. The `applegpu.opinion` entry is
-  only a fallback for the built-in Mach-O loader (which keys 64-bit
-  Mach-O on cputype alone and so cannot pick by `cpusubtype`). Family map
-  is empirical from macOS `file` (M1–M4); see
-  `AppleGpuLoader.variantForCpusubtype`. (Gap G9 addressed.)
+  preferred, and loads the matching fat slice. The `applegpu.opinion` entry is
+  only a fallback for the built-in Mach-O loader (which keys 64-bit Mach-O on
+  cputype alone and so cannot pick by `cpusubtype`). The family map is
+  empirical from macOS `file` (M1–M4); see
+  `AppleGpuLoader.variantForCpusubtype`.
 
 ## Status & Known Limitations
 
 This module is a work in progress. Treat the items below as load-bearing
 caveats when interpreting Ghidra output, and read
-[`docs/GAP_AUDIT.md`](docs/GAP_AUDIT.md) for the full read-only audit
-(gap IDs G1–G15, risk flags R1–R7, recommended priority sketch).
+[`docs/VALIDATION.md`](docs/VALIDATION.md) for the measurements behind them.
 
-- **G15/G16 (AGX2) are real, not placebos** (gap G1 closed in 659a1de):
-  generated from Mesa `AGX2.xml`; `g15.sla`/`g16.sla` are distinct from
-  `g13.sla`. G16 is verified at **100% base-mnemonic decode** on the
-  555-case Mesa oracle corpus. G14 extensions remain UNVALIDATED.
-- **Decode vs. semantics.** Decode coverage measures **encoding match**;
-  P-code/semantic fidelity for the newest opcodes is tracked separately
-  (gap G2 / risk R2, see `docs/GAP_AUDIT.md`).
-- **GPU-family auto-selection** is handled by `AppleGpuLoader` from the
-  Mach-O `cpusubtype` (not the opinion — Ghidra keys 64-bit Mach-O on
-  cputype alone). M1→G13, M2→G14, M3/M4→G16 (AGX2). Unknown subtypes
-  fall back to G13. (Gap G9 addressed; risk R3 reduced.)
+- **Operand fidelity is the limiting factor, not decode coverage.** 18.8% of
+  the oracle corpus renders with fully correct operands under G13. The
+  remaining families and their specific gaps — memory operand structure,
+  compare-select condition codes, the `funop` and `simd_op` selectors, the
+  `lsl` shift operand, register numbers above the 6-bit operand field — are
+  listed individually in `docs/VALIDATION.md` §4.
+- **G15/G16 are not validated for the silicon they are named after**, and real
+  M4-class code is decoded by no publicly available model. See §2 of the same
+  document.
+- **P-code is approximate.** A 16-bit half-register destination writes four
+  bytes of p-code where the hardware writes two, because SLEIGH permits one
+  export size per table. Most memory and texture operations are opaque
+  `agx_*` p-code ops rather than modelled semantics.
 - **Fat-binary loader silently drops slices > 0.** `AppleGpuLoader.java`
   loads only the first slice of a Metal Binary Archive (`if (i == 0)`).
-  Additional slices (e.g. M3/M4 in an Apple-shipped fat archive) are
-  discarded without a warning. (Gap G10, risk R4.)
-- **No ray-tracing, mesh / task shading, or M4 tensor / matrix-
-  cooperative instructions are modelled.** (Gaps G3, G4, G5.)
-- **`docs/opcodes.csv` is stale.** It covers ~45 opcodes; the 30+ new
-  G16 opcodes added to `applegpu_g16.sinc` are not yet in the CSV.
-  (Gap G8.)
-- **Headless decode regression now exists:** `tests/test_agx2_corpus.py`
-  drives `analyzeHeadless` + `scripts/Agx2CorpusDecode.java` over the
-  555-case Mesa oracle (G16 + G15) and gates on base-mnemonic match.
-  Semantic (P-code) regression on `test/kernels/` is still TODO.
-  (Gap G11, risk R5 — partially addressed.)
+  Additional slices are discarded without a warning.
+- **No ray-tracing, mesh / task shading, or matrix-cooperative instructions
+  are modelled.** Earlier releases carried constructors that claimed to; they
+  were opcode assignments chosen by hand, and have been withdrawn.
+- **`docs/opcodes.csv` is stale.**
+- **Regression coverage.** `tests/test_agx2_corpus.py` drives
+  `analyzeHeadless` over the 555-case Mesa corpus and gates the AGX2 grammar
+  on base-mnemonic match. The operand-level harness under
+  `scripts/validation/` is run by hand; wiring it into CI needs a Ghidra
+  runner and a checkout of the reference decoder.
 
 ## Building
 

@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
 """
-Decode coverage tool for Apple GPU binaries.
+Opcode-table coverage tool for Apple GPU binaries.
 
-Scans a GPU binary and reports which opcodes were successfully decoded
-vs which hit the UNKNOWN catch-all. Used to track ISA coverage progress.
+Scans a GPU binary and reports how many of its bytes fall under an opcode this
+table knows about.
+
+Read the number it prints narrowly. It does NOT exercise the SLEIGH grammar --
+this is a second, independent opcode table that happens to live in the same
+repository -- and "covered" here means only "the lead byte is in the table
+below", not "decoded correctly". A byte pattern can be covered at 100% while
+every operand around it is wrong. The measurement that answers the question
+people actually want answered is in docs/VALIDATION.md, which compares the
+compiled grammar's rendered operands against a community reference decoder.
 
 Usage:
     python3 decode_coverage.py <shader.bin>
@@ -18,7 +26,7 @@ from collections import Counter
 KNOWN_OPCODES = {
     0x00: ("nop",               2),
     0x02: ("fcmpsel",           8),
-    0x05: ("device_load",       6),
+    0x05: ("device_load",       8),
     0x08: ("trap",              2),
     0x09: ("st_tile",           8),
     0x0A: ("funop",             4),
@@ -35,7 +43,7 @@ KNOWN_OPCODES = {
     0x2A: ("fadd",              4),
     0x2E: ("bfi",               8),
     0x31: ("texture_sample",    8),
-    0x35: ("stack_load",        6),
+    0x35: ("stack_load",        8),
     0x36: ("hfma",              6),
     0x38: ("wait",              2),
     0x3A: ("ffma",              6),

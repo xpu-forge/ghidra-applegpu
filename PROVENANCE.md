@@ -26,9 +26,18 @@ This module is AGPL-3.0-or-later; see LICENSE.
 
 ## Validation status
 
-This module is **not** fully validated against a reference disassembler.
-Encodings marked UNVALIDATED in the README and in `docs/opcodes.csv` are
-best-effort interpretations and should be treated as such.
+Apple publishes no GPU disassembler, so this module cannot be checked against
+the vendor at all. What it has been checked against, and how far that goes, is
+recorded in full in [`docs/VALIDATION.md`](docs/VALIDATION.md): the short form
+is 18.8% exact operand-level agreement for G13 against the two community
+models of the ISA, and no validation whatsoever for G15/G16, whose encoding is
+not publicly modelled.
+
+Constructors that were opcode assignments chosen by hand rather than derived
+from an encoding have been withdrawn rather than left in place behind an
+UNVALIDATED label; `docs/VALIDATION.md` §4 lists each one and the evidence
+against it. A guess in a decoder is invisible to whoever reads its output,
+which is why the bar here is evidence rather than plausibility.
 
 ## Contributing
 

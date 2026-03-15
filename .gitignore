@@ -27,3 +27,6 @@ gradle/
 # Test artifacts (keep .bin test binaries tracked like sibling projects)
 test/kernels/*.metallib
 test/kernels/*.air
+
+__pycache__/
+*.pyc

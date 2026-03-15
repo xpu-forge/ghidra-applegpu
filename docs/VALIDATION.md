@@ -1,0 +1,278 @@
+<!-- Copyright 2026 Christopher Wright; SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Validation status
+
+This document records what has and has not been measured about this module's
+decoding, how it was measured, and how to reproduce it. It exists because the
+figures this repository used to quote — "~100 opcodes", "96% average decode
+coverage", "100% G16 base-mnemonic decode" — were each true of something, but
+none of them was a statement about whether the module decodes Apple GPU code
+*correctly*.
+
+## 1. There is no vendor oracle for this ISA
+
+Apple publishes no GPU disassembler, no ISA reference, and no encoding tables.
+Nothing in this repository can be checked against the vendor. Everything below
+is measured against community reverse engineering, and is qualified accordingly.
+
+Two independent community models exist:
+
+- **[dougallj/applegpu](https://github.com/dougallj/applegpu)** — a Python
+  disassembler and emulator for the Apple G13 (A14 / M1) GPU, built from
+  extensive hardware-level reverse engineering. BSD-3-Clause.
+- **Mesa's Asahi AGX model** — `src/asahi/isa/AGX2.xml` plus the generator and
+  reference disassembler around it, used by the Asahi Linux Mesa driver to
+  print what its compiler emitted. MIT, Valve Corporation.
+
+### How far these can be trusted
+
+They agree with each other. Run dougallj's decoder over the 555 encodings in
+Mesa's own test corpus (`src/asahi/isa/test/cases.txt`, expected at
+`tests/corpus/agx2_cases.txt`):
+
+| check | result |
+|---|---|
+| instruction **length** agreement | **555 / 555 (100%)** |
+| encodings dougallj fails to match at all | 0 |
+| encodings dougallj raises on | 6 (all `smpf`) |
+| mnemonic agreement | 210 / 555 identical spelling |
+
+The 345 mnemonic differences are a one-to-one **naming** map between the two
+projects, not disagreements about what the bits mean:
+
+```
+Mesa            dougallj                Mesa            dougallj
+load        <-> device_load             ldimm       <-> mov_imm
+store       <-> device_store            hfma        <-> fmadd16
+csel        <-> fcmpsel / icmpsel       hmul        <-> fmul16
+jmp_none    <-> jmp_exec_none           smpf        <-> texture_sample
+latomic     <-> threadgroup_atomic      lload       <-> threadgroup_load
+```
+
+Two independent reverse-engineering efforts landing on identical instruction
+lengths for 555 encodings, with a clean bijection on names, is strong evidence
+that both describe the same instruction set correctly. That is the basis on
+which they are used as an oracle here. It is not vendor confirmation, and it
+does not become one by being repeated.
+
+### What the oracle is an oracle *for*
+
+**It is a G13/G14-era oracle, not a G15/G16 one.** This matters, because this
+repository previously asserted the opposite.
+
+Mesa's file is named `AGX2.xml`, and this repository read "AGX2" as "the
+G15/G16-era encoding used by Apple M3/M4". That reading is not supported. The
+evidence against it is the table above: dougallj's decoder covers **only** the
+G13 (A14/M1) generation, and it decodes Mesa's entire "AGX2" corpus with 100%
+length agreement. "AGX2" is Mesa's second-generation *model of the ISA*, not
+GPU generation two.
+
+## 2. Real M4-class code decodes under neither reference
+
+`test/kernels/` contains thirteen genuine Apple GPU dylibs — Mach-O
+`cputype 0x1000013`, symbols `_agc.main` and `_agc.main.constant_program`,
+FlatBuffers metadata naming the kernel and the `compute` stage. They are real
+Apple compiler output, and the shader body starts at offset 0x40 of
+`__TEXT,__text` (the symbol table says so; below it sits the separate
+`constant_program` and alignment padding).
+
+Walking those shader bodies with each reference decoder, trying every even
+start offset from 0 to 0x60 and keeping the best:
+
+| decoder | best byte coverage of a real M4 shader body |
+|---|---|
+| Mesa AGX2 reference | 11% – 38% (median ~19%) |
+| dougallj/applegpu | no coherent decode |
+
+For calibration, the same walker applied to a stream built by concatenating
+120 encodings from Mesa's own corpus recovers **100%** of it. The walker is not
+the problem.
+
+**Conclusion: the G15/G16-era Apple GPU encoding is not publicly modelled, and
+this repository cannot make an accuracy claim about it.** Not a low one, not a
+high one — there is nothing to measure against.
+
+## 3. What was measured, and the numbers
+
+### 3.1 G13 grammar, operand level, against the community reference
+
+Oracle: dougallj/applegpu's rendered disassembly of the 555 encodings in the
+Mesa corpus. Method: `scripts/CorpusDumpFull.java` lays each encoding at a
+spaced address padded with Mesa's `CA FE BA BE` filler, disassembles the leading
+instruction, and reports the rendered text **and the byte length consumed**;
+`scripts/validation/compare_g13.py` scores it.
+
+Three tiers are reported, weakest normalisation first:
+
+- **length** — did the grammar consume the same number of bytes? No naming or
+  rendering involved. A wrong length is the worst defect class: in a real
+  stream, everything after it decodes from the wrong offset.
+- **mnemonic** — agreement after an explicit spelling-alias table (this repo
+  calls `imadd` `imad`, `mov_imm` `mov`, and so on). Spelling only; no two
+  different instructions are ever mapped onto each other.
+- **exact** — the whole rendered line agrees after normalising four pure
+  rendering conventions: whitespace, the `#` immediate sigil, hex-vs-decimal
+  immediates, and the two spellings of a negative hex literal (`0x-27A` from
+  the reference, `-0x27a` here). Operand order, register names, modifier
+  suffixes and condition codes are **not** normalised.
+
+Six of the 555 encodings are excluded from the rates below: the reference
+decoder itself raises on them (all `smpf`), so there is nothing to compare
+against. The denominator is therefore 549.
+
+| | before | after |
+|---|---|---|
+| **exact operand-level match** | **2.2%** (12/549) | **18.8%** (103/549) |
+| length agreement | 85% (467/549) | 91% (499/549) |
+| wrong operands | 334 | 294 |
+| wrong mnemonic | 115 | 96 |
+| wrong length | 79 | 39 |
+| undecoded (UNKNOWN) | 9 | 17 |
+
+The undecoded count rising is intentional: 8 memory, 5 texture, 4 control. A
+grammar that says UNKNOWN is telling the reader it does not know. A grammar that
+absorbs those bytes into an invented constructor is not. Withdrawing the
+fabricated constructors, and refusing to guess at the encodings whose length the
+reference reads differently, moves cases from the second category to the first.
+
+By family, after:
+
+| family | n | exact | length ok |
+|---|---|---|---|
+| control | 44 | 36% | 90% |
+| integer / bitwise | 86 | 31% | 100% |
+| float | 73 | 31% | 100% |
+| move / special | 75 | 22% | 100% |
+| other | 83 | 22% | 90% |
+| memory | 120 | 0% | 80% |
+| texture / varying | 68 | 0% | 69% |
+
+**18.8% is the honest headline for G13.** It is not a good number. It is,
+however, a measured one, and it is eight times the 2.2% the module actually
+achieved before this work — which nobody had ever measured, because the module
+had never been compared against anything at operand level.
+
+### 3.2 G15/G16 (AGX2) grammar
+
+The AGX2 grammar is *generated* from Mesa's `AGX2.xml` and then compared
+against Mesa's own test corpus. That is a transcription check, not an
+independent validation: it asks whether the SLEIGH translation decodes the way
+the model it was generated from decodes. It says nothing about the silicon.
+
+| | before | after |
+|---|---|---|
+| base mnemonic | 555/555 (100%) | 555/555 (100%) |
+| length | 555/555 (100%) | 555/555 (100%) |
+| **full rendered text** | **13/555 (2%)** | **13/555 (2%)** |
+| `sleigh -l` conflicts | 10, no output produced | 0, builds clean |
+
+The 2% is not a regression and not a bug: **the generated AGX2 grammar renders
+no operands at all.** Every constructor is `:mnemonic is <bits> { agx2_op(); }`
+— a mnemonic and a single opaque p-code op. The thirteen "exact" matches are
+the two-byte instructions that have no operands (`stop`, `trap`, ...). The
+previously advertised "100% G16 decode" was a base-mnemonic figure for a
+mnemonic-only grammar, measured against the model it was generated from, for a
+GPU generation that model does not describe.
+
+### 3.3 The real-silicon corpus
+
+Linear sweep of the thirteen M4-class shader bodies from `_agc.main` (offset
+0x40), G13 grammar:
+
+| | before | after |
+|---|---|---|
+| "decoded" instructions | 899 | 493 |
+| UNKNOWN | 30 | 769 |
+| **UNKNOWN rate** | **3.2%** | **60.9%** |
+
+The 3.2% was manufactured. The most frequent "instructions" in the before run
+were `g16_unk54` (102), `kernel_preamble` (46), `g16_unk27` (41), `g16_unk0F`
+(40), `g16_unk46` (24), `g16_unk44` (22), `g16_compute_hdr` (20) — placeholder
+constructors with invented names, guessed lengths and empty semantic bodies,
+added by cataloguing the bytes that used to come back UNKNOWN. Roughly a third
+of every "decoded instruction" in that run was one of them.
+
+With those withdrawn, the true picture appears: **about 39% of a real M4 shader
+body matches a G13-era encoding this grammar models, and about 61% does not
+decode at all.** Even the 39% should be read with care — after the first
+undecodable instruction the sweep re-syncs on two-byte boundaries, so
+instructions past that point may be decoded from the wrong offset.
+
+## 4. What is deliberately left undecoded
+
+Withdrawn rather than kept, on the principle that an unverifiable guess in a
+decoder is worse than an honest gap, because the guess is invisible to whoever
+reads the output:
+
+- **45 `g16_unk*` constructors** (`data/languages/applegpu_g16.sinc`, deleted).
+  Invented names, lengths inferred from how often a byte pattern appeared, and
+  empty semantic bodies. Several collided with real reference encodings: the
+  opc7 values 0x19, 0x39, 0x59, 0x79 and 0x1C are `threadgroup_atomic`,
+  `threadgroup_store`, `threadgroup_atomic`, `threadgroup_load` and a sampling
+  instruction in the reference model. They were also included by the **G13**
+  slaspec, so they inflated G13's coverage too, and they made the grammar take
+  roughly ten times as long to compile.
+- **`mov_reg` at opcode 0xD2** (`applegpu_alu.sinc`). There is no move there.
+  Bits 0..6 of 0xD2 are 0x52, the integer compare-and-push-exec family, and
+  bit 7 is part of its condition code. The constructor was shadowing real
+  `if_icmp` / `else_icmp` / `while_icmp` encodings.
+- **All G14 extensions** (`applegpu_g14_ext.sinc`, deleted) — subgroup reduce
+  and broadcast, quad reduce and permute, gather4, sample_compare_grad, extra
+  barrier forms. Every one was marked UNVALIDATED in its own comment, with the
+  opcode "claimed" or "chosen". None appears in either reference. The opc7=0x2D
+  family covered lead byte 0xAD, which the reference decodes as
+  `sampler_state_store`.
+- **All G15 extensions** (`applegpu_g15_ext.sinc`, deleted) — ray query, ray
+  intersect, mesh dispatch, task payload, matrix multiply, bf16 conversion.
+  Same basis: self-declared UNVALIDATED opcode assignments. The file was not
+  even referenced by any slaspec.
+
+Known gaps that are *modelling debt* rather than fabrication, and are recorded
+in the grammar where they occur:
+
+- Memory operand structure. `device_load` and friends carry a format, a
+  component mask, a base, an index and a signedness that the reference prints
+  and this grammar does not (`device_load 0, i32, xyzw, r0_r1_r2_r3, u8_u9, 0,
+  signed`). Their **lengths** are now right; their operand lists are not.
+- The `lsl n` shift operand on the integer add and multiply forms.
+- The condition-code operand on `fcmpsel` / `icmpsel`, and their fifth and
+  sixth operands.
+- The `funop` function selector (`rcp`, `rsqrt`, `log2`, `exp2` ... are
+  currently mis-assigned within the 0x0A family) and the `simd_op` selector.
+- `texture_sample`'s 12-byte long form; the grammar's tokens stop at 10 bytes.
+- Register numbers above the 6-bit operand field. The reference merges two
+  further bits from the instruction tail into each operand's register number;
+  this grammar does not, so registers at or above r32 (32-bit) / r32l (16-bit)
+  in those positions render as the low alias.
+- The 16-bit half-register destination writes four bytes of p-code where the
+  architecture writes two — SLEIGH allows one export size per table.
+
+## 5. Reproducing this
+
+```bash
+# 1. A private Ghidra to install the built grammar into (do not use a shared one)
+cp -a /path/to/ghidra ./ghidra-test
+export GHIDRA_TEST_INSTALL=$PWD/ghidra-test
+
+# 2. The community reference decoder
+git clone https://github.com/dougallj/applegpu ../applegpu
+export APPLEGPU_REF_DIR=$PWD/../applegpu
+
+# 3. Build the grammar. -l reports pattern conflicts; plain sleigh accepts them
+#    silently and picks a winner arbitrarily. Every slaspec must reach exit=0.
+for v in g13 g14 g15 g16; do
+  /path/to/ghidra/support/sleigh -l -e data/languages/applegpu_$v.slaspec
+done
+
+# 4. Reference decode of the oracle corpus, then this grammar's, then compare
+python3 scripts/validation/reference_decode.py tests/corpus/agx2_cases.txt > ref.tsv
+scripts/validation/dump_corpus.sh data/languages G13 g13.txt
+python3 scripts/validation/compare_g13.py g13.txt ref.tsv
+
+# 5. AGX2 transcription check
+scripts/validation/dump_corpus.sh data/languages G16 g16.txt
+python3 scripts/validation/compare_agx2.py g16.txt tests/corpus/agx2_cases.txt
+
+# 6. Linear sweep of the real M4-class shader bodies
+python3 scripts/validation/macho_sections.py test/kernels/*_m4max.bin
+scripts/validation/sweep_shaders.sh data/languages G13 sweep.txt
+```
