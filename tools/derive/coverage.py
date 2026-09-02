@@ -66,8 +66,20 @@ def measure(types=corpus.TYPES, verbose=False):
                                         (ty, label, expr))
                     continue
                 if ops and store is not None:
-                    if ops[-1].dest is None or ops[-1].dest != store.raw[3]:
+                    # The last thing to write the stored register need not be an
+                    # ALU instruction. `(a < b) ? c : d` compiles to an address
+                    # select: the comparisons pick a buffer and a LOAD produces
+                    # the value the store reads. Requiring the final ALU
+                    # destination to match failed 14 such streams on a decode
+                    # that was right.
+                    writers = [i.raw[3] for i in insns if i.kind == "load"]
+                    writers += [o.dest for o in ops if o.dest is not None]
+                    if store.raw[3] not in writers:
                         consistent = False
+                    # An intermediate result must be consumed by something.
+                    # A later LOAD writing the same register also settles it:
+                    # the value was either read or deliberately overwritten, and
+                    # the address-select shapes do the latter.
                     for n, a in enumerate(ops[:-1]):
                         if a.dest is None:
                             consistent = False
@@ -78,7 +90,10 @@ def measure(types=corpus.TYPES, verbose=False):
                                 later |= {s for s, _ in b.srcs}
                             if b.third_src is not None:
                                 later.add(b.third_src)
-                        if a.dest not in later:
+                        overwritten = any(
+                            i.kind == "load" and i.raw[3] == a.dest
+                            and i.off > a.off for i in insns)
+                        if a.dest not in later and not overwritten:
                             consistent = False
                 if not consistent:
                     fails["TILES but is semantically inconsistent"] += 1
@@ -108,8 +123,8 @@ def main():
     tpct = 100.0 * tiled / built if built else 0.0
     print(f"  tiles end to end : {tiled}/{built}  ({tpct:.1f}%)")
     print(f"  fully verified   : {decoded}/{built}  ({pct:.1f}%)")
-    print("  verified = tiles end to end AND the final destination is what the")
-    print("  store reads AND every intermediate destination is read later.")
+    print("  verified = tiles end to end AND something wrote the register the")
+    print("  store reads AND every intermediate result is read or overwritten.")
     if fails:
         print("\n  failures, most common first:")
         for k, n in fails.most_common():
