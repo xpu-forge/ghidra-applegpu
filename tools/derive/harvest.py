@@ -101,8 +101,57 @@ def harvest(verbose=False):
     return found
 
 
+def harvest_tails():
+    """Forms established from the TAIL of a stalled stream.
+
+    When decoding consumes a prefix and stalls with a remainder that is itself
+    exactly one instruction, that remainder's length is its byte count -- and
+    because it is the last instruction before the store, its destination must
+    be the register the store reads. Two independent facts, neither of which
+    the encoding can manufacture.
+
+    This reaches forms that never appear alone, which is most of the integer
+    and math ones.
+    """
+    found = collections.defaultdict(lambda: collections.defaultdict(list))
+    with tempfile.TemporaryDirectory() as td:
+        for ty in corpus.TYPES:
+            for label, expr in corpus.expressions(ty):
+                try:
+                    text = build(corpus.kernel(ty, expr), f"{ty}_{label}", td)
+                except BuildError:
+                    continue
+                loads, body, store = split(text)
+                if not body or not store or 0x67 in body:
+                    continue
+                i = 0
+                while i < len(body):
+                    try:
+                        n = agx_decode.insn_len(body, i)
+                    except Exception:
+                        break
+                    i += n
+                else:
+                    continue                      # decoded fully; nothing to learn
+                tail = body[i:]
+                if not (6 <= len(tail) <= MAX_SINGLE):
+                    continue
+                kind, _ = agx_decode.classify(tail[0])
+                if kind is None:
+                    continue
+                ins = agx_decode.Insn(kind, 0, tail)
+                if ins.dest is None or ins.dest != store[3]:
+                    continue
+                key = (tail[0] & 0x07, tail[2], tail[4] & 0xA0)
+                found[key][len(tail)].append(f"{ty} {expr}")
+    return found
+
+
 def main():
     found = harvest()
+    for key, lens in harvest_tails().items():
+        for n, wit in lens.items():
+            found[key][n].extend(wit)
     agree = {k: v for k, v in found.items() if len(v) == 1}
     conflict = {k: v for k, v in found.items() if len(v) > 1}
     print("  verified single-instruction forms (class, byte[2]) -> length:\n")

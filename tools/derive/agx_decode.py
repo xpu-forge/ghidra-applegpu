@@ -150,28 +150,45 @@ ARITH_FORMS = (0xC, 0xD, 0xE)
 # default, because assuming one length per class is what mis-sized these in the
 # first place.
 FORM_LEN = {
+    (0x02, 0x09, 0xa0): 10,   # half sign(a[idx] + b[idx])
+    (0x02, 0x0b, 0x80): 10,   # float copysign(a[idx], b[idx])
+    (0x02, 0x0c, 0x00):  6,   # half fract(a[idx] + b[idx])
+    (0x02, 0x0f, 0x80):  8,   # int abs(a[idx])
     (0x02, 0x19, 0x20): 10,   # half a[idx] > b[idx] ? (half)1.0 : (half)0.0
     (0x02, 0x1b, 0x20): 10,   # float a[idx] > b[idx] ? 1.0 : 0.0
     (0x02, 0x1c, 0x00):  6,   # half min(a[idx], b[idx])
     (0x02, 0x1d, 0x20): 14,   # int a[idx] > b[idx] ? 1 : 0
     (0x02, 0x1d, 0x80):  8,   # half select(a[idx], b[idx], a[idx] > c[idx])
     (0x02, 0x1e, 0x00):  6,   # float min(a[idx], b[idx])
+    (0x02, 0x1f, 0x00): 14,   # int (a[idx] * b[idx]) - (c[idx] * d[idx])
     (0x02, 0x1f, 0x80):  8,   # float select(a[idx], b[idx], a[idx] > c[idx])
+    (0x02, 0x9f, 0x00): 14,   # int (a[idx] * b[idx]) * c[idx]
     (0x03, 0x0e, 0x00): 10,   # float fabs(a[idx])
     (0x03, 0x0f, 0x00): 10,   # float -fabs(a[idx])
     (0x03, 0x1e, 0x00): 10,   # int a[idx] ^ b[idx]
     (0x03, 0x1f, 0x00): 10,   # int a[idx] & b[idx]
-    # Established by dataflow rather than by a single-instruction body: these
-    # appear only inside multi-instruction streams, and the length is the one
-    # under which every operand names a register something earlier wrote and
-    # the final destination is what the store reads. See infer.py.
-    (0x02, 0x07, 0x20): 10,   # int (a < b) ? c : d
-    (0x02, 0x1f, 0x20): 14,   # int (a < b) ? c : d
-    (0x02, 0x21, 0x20): 10,   # float (a*b) + sign(c+d)
-    (0x02, 0x29, 0xa0):  8,   # float (a*b) + sign(c+d)
-    (0x03, 0x20, 0x20):  8,   # float (a < b) ? c : d
-    (0x03, 0x9f, 0x00): 12,   # float float(int(a) + 1)
 }
+
+MATH_LEN = {
+    (0x00, 0x00): 12,   # int a[idx] * b[idx]
+    (0x00, 0x0c): 12,   # uint a[idx] >> 3
+    (0x00, 0x10): 10,   # float 1.0 / a[idx]
+    (0x00, 0xac): 10,   # half floor(a[idx])
+    (0x00, 0xb0): 10,   # float floor(a[idx])
+    (0x01, 0x00): 10,   # int a[idx] + b[idx]
+    (0x01, 0x0c): 10,   # int a[idx] >> 3
+    (0x01, 0x10): 10,   # int a[idx] - b[idx]
+    (0x01, 0x1c): 10,   # int a[idx] - 7
+    (0x01, 0xac): 10,   # half rsqrt(a[idx])
+    (0x01, 0xb0): 10,   # float rsqrt(a[idx])
+    (0x02, 0xac): 10,   # half exp2(a[idx])
+    (0x02, 0xb0): 10,   # float exp2(a[idx])
+    (0x04, 0x08): 12,   # half pow(a[idx], b[idx])
+    (0x04, 0x20): 12,   # float pow(a[idx], b[idx])
+    (0x05, 0x5c):  8,   # int popcount(a[idx])
+    (0x07, 0xac):  8,   # int(float(a)) -- a7 07 56 00 02 00 ac 60
+}
+
 
 # Arithmetic byte[2] values outside the register and immediate forms, with
 # lengths established the same way. Kept separate because arithmetic length is
@@ -255,13 +272,25 @@ def insn_len(text, i):
         # byte[1] does track it across everything measured -- 0x07 convert at 8
         # bytes, 0x00/0x01/0x02 (round, rsqrt, exp2/log2) at 10 -- so it is used
         # here, and anything else refuses rather than guessing a length.
+        # (byte[1], byte[6]) is the precise key -- it is conflict-free across
+        # 16 measured forms, and it is what separates `int a*b` at 12 bytes from
+        # `float floor(a)` at 10, which share byte[1]=0x00.
+        #
+        # byte[1] alone is a broader rule that holds for every form measured
+        # except that one, so it is kept as a fallback: refusing outright where
+        # the pair is unseen costs more coverage than it buys, and the fallback
+        # is only reached for byte[6] values no measurement has contradicted.
+        key = (text[i + 1], text[i + 6])
+        if key in MATH_LEN:
+            return MATH_LEN[key]
         b1 = text[i + 1]
         if b1 in (0x00, 0x01, 0x02, 0x11, 0x21):
             return 10
         if b1 == 0x07:
             return 8
         raise UnresolvedLength(
-            f"math class at {i} with byte[1]=0x{b1:02x}: length not established")
+            f"math class at {i} with byte[1]=0x{key[0]:02x} "
+            f"byte[6]=0x{key[1]:02x}: length not established")
     if kind != "alu":
         raise UnresolvedLength(
             f"unknown instruction class 0x{text[i] & 0x07:x} at {i}")
