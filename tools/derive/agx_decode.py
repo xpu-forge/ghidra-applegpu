@@ -151,6 +151,19 @@ WIDTH_OF = {CLASS_ARITH: "f32", CLASS_ARITH_HALF: "f16"}
 # an observation; anything absent refuses rather than inheriting a per-class
 # default, because assuming one length per class is what mis-sized these in the
 # first place.
+FORM_LEN_B4 = {
+    # byte[4]'s low two bits are class 2's length extensions, so FORM_LEN's
+    # byte[4] & 0xa0 key conflates forms of different length. These are the
+    # cases where it demonstrably does; each is forced by its stream. Keeping
+    # the coarse key as the fallback: replacing FORM_LEN wholesale with the
+    # generic 6 + 2*(b4&1) + 4*((b4>>1)&1) rule costs four tilings, so the
+    # exact-byte[4] table fills only where the coarse key collides.
+    (0x02, 0x1D, 0x83): 14,
+    (0x02, 0x1F, 0x21): 8,
+    (0x02, 0x27, 0x85): 8,
+    (0x02, 0x0F, 0x82): 10,
+}
+
 FORM_LEN = {
     (0x02, 0x09, 0xa0): 10,   # half sign(a[idx] + b[idx])
     (0x02, 0x0b, 0x80): 10,   # float copysign(a[idx], b[idx])
@@ -196,6 +209,8 @@ FORM_LEN = {
     # forms. Weaker evidence than the entries above, which were fixed by
     # a single stream becoming dataflow-consistent; kept because they
     # cost nothing in operand validity (checked) and unblock the rest.
+    (0x03, 0x23, 0x00):  4,
+    (0x03, 0x23, 0x80):  4,
     (0x02, 0x0f, 0x20): 10,
     (0x02, 0x27, 0x80): 10,
     (0x02, 0x5b, 0x20): 12,
@@ -233,6 +248,36 @@ FORM_LEN = {
 # Even byte[4] is not always enough: `1.0/a` is `af 00 56 00 02 00 10 48 20 00`
 # at 10 and the shift chain's `a7 00 54 00 02 00 10 00 f0 13 05 00` is 12, with
 # the same byte[1], byte[4] and byte[6]. byte[2] separates them.
+MATH_LEN_FAM = {
+    # (byte[0] & 0xf8, byte[1] & 0x0f) -> length. byte[0]'s upper five bits
+    # are an operation family and byte[1]'s low nibble a sub-opcode; the high
+    # nibble carries per-source flags, which is why keying on the whole byte
+    # split forms that share a length. Every entry below is fixed by a
+    # single-instruction body -- `uint a*b` and `mulhi` are 12 bytes,
+    # `a+b`/`a*3`/`a<<1`/`-a` are 10, `a>>1`/`a/2`/`extract_bits` are 12,
+    # `reverse_bits`/`popcount`/`clz`/`as_type<uint>(float(a))` are 8 --
+    # measured with the store framing alone, no length table consulted.
+    (0x18, 0x0): 12,
+    (0x18, 0x1): 10,
+    (0x20, 0x0): 12,
+    (0x20, 0x5): 8,
+    (0x20, 0x7): 10,
+    (0x28, 0x0): 10,
+    (0x28, 0x1): 10,
+    (0x28, 0x2): 10,
+    (0x28, 0x4): 12,
+    (0x98, 0x0): 12,
+    (0x98, 0x1): 10,
+    (0xA0, 0x0): 12,
+    (0xA0, 0x1): 10,
+    (0xA0, 0x4): 8,
+    (0xA0, 0x5): 8,
+    (0xA0, 0x7): 8,
+    (0xA8, 0x0): 10,
+    (0xA8, 0x1): 10,
+    (0xA8, 0x2): 10,
+}
+
 MATH_LEN_B2 = {
     (0x00, 0x54, 0x02, 0x10): 12,
 }
@@ -313,7 +358,8 @@ ARITH_FORM_LEN = {
     0x12: 16,
     0x17:  4,
     0x1a:  16,
-    0x21: 16,
+    0x21:  4,
+    0x31:  4,
     0x2b: 12,
     0x30: 14,
     0x69:  10,
@@ -376,6 +422,8 @@ MATH_SELECTOR_B6 = frozenset((0x02, 0x08, 0x4E, 0x5C))
 # Class-2 byte[2] values whose byte[9] holds a register rather than a buffer
 # pointer, measured on whether it names something written: 0x09, 0x0f, 0x24 and
 # 0x9f are 100%, against 22% for 0x07 and 0% for 0x1f.
+CLASS2_ADDR_SELECT = frozenset((0x07, 0x1F))
+
 CLASS2_BYTE9_SRC = frozenset((0x09, 0x0F, 0x24, 0x9F))
 
 # Class-3 byte[2] values that carry a SECOND source in byte[3]. The rest --
@@ -476,6 +524,9 @@ def insn_len(text, i):
         # select and 14 for an int compare. byte[4]'s two extension bits
         # separate them -- the same byte that discriminates the arithmetic
         # forms -- so the key carries all three.
+        kb4 = (text[i] & 0x07, text[i + 2], text[i + 4])
+        if kb4 in FORM_LEN_B4:
+            return FORM_LEN_B4[kb4]
         key = (text[i] & 0x07, text[i + 2], text[i + 4] & 0xA0)
         if key in FORM_LEN:
             return FORM_LEN[key]
@@ -514,6 +565,9 @@ def insn_len(text, i):
         # except that one, so it is kept as a fallback: refusing outright where
         # the pair is unseen costs more coverage than it buys, and the fallback
         # is only reached for byte[6] values no measurement has contradicted.
+        k0f = (text[i] & 0xF8, text[i + 1] & 0x0F)
+        if k0f in MATH_LEN_FAM:
+            return MATH_LEN_FAM[k0f]
         k2 = (text[i + 1], text[i + 2], text[i + 4], text[i + 6])
         if k2 in MATH_LEN_B2:
             return MATH_LEN_B2[k2]
@@ -700,6 +754,12 @@ class Insn:
                 and self.raw[2] in CLASS3_FOUR_BYTE:
             # The genuine 4-byte class-3 form, not a short slice.
             return f"logic4?b2={self.raw[2]:#04x}"
+        if self.kind == "unary" and len(self.raw) == 4:
+            # byte[2] = 0x23 is a 4-byte form as well, reached through
+            # FORM_LEN rather than the pre-key rule. Report it as an unknown
+            # 4-byte form rather than None: at this length it is a real
+            # instruction, not the short slice the guard below assumes.
+            return f"logic4?b2={self.raw[2]:#04x}"
         if self.kind in ("minmax", "unary") and len(self.raw) < 5:
             # A candidate tiling can hand this a short slice; refuse rather
             # than index past the end and report a field that is not there.
@@ -846,6 +906,13 @@ class Insn:
                 # "names a written register".
                 out.append(((self.raw[3] & 0x7E) | ((t >> 4) & 1),
                             bool(self.raw[3] & 0x80)))
+            if len(self.raw) >= 10 and self.raw[2] not in CLASS2_ADDR_SELECT \
+                    and not (self.raw[5] & 0x80):
+                # The same byte[5] value slot as the 8-byte form. Excluded on
+                # byte[2] 0x07 and 0x1f, the address selects, which read
+                # pre-offset buffer pointers: byte[5] names a written register
+                # 10/10 on the other byte[2] values and 4/32 on those two.
+                out.append((self.raw[5], False))
             if len(self.raw) == 8 and not (self.raw[5] & 0x80):
                 # byte[5] is the value taken when the comparison holds, raw and
                 # untagged; bit 7 marks it as an immediate instead. Verified on
