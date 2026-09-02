@@ -17,6 +17,37 @@ INT_1 = ("abs", "clz", "popcount")
 INT_2 = ("min", "max")
 
 
+def pressure_expressions(ty):
+    """Shapes that keep many values live, so operands land in HIGH registers.
+
+    Candidate operand encodings are indistinguishable when the byte they read
+    is zero: raw, halved and tagged all agree there. Most corpus shapes use two
+    or three registers, so most operand fields are 0x00 or 0x04 and the solver
+    cannot separate the candidates. These deliberately keep six to eight values
+    live across the operation under test, which pushes fields to 0x0a and above
+    where the three readings diverge.
+    """
+    v = [f"{n}[idx]" for n in NAMES]
+    isint = ty in ("int", "uint")
+    ops = ("+", "-", "*") if not isint else ("+", "-", "*", "&", "|", "^")
+    for o in ops:
+        # every input live across the operation under test
+        allsum = " + ".join(v[:8])
+        yield f"hp_{o}_8", f"(({v[0]} {o} {v[1]}) {o} ({v[2]} {o} {v[3]})) + ({allsum})"
+        yield f"hp_{o}_6", f"(({v[0]} {o} {v[1]}) {o} {v[4]}) + ({' + '.join(v[:6])})"
+        yield f"hp_{o}_deep", (f"((({v[0]} {o} {v[1]}) {o} ({v[2]} {o} {v[3]})) {o} "
+                               f"(({v[4]} {o} {v[5]}) {o} ({v[6]} {o} {v[7]})))")
+    if not isint:
+        for fn in ("floor", "exp2", "rsqrt", "fract"):
+            yield f"hp_{fn}", (f"{fn}({v[0]} + {v[1]}) + ({' + '.join(v[:8])})")
+        yield "hp_sel", f"select({v[0]}, {v[1]}, {v[2]} > {v[3]}) + ({' + '.join(v[:8])})"
+        yield "hp_minmax", f"min(max({v[0]}, {v[1]}), {v[2]}) + ({' + '.join(v[:8])})"
+    else:
+        yield "hp_shift", f"({v[0]} << ({v[1]} & 7)) + ({' + '.join(v[:8])})"
+        yield "hp_pop", f"popcount({v[0]}) + ({' + '.join(v[:8])})"
+        yield "hp_cmp", f"(({v[0]} < {v[1]}) ? {v[2]} : {v[3]}) + ({' + '.join(v[:8])})"
+
+
 def expressions(ty):
     """Yield (label, expr) for one scalar type."""
     a, b, c, d = ("a[idx]", "b[idx]", "c[idx]", "d[idx]")
@@ -95,8 +126,11 @@ def expressions(ty):
             yield f"modchain_{m[:4]}", f"({m.format(a)} + {b}) * {c}"
 
 
+NAMES = "abcdefgh"
+
+
 def kernel(ty, expr, nbuf=4):
-    names = "abcd"[:nbuf]
+    names = NAMES[:nbuf]
     params = ",\n                  ".join(
         f"const device {ty}* {n} [[buffer({k + 1})]]" for k, n in enumerate(names))
     return f'''#include <metal_stdlib>
@@ -107,3 +141,17 @@ kernel void probe(device {ty}* out [[buffer(0)]],
     out[idx] = {expr};
 }}
 '''
+
+
+def all_shaders():
+    """Yield (type, label, expr, nbuf) over the whole corpus.
+
+    Tools should iterate this rather than expressions() alone, so the
+    high-pressure shapes -- which are the only ones that separate several
+    operand encodings -- are not silently left out of a derivation.
+    """
+    for ty in TYPES:
+        for label, expr in expressions(ty):
+            yield ty, label, expr, 4
+        for label, expr in pressure_expressions(ty):
+            yield ty, f"hp_{label}", expr, 8

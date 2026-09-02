@@ -226,6 +226,8 @@ MATH_LEN = {
 ARITH_FORM_LEN = {
     0x20: 10,   # float (a < b) ? c : d          -- f16 class
     0x35:  6,   # float fmod(a, b)
+    0x24: 14,   # float ((a*b)*e) under pressure -- by dataflow
+    0x59: 14,   # float ((a*b)*e) under pressure -- by dataflow
 }
 # byte[2] values for the immediate forms, where one operand is a literal
 # rather than a register. Low nibble 4/5 mirrors the fadd/fmul opcodes.
@@ -337,11 +339,12 @@ def insn_len(text, i):
         raise UnresolvedLength(
             f"unknown instruction class 0x{text[i] & 0x07:x} at {i}")
     b2 = text[i + 2]
-    if (b2 & ~0x20) == 0x19:
-        # 0x19, and 0x39 when the result feeds another ALU -- bit 5 carries the
-        # same meaning here as in the longer forms, so the 4-byte form is not
-        # restricted to results that go straight to the store. Matching 0x19
-        # exactly missed every chained occurrence.
+    if (b2 & ~0x21) == 0x18:
+        # The 4-byte form is byte[2] 0x18, 0x19, 0x38 or 0x39 -- bit 5 is the
+        # feeds-ALU flag and bit 0 the opcode's low bit, and neither changes the
+        # length. Matching 0x19 exactly missed every chained occurrence; adding
+        # only 0x39 then missed 0x38, which the high-register-pressure shapes
+        # exposed across eleven streams.
         return 4
     if b2 in ARITH_FORM_LEN:
         return ARITH_FORM_LEN[b2]

@@ -25,9 +25,9 @@ def measure(types=corpus.TYPES, verbose=False):
     examples = {}
     unresolved = collections.Counter()
     with tempfile.TemporaryDirectory() as td:
-        for ty in types:
-            for label, expr in corpus.expressions(ty):
-                src = corpus.kernel(ty, expr)
+        for ty, label, expr, nbuf in corpus.all_shaders():
+            if ty in types:
+                src = corpus.kernel(ty, expr, nbuf)
                 try:
                     text = build(src, f"{ty}_{label}", td)
                 except BuildError as e:

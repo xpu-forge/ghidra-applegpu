@@ -115,10 +115,9 @@ def harvest_tails():
     """
     found = collections.defaultdict(lambda: collections.defaultdict(list))
     with tempfile.TemporaryDirectory() as td:
-        for ty in corpus.TYPES:
-            for label, expr in corpus.expressions(ty):
+        for ty, label, expr, nbuf in corpus.all_shaders():
                 try:
-                    text = build(corpus.kernel(ty, expr), f"{ty}_{label}", td)
+                    text = build(corpus.kernel(ty, expr, nbuf), f"{ty}_{label}", td)
                 except BuildError:
                     continue
                 loads, body, store = split(text)

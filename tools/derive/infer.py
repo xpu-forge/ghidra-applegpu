@@ -134,10 +134,9 @@ def main():
     evidence = collections.defaultdict(lambda: collections.defaultdict(list))
     checked = usable = 0
     with tempfile.TemporaryDirectory() as td:
-        for ty in corpus.TYPES:
-            for label, expr in corpus.expressions(ty):
+        for ty, label, expr, nbuf in corpus.all_shaders():
                 try:
-                    text = build(corpus.kernel(ty, expr), f"{ty}_{label}", td)
+                    text = build(corpus.kernel(ty, expr, nbuf), f"{ty}_{label}", td)
                 except BuildError:
                     continue
                 off, body = _frame(text)

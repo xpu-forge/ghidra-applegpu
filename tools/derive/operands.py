@@ -128,10 +128,9 @@ def _check(walk, enc_for):
 def main():
     streams = []
     with tempfile.TemporaryDirectory() as td:
-        for ty in corpus.TYPES:
-            for label, expr in corpus.expressions(ty):
+        for ty, label, expr, nbuf in corpus.all_shaders():
                 try:
-                    text = build(corpus.kernel(ty, expr), f"{ty}_{label}", td)
+                    text = build(corpus.kernel(ty, expr, nbuf), f"{ty}_{label}", td)
                 except BuildError:
                     continue
                 _, body = _stream(text)
