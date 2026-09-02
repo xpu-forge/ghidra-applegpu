@@ -16,12 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agx_decode  # noqa: E402
 import corpus  # noqa: E402
 from harvest import SHAPES  # noqa: E402
-from shaderbuild import BuildError, build, split  # noqa: E402
+from shaderbuild import BuildError, build, split, toolchain_available  # noqa: E402
 
 
 def direct_evidence():
     """{table key: {length: witnesses}} from single-instruction bodies."""
     found = collections.defaultdict(collections.Counter)
+    if not toolchain_available():
+        return found
     shaders = [(ty, e) for ty, es in SHAPES.items() for e in es]
     shaders += [(ty, e) for ty, _, e, _ in corpus.all_shaders()]
     with tempfile.TemporaryDirectory() as td:

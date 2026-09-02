@@ -214,7 +214,7 @@ FORM_LEN = {
     (0x03, 0x2f, 0x00): 10,   # int a << (b & 7) -- at 10 the rest of the body is
                               # exactly one class-7 form; at any other length it
                               # does not tile
-    (0x02, 0x3c, 0x00): 12,   # PINNED by a single-instruction body
+    (0x02, 0x3c, 0x00):  6,   # two 6-byte min/max, not one 12-byte form
     (0x03, 0xa7, 0x00): 10,
 }
 
@@ -516,8 +516,14 @@ def insn_len(text, i):
     # and the block is constant. Float multiply alone carries two further bytes,
     # zero in every observation, which may be padding. Half never does.
     opc = b2 & 0x07
-    n = 8 if opc == 6 else 6
-    if (b4 & 0x01) and opc != 6:
+    # The base is 6 for EVERY opcode, fma included, and byte[4] bit 0 is a +2
+    # extension for all of them. fma looked like a base of 8 because every fma
+    # measured happened to carry that bit -- 0x81, 0x83, 0x91 -- so 8 and 6+2
+    # agreed everywhere. `39 07 2e c1 a0 08` has byte[4]=0xa0, bit 0 clear, and
+    # is six bytes; byte[3]=0xc1 there is the immediate 2.0, the same encoding
+    # as a*2.0f, not a register.
+    n = 6
+    if b4 & 0x01:
         n += 2
     if b4 & 0x02:
         n += 4
@@ -575,9 +581,17 @@ class Insn:
         w = self.width
         if w == "f16":
             return f
-        if w == "f32" or self.kind in ("minmax", "unary"):
-            # minmax and unary are 32-bit in every build measured; their fields
-            # are even or odd-with-tag accordingly.
+        if self.kind == "minmax":
+            # byte[2] bit 1 marks 32-bit operands -- float min is 0x1e against
+            # half's 0x1c, float select 0x1f against half's 0x1d. At 16 bit the
+            # field IS the register and must not be masked even.
+            #
+            # Masking it always made half `clamp(a,b,c)` decode as one 12-byte
+            # instruction whose destination happened to match the store, hiding
+            # that it is really max-then-min: the max writes register 3, which
+            # only appears if the field is left alone.
+            return (f & ~1) if (self.raw[2] & 0x02) else f
+        if w == "f32" or self.kind == "unary":
             return f & ~1
         if self.kind == "math":
             if len(self.raw) < 4:

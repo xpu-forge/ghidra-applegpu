@@ -23,6 +23,28 @@ class BuildError(RuntimeError):
     pass
 
 
+_TOOLCHAIN = None
+
+
+def toolchain_available():
+    """Whether a Metal toolchain and GPU are usable here, probed once.
+
+    Callers that would otherwise iterate the whole corpus should check this
+    first: without it, a machine with no toolchain still pays a subprocess
+    launch per shader, and a machine WITH one but no warm cache rebuilds
+    everything -- which turned a test suite that runs in 0.06s into minutes.
+    """
+    global _TOOLCHAIN
+    if _TOOLCHAIN is None:
+        try:
+            r = subprocess.run(["xcrun", "-sdk", "macosx", "metal", "--version"],
+                               capture_output=True, text=True, timeout=30)
+            _TOOLCHAIN = r.returncode == 0
+        except Exception:
+            _TOOLCHAIN = False
+    return _TOOLCHAIN
+
+
 def _run(cmd):
     """Run a toolchain command, or raise BuildError if it is not installed.
 

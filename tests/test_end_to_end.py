@@ -101,6 +101,8 @@ def test_no_length_contradicts_direct_evidence():
     an entry; this makes that a failure rather than a surprise.
     """
     audit = pytest.importorskip("audit")
+    if not shaderbuild.toolchain_available():
+        pytest.skip("no Metal toolchain")
     bad = audit.contradictions()
     assert not bad, "\n".join(
         f"{k[0]} {','.join(hex(x) for x in k[1:])}: table {cur}, direct {want}"
