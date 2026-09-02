@@ -191,6 +191,7 @@ FORM_LEN = {
     (0x03, 0x3c, 0x00): 14,
     (0x03, 0x39, 0x20):  8,
     (0x01, 0x3b, 0x20):  4,
+    (0x02, 0xe7, 0x00):  6,
     (0x02, 0x21, 0x00): 10,
     # Solved by a greedy search that maximises how far the decoder gets
     # before giving up -- a gradient where whole-stream tiling gives none,
@@ -243,7 +244,8 @@ MATH_LEN = {
     (0x07, 0xac):  8,   # int(float(a)) -- a7 07 56 00 02 00 ac 60
     (0x10, 0x10): 12,   # int (a*b)*c -- second multiply, established by dataflow
     (0x10, 0x20): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
-    (0x41, 0x00): 10,   # int ((a+b)+e) + sum -- by whole-stream consistency
+    (0x41, 0x00): 10,
+    (0x81, 0x10): 10,   # int ((a+b)+e) + sum -- by whole-stream consistency
     # Solved by a greedy search that maximises how far the decoder gets
     # before giving up -- a gradient where whole-stream tiling gives none,
     # because these streams are each blocked by three or more unknown
