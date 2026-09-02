@@ -179,15 +179,35 @@ def main():
             for sol in found:
                 support[k][sol[k]] += 1
     print(f"  {solved} streams admit at least one consistent assignment\n")
-    print("  encodings supported in every stream where the form appears:\n")
+    # Many candidate encodings are indistinguishable on this evidence: if the
+    # byte they read is 0 in every witness, raw, halved and tagged all agree.
+    # Group encodings by the source-sets they actually produce, so a form counts
+    # as determined only when one BEHAVIOUR survives, not one spelling of it.
+    witness = collections.defaultdict(list)
+    for _, w in streams:
+        for _, kind, raw in w:
+            if kind in ("load", "store", "end"):
+                continue
+            k = _key(raw)
+            if k:
+                witness[k].append(raw)
+
+    print("  encodings supported in every stream where the form appears,")
+    print("  grouped by the operands they actually produce:\n")
     for k in sorted(support, key=lambda k: -appears[k]):
         best = [e for e, n in support[k].items() if n >= appears[k]]
         if not best:
             continue
-        shown = sorted(best, key=lambda e: (len(e), e))[:3]
-        for e in shown:
-            desc = " + ".join(f"byte[{p}]/{s}" for p, s in e)
-            print(f"    ({k[0]:#04x}, {k[1]:#04x}, {k[2]:#04x})  x{appears[k]:<3} {desc}")
+        groups = collections.defaultdict(list)
+        for e in best:
+            sig = tuple(tuple(_srcs(r, e) or ()) for r in witness[k])
+            groups[sig].append(e)
+        verdict = "DETERMINED" if len(groups) == 1 else f"{len(groups)} behaviours"
+        print(f"    ({k[0]:#04x}, {k[1]:#04x}, {k[2]:#04x})  x{appears[k]:<3} {verdict}")
+        for sig, es in sorted(groups.items(), key=lambda g: -len(g[1]))[:2]:
+            desc = " | ".join(" + ".join(f"byte[{p}]/{sc}" for p, sc in e)
+                              for e in sorted(es, key=lambda e: (len(e), e))[:3])
+            print(f"        {desc}")
     return 0
 
 
