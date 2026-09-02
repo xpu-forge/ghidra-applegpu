@@ -49,18 +49,29 @@ one-to-one on mnemonics):
 - **Derivation harness, separate from the figures above.** The harness in
   [`tools/derive/`](tools/derive/README.md) derives encodings by minimal-pair
   differential compilation — compile two shaders differing in one semantic
-  element, diff the native instruction stream. Over a 534-shader corpus it now frames
-  **534/534 streams (100%)** exactly and dataflow-consistently, with 99.67% of
-  source fields naming a register something wrote.
+  element, diff the native instruction stream. It is measured two ways:
 
-  **That 100% is not an accuracy figure and does not apply to the SLEIGH module
-  above.** It means every stream divides into instructions whose boundaries,
-  destinations and sources are consistent with the dataflow the shader must
-  perform. It is measured against the compiler's own output, not against a
-  reference decoder or the vendor. And it coexists with a large gap: for
-  **949 of 1748 arithmetic instructions (54.3%) the operation is still
-  unnamed**. The framing is established; what most of these instructions
-  compute is not.
+  | | |
+  |---|---|
+  | the 13 genuine Apple M4 binaries in `test/kernels/`, which the derivation never sees | **13/13 framed end to end, 4110/4110 bytes (100%)** |
+  | of those, also dataflow-consistent | **4/13** |
+  | source fields naming a register something wrote | **453/531 (85.3%)** |
+  | the 534 self-compiled shaders | 534/534 framed, 534/534 consistent |
+
+  **What "100%" means here, and what it does not.** Every instruction in every
+  real binary is framed: the stream divides exactly, with nothing left over.
+  That is *not* the same as decoding them correctly, and the 4/13 beside it is
+  the honest counterweight — only four of the thirteen additionally satisfy the
+  dataflow check that every value produced is consumed.
+
+  The framing is corroborated by evidence the decoder cannot manufacture:
+  **17 of 17 branch displacements, written by Apple's compiler, land exactly on
+  instruction boundaries the decoder computed independently.** At a boundary
+  density of 0.125 per byte, that is a 4.5e-16 coincidence. A decoder that
+  merely tiled bytes plausibly would not survive that test.
+
+  **None of this applies to the SLEIGH module above.** The derived tables have
+  not been folded into the grammar, so the G13 figure is unmoved.
 
 A low UNKNOWN count is not evidence of correct decoding, and this module is a
 worked example of why. See [`docs/VALIDATION.md`](docs/VALIDATION.md) for the

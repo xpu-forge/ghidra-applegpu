@@ -212,9 +212,12 @@ measured instead is **internal consistency against the compiler's own output**:
 | | |
 |---|---|
 | corpus | 534 shaders — `float` 142, `half` 142, `int` 125, `uint` 125 |
-| tiles end to end | 534/534 (100%) |
-| fully verified | 534/534 (100%) |
-| sources naming a register something wrote | 3635/3647 (99.67%) |
+| self-compiled corpus, tiles end to end | 534/534 (100%) |
+| self-compiled corpus, fully verified | 534/534 (100%) |
+| **13 real M4 binaries, framed end to end** | **13/13, 4110/4110 bytes (100%)** |
+| **of those, also dataflow-consistent** | **4/13** |
+| sources naming a register something wrote (real binaries) | 453/531 (85.3%) |
+| cross-lane holdout, 340 shaders | 312/340 consistent, 97.7% operands |
 | arithmetic instructions with a known mnemonic | 799/1748 (45.7%) |
 
 **Verified** means: the stream divides into instructions with nothing left
@@ -224,6 +227,18 @@ overwritten. Those are dataflow facts the encoding cannot manufacture — a
 compiler does not emit an instruction whose result nothing consumes.
 
 Three limits on how far that 100% should be read:
+
+0. **Framing is not correctness, and 4/13 is the counterweight to 13/13.**
+   Every real binary now divides exactly into instructions. Only four of the
+   thirteen also pass the check that every value produced is consumed. The
+   residue is partly a limit of the check itself — it requires a value be read
+   by a *later* instruction, which a loop back edge violates by construction —
+   and partly operand layouts that are genuinely not established. Both are
+   real; neither is hidden in the headline.
+
+   The framing rests on evidence independent of the decoder: 17 of 17 branch
+   displacements written by the vendor's compiler land exactly on boundaries
+   the decoder derived, against a boundary density of 0.125 per byte.
 
 1. **It is framing, not naming.** 949 of 1748 arithmetic instructions decode
    with correct boundaries, destination and sources but no mnemonic. The

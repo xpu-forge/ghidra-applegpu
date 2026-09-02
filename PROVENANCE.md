@@ -35,8 +35,8 @@ claim rests on, which rules were rejected *after* they improved the headline
 figure, and which entries rest on evidence thin enough to be flagged in the
 source. Two currently are.
 
-The derivation was carried out on macOS against a real M4
-Max GPU, and its measurements are reproducible from the harness in the repo.
+The derivation was carried out on macOS against a real M4 Max GPU, and its
+measurements are reproducible from the harness in this repository.
 
 ## Validation status
 
@@ -48,7 +48,10 @@ models of the ISA, and no validation whatsoever for G15/G16, whose encoding is
 not publicly modelled.
 
 Separately, and not to be conflated with that figure: the derivation harness
-frames 534/534 of its shader corpus consistently (`docs/VALIDATION.md` §3.4).
+frames all 13 genuine Apple M4 binaries end to end, 4110/4110 bytes, and
+534/534 of its own shader corpus (`docs/VALIDATION.md` §3.4). Only 4 of the 13
+additionally pass the dataflow check, which is stated beside the headline
+rather than below it.
 That is internal consistency against the compiler's own output, not agreement
 with a reference, and it coexists with 54.3% of the arithmetic instructions it
 decodes carrying no mnemonic at all.
