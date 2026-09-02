@@ -29,7 +29,21 @@ device through `MTLBinaryArchive`, which is why this must run on Apple Silicon:
 
     .metal  --xcrun metal-->  .air  --xcrun metallib-->  .metallib
             --generate_binary_archive.swift (real GPU)-->  binary archive
-            --extract_metal_archive.py-->  __TEXT,__compute native bytes
+            --agx_extract.py-->  native instruction bytes
+
+The last step is less obvious than it looks. The archive is a fat container;
+the native slice is `CPU_TYPE_APPLEGPU` (0x1000013), and its `__TEXT,__compute`
+section is **not** instructions -- it is a nested Mach-O, and the code is
+`__TEXT,__text` inside that. Selecting on section name is unsafe, because four
+metadata sections at the nested level are also called `__compute`; the reliable
+test is segment `__TEXT`, section `__text`, with `S_ATTR_PURE_INSTRUCTIONS`.
+
+Getting this wrong is the failure this whole exercise is meant to avoid. The
+outer section is roughly 1700 bytes of container header, load commands and four
+metadata blobs around 120 bytes of actual code, and those blobs vary with the
+program -- so diffs of it look like a restructured program rather than metadata
+noise, and read as a plausible result. `agx_extract.py` raises rather than
+returning nothing, because a silent empty result is how that goes unnoticed.
 
 `minpair.py` drives all of it and diffs the results.
 
@@ -47,6 +61,34 @@ differs between builds.
 rather than a raw byte diff, because the compiler may place the instruction at
 a different offset in the two builds. When the two spans are the same length,
 the changed bit indices are reported directly.
+
+A probe spec needs a `base_substitute`: the value to put in place of the
+placeholder to build the reference shader. The template is not valid Metal on
+its own, so compiling it verbatim fails before any variant is built.
+
+## Reading a result
+
+A **small fixed bit-set** is what you want -- `fadd` against `fmul` moving a
+single bit at a fixed offset is as clean as this method gets, and is the kind
+of fact the provenance trail exists to hold.
+
+A **length change** means the compiler emitted a different number of
+instructions -- `fdiv` expands into a sequence rather than swapping an opcode.
+That is not an encoding fact; tighten the probe or drop that variant.
+
+**Identical output** means the substitution did not survive to the machine
+code. The usual cause is dead-code elimination: if only one of several
+candidate values reaches the expression, the others are removed and the
+survivor is allocated the same register every time. Every value has to stay
+live for a register probe to measure anything.
+
+A **large changed region** is ambiguous, and the ambiguity matters. It can mean
+the compiler restructured the program, in which case the result is worthless;
+or it can mean the probe legitimately changed several instructions at once, as
+varying an operand's width changes the load, the operation and the store
+together. Distinguish them before recording anything: a systematic pattern
+repeating across parallel slots is the second case, scattered unrelated change
+is the first.
 
 ## The provenance trail
 

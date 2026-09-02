@@ -1,7 +1,15 @@
 name: type_width
 claim: >
-  Which bits encode the operand type / width on an arithmetic instruction.
+  Which bits encode operand width on an arithmetic instruction.
+# CAVEAT, stated because the result must be read with it: this cannot isolate
+# the arithmetic alone. Changing the width changes the load, the operation and
+# the store together, so the diff legitimately spans several instructions. A
+# large changed region here is expected and is not evidence of the compiler
+# restructuring the program -- read it as a repeating pattern across parallel
+# slots, and confirm the operation's own field with a narrower probe before
+# recording anything as established.
 placeholder: "SCALAR"
+base_substitute: "float"
 base: |
   #include <metal_stdlib>
   using namespace metal;
@@ -9,10 +17,7 @@ base: |
                     const device SCALAR* a [[buffer(1)]],
                     const device SCALAR* b [[buffer(2)]],
                     uint i [[thread_position_in_grid]]) {
-      out[i] = a[i] + b[i];
+      out[i] = a[i] * b[i];
   }
 variants:
-  - {name: f32,  substitute: "float"}
-  - {name: f16,  substitute: "half"}
-  - {name: i32,  substitute: "int"}
-  - {name: u32,  substitute: "uint"}
+  - {name: f16, substitute: "half"}

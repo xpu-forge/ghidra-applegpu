@@ -34,6 +34,9 @@ import tempfile
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agx_extract import extract_text, ExtractError  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 DERIVED = REPO / "derived"
 PROV = DERIVED / "provenance.jsonl"
@@ -83,16 +86,14 @@ def compile_shader(src: str, name: str, workdir: Path, arch: str) -> Build:
     if r.returncode or not archive.exists():
         return Build(name, src, sha, b"", False, f"archive: {r.stderr.strip()[:400]}")
 
-    out = d / "sections"
-    r = _run([sys.executable, str(REPO / "scripts" / "extract_metal_archive.py"),
-              str(archive), str(out)])
-    if r.returncode:
-        return Build(name, src, sha, b"", False, f"extract: {r.stderr.strip()[:400]}")
-
-    cands = sorted(out.rglob("*compute*")) or sorted(out.rglob("*text*"))
-    if not cands:
-        return Build(name, src, sha, b"", False, "no __compute/__text section found")
-    return Build(name, src, sha, cands[0].read_bytes(), True)
+    # The outer __TEXT,__compute is a nested Mach-O, not instructions; the code
+    # is __TEXT,__text inside it, selected on S_ATTR_PURE_INSTRUCTIONS rather
+    # than on section name (four metadata sections are also called __compute).
+    try:
+        text = extract_text(archive)
+    except ExtractError as e:
+        return Build(name, src, sha, b"", False, f"extract: {e}")
+    return Build(name, src, sha, text, True)
 
 
 # ------------------------------------------------------------------ diffing
@@ -170,15 +171,24 @@ def load_probe(path: Path) -> dict:
 def cmd_probe(args) -> int:
     """Compile a base shader and each variant; diff each against the base."""
     spec = load_probe(Path(args.probe))
-    base_src = spec["base"]
+    # The base template still contains the placeholder, so it is not valid
+    # Metal on its own. It has to be substituted like any other variant --
+    # compiling it verbatim fails at the metal stage every time, on every
+    # machine, before a single variant is built.
+    ref = spec.get("base_substitute")
+    if ref is None:
+        raise SystemExit(
+            f"{args.probe}: spec needs a 'base_substitute' -- the value to put in "
+            f"place of '{spec['placeholder']}' to make the reference shader")
+    base_src = spec["base"].replace(spec["placeholder"], ref)
     results = []
     with tempfile.TemporaryDirectory() as td:
         wd = Path(td)
         base = compile_shader(base_src, "base", wd, args.arch)
         if not base.ok:
-            print(f"  BASE FAILED: {base.error}")
+            print(f"  BASE FAILED ({spec['placeholder']} -> {ref!r}): {base.error}")
             return 2
-        print(f"  base: {len(base.text)} bytes of native code")
+        print(f"  base [{spec['placeholder']} -> {ref}]: {len(base.text)} bytes native")
         for v in spec["variants"]:
             src = base_src.replace(spec["placeholder"], v["substitute"])
             b = compile_shader(src, v["name"], wd, args.arch)

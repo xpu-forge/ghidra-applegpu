@@ -1,0 +1,24 @@
+name: fsub_form
+claim: >
+  Whether subtraction is a distinct opcode or an add with a negated source,
+  and whether the two source operands swap position.
+# The reference decode of a-b showed bytes 0 and 2 of the region exchanging
+# values against a+b, plus one further bit moving. That is the signature of
+# operand order plus a source modifier rather than a separate opcode, so this
+# probe separates the two: b-a against a-b isolates operand order alone, and
+# a+(-b) against a-b isolates the negate.
+placeholder: "EXPR"
+base_substitute: "a[i] - b[i]"
+base: |
+  #include <metal_stdlib>
+  using namespace metal;
+  kernel void probe(device float* out [[buffer(0)]],
+                    const device float* a [[buffer(1)]],
+                    const device float* b [[buffer(2)]],
+                    uint i [[thread_position_in_grid]]) {
+      out[i] = EXPR;
+  }
+variants:
+  - {name: swapped_operands, substitute: "b[i] - a[i]"}
+  - {name: add_negated_b,    substitute: "a[i] + (-b[i])"}
+  - {name: plain_add,        substitute: "a[i] + b[i]"}

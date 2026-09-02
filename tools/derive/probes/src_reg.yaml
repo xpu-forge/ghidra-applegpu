@@ -1,22 +1,29 @@
 name: src_reg
 claim: >
-  Which bits carry a source register number, and in what order the operands sit.
-# Varying which buffer feeds the second operand changes only which register the
-# instruction reads, so the bits that move are the source-register field.
+  Which bits carry the second source register number of an add.
+# The previous form was void: only one of the candidate values survived into
+# the expression, so dead-code elimination removed the others and the survivor
+# was allocated the same physical register every time. Nothing varied.
+#
+# Here every value is consumed by the second output regardless of which one the
+# first add reads, so none can be eliminated and the substitution genuinely
+# changes which register the add sources.
 placeholder: "SECOND"
+base_substitute: "v1"
 base: |
   #include <metal_stdlib>
   using namespace metal;
-  kernel void probe(device float* out [[buffer(0)]],
-                    const device float* a [[buffer(1)]],
-                    const device float* b [[buffer(2)]],
-                    const device float* c [[buffer(3)]],
-                    const device float* d [[buffer(4)]],
+  kernel void probe(device float* out  [[buffer(0)]],
+                    device float* out2 [[buffer(1)]],
+                    const device float* a [[buffer(2)]],
+                    const device float* b [[buffer(3)]],
+                    const device float* c [[buffer(4)]],
+                    const device float* d [[buffer(5)]],
                     uint i [[thread_position_in_grid]]) {
       float v0 = a[i]; float v1 = b[i]; float v2 = c[i]; float v3 = d[i];
-      out[i] = v0 + SECOND;
+      out[i]  = v0 + SECOND;
+      out2[i] = v1 * v2 * v3;
   }
 variants:
-  - {name: src_v1, substitute: "v1"}
   - {name: src_v2, substitute: "v2"}
   - {name: src_v3, substitute: "v3"}

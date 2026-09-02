@@ -1,10 +1,14 @@
 name: alu_op
 claim: >
-  Which bits select the ALU operation, for 32-bit float arithmetic.
-# Everything is read from and written to device memory so the compiler cannot
-# fold the operation away or hoist it; the only thing that varies between
-# builds is the operator itself.
+  Which bits select the ALU operation for 32-bit float arithmetic.
+# Everything is read from and written to device memory so the operation cannot
+# be folded or hoisted; the operator is the only thing that varies.
+#
+# fdiv is deliberately absent: it expands into a multi-instruction sequence
+# rather than swapping one opcode, so it tells us nothing about an opcode field
+# and only produces a length change. It needs its own probe.
 placeholder: "OPERATION"
+base_substitute: "+"
 base: |
   #include <metal_stdlib>
   using namespace metal;
@@ -15,7 +19,5 @@ base: |
       out[i] = a[i] OPERATION b[i];
   }
 variants:
-  - {name: fadd, substitute: "+"}
-  - {name: fsub, substitute: "-"}
   - {name: fmul, substitute: "*"}
-  - {name: fdiv, substitute: "/"}
+  - {name: fsub, substitute: "-"}
