@@ -692,7 +692,13 @@ class Insn:
             # second operand is register 03, so byte[3] is not a source there.
             # byte[4] bit 4 marks the half form, and it refuses rather than
             # reporting the first operand twice.
-            if self.raw[4] & 0x10:
+            if self.raw[2] in (0x1C, 0x1E) and self.raw[4] & 0x10:
+                # byte[4] bit 4 marks the half form, but only within the
+                # min/max byte[2] values it was measured on. Testing bit 4
+                # alone also caught byte[4]=0x54 in integer forms, which sent
+                # them down this path and reported an adjacent pair that is not
+                # there.
+                #
                 # At f16 this form names ONE register and operates on it and
                 # the next: min(a,b) with a in 02 and b in 03 encodes byte[1]=02
                 # and byte[3]=02, and the compiler always places the pair
