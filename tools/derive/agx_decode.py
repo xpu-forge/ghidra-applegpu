@@ -9,8 +9,13 @@ known is consumed exactly, with no leftover bytes, across eight builds at three
 lengths.
 
     0x67 / 0xe7   load / store    14 bytes
-    0x09 / 0x29   ALU              6 bytes, or 8 when (opcode & 0x0f) == 0x0e
+    xxxx1001      ALU              6 bytes, or 8 when (byte[2] & 0x0f) == 0x0e
     0x0e          end              4 bytes
+
+An ALU instruction is any byte whose LOW NIBBLE is 9; the high nibble is the
+destination register. Treating 0x09 and 0x29 as the only two ALU starts is what
+made this decoder fail under register pressure -- byte[0] walks 09, 29, 39, 49,
+59, 69, and that progression is the destination climbing, not an unknown form.
 
 This covers the shapes tested, not the ISA. byte[0] is also seen as 0x02
 (min/max, which has its own layout and puts its selector in byte[4]), and at
@@ -31,6 +36,16 @@ Fields:
               bit 4   source 1 is its last use
               bit 5   result feeds another ALU rather than the store
     alu[5]    bit 3 negates source 1 (6-byte form)
+    alu[0]    >> 4, doubled = destination register field; low nibble 9 = ALU
+
+The destination rule is confirmed for destinations 00 and 04 against two
+independent sources of truth -- the store's source field for a final ALU, and a
+consumer's source selector for a chained one. Higher values are extrapolated
+from a monotonic register-pressure series and have NOT been measured directly.
+
+The 8-byte FMA operand layout is NOT established. bytes [4] and [5] behave as a
+source in one build and not another (81 masks to a real selector, 91 masks to
+0x10 and matches no load), so the third operand's position is open.
 
 A source selector equals the destination field of the load that produced it,
 with bit 0 set -- which is what makes an operand traceable back to a named
@@ -41,7 +56,7 @@ by a probe built to confirm it.
 """
 
 LOAD, STORE, END = 0x67, 0xe7, 0x0e
-ALU_STARTS = (0x09, 0x29)
+ALU_LOW_NIBBLE = 0x09
 OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
 
 
@@ -54,6 +69,15 @@ class Insn:
         return self.raw[2] & 0x07 if self.kind == "alu" else None
 
     @property
+    def dest(self):
+        """Destination register field, or None.
+
+        Measured for 00 and 04; higher values follow the same rule in a
+        monotonic pressure series but were not confirmed against ground truth.
+        """
+        return (self.raw[0] >> 4) * 2 if self.kind == "alu" else None
+
+    @property
     def mnemonic(self):
         if self.kind != "alu":
             return self.kind
@@ -61,7 +85,13 @@ class Insn:
 
     @property
     def srcs(self):
-        """((selector, live_after), ...) -- selector matches a load's dest."""
+        """((selector, live_after), ...) -- selector matches a load's dest.
+
+        Only the two 6-byte-form sources. An 8-byte FMA has a third operand
+        whose position is not established, so it is deliberately not reported
+        rather than guessed at: reading bytes [4]/[5] as a source is correct in
+        one observed build and wrong in another.
+        """
         if self.kind != "alu":
             return ()
         return tuple((b & 0x7E, bool(b & 0x80)) for b in (self.raw[1], self.raw[3]))
@@ -81,7 +111,8 @@ class Insn:
         return bool(self.raw[5] & 0x08) if self.kind == "alu" and len(self.raw) == 6 else False
 
     def __repr__(self):
-        return f"<{self.mnemonic}@{self.off} {self.raw.hex(' ')}>"
+        d = "" if self.dest is None else f" ->{self.dest:02x}"
+        return f"<{self.mnemonic}@{self.off}{d} {self.raw.hex(' ')}>"
 
 
 def decode(text, start=64):
@@ -103,7 +134,7 @@ def decode(text, start=64):
             n, k = 14, "store"
         elif b == END:
             n, k = 4, "end"
-        elif b in ALU_STARTS:
+        elif (b & 0x0F) == ALU_LOW_NIBBLE:
             n, k = (8 if (text[i + 2] & 0x0F) == 0x0E else 6), "alu"
         else:
             raise ValueError(f"unrecognised instruction byte 0x{b:02x} at {i}")

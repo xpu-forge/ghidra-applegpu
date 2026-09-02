@@ -132,12 +132,16 @@ side checker.
 across eight builds at three lengths:
 
     0x67 / 0xe7   load / store   14 bytes
-    0x09 / 0x29   ALU             6 bytes, or 8 when (byte[2] & 0x0f) == 0x0e
+    xxxx1001      ALU             6 bytes, or 8 when (byte[2] & 0x0f) == 0x0e
     0x0e          end             4 bytes
 
-This describes the shapes tested, not the ISA. byte[0] also takes 0x02, which
-has its own layout, and at least one further form exists -- `(a+b)*(c+d)` fails
-on an unrecognised 0x54.
+An ALU instruction is any byte whose **low nibble is 9**. An earlier version of
+this file listed 0x09 and 0x29 as the two ALU starts, which is why the decoder
+failed under register pressure: byte[0] walks 09, 29, 39, 49, 59, 69, and that
+progression is the destination register climbing rather than an unknown form.
+
+Two forms remain outside this: the 0x02 class (min/max), and an unidentified
+0x54 seen at offset 142 in `(a+b)*(c+d)` and 148 in a longer shape.
 
 **Source operands.** `selector = src & 0x7e`; bit 0 is a register tag and
 **bit 7 marks an operand still live after the instruction**. The bit follows
@@ -181,14 +185,48 @@ already had to correct once for fmul.
 not the raw buffer index. `buffer(3)`/`buffer(4)` still yield slots `01`/`02`;
 binding `a` to `buffer(2)` and `b` to `buffer(1)` yields `02`/`01`.
 
+**ALU destination is `(byte[0] >> 4) * 2`**, with the low nibble identifying
+the ALU class. Confirmed for destinations `00` and `04` against two independent
+sources of truth -- the store's source field for a final ALU, and a consumer's
+source selector for a chained one. Higher values follow the same rule through a
+monotonic register-pressure series but have **not** been measured directly, and
+the rule is recorded with that boundary rather than as general.
+
+## A limit of the method
+
+Compiler-differential RE can establish **where a field is**, because one
+semantic change forces one encoding change and the compiler has no choice but
+to emit it. It cannot densely **label** a field whose values the compiler
+chooses, because observing a different value means perturbing the program, and
+the compiler answers by restructuring it.
+
+Register allocation is on the wrong side of that line, and this was measured
+rather than assumed. In the cleanest shape available -- a temporary consumed by
+a 6-byte multiply, with a second output holding chosen inputs live -- only 1 of
+7 variants isolated the temporary at all. The temporary almost always reuses a
+register some load also wrote, so "the source no load produced" identifies
+nothing. Raising pressure to exhaust the low registers fails for a second
+reason: every shape that raises pressure also gets reassociated or fused, so
+the producer/consumer pair being held fixed stops existing.
+
+This is the same wall the withdrawn `src_reg` probe hit, and it is one finding
+rather than two. `probes/README_src_reg.md` records the earlier half of it.
+
+Where a field's values are chosen by the *hardware encoding* rather than by the
+compiler -- an opcode, a modifier, a width -- the method works cleanly. Where
+they are an allocator's output, it establishes the field's position and then
+stops, and correlation against a decoded corpus is the technique that carries
+on from there.
+
 ## Not established
 
-**The ALU destination field.** Refuted twice. byte[4] does not track it: in
-`(a+b)*c` the temporary lands in selector `00` and byte[4] is `00`, but in
-`((a+b)*c)+a` the temporary lands in selector `04` while byte[4] is still `00`.
-An inference pass that appeared to find it was itself wrong -- it masked
-sources with `~1` instead of `0x7e`, so it was reporting source fields carrying
-the liveness bit as destinations.
+**The 8-byte FMA operand layout.** The third operand's position is open. Bytes
+[4] and [5] behave as a source in one build and not another -- `81` masks to a
+real selector, `91` masks to `0x10` and matches no load -- so the decoder
+deliberately reports only the two 6-byte-form sources rather than guessing. A
+validation run that scored 10/11 was in fact 11/11: the single mismatch came
+from using that unestablished layout as ground truth, not from the rule under
+test.
 
 **`a+a` is not usable as a probe.** The compiler strength-reduces it to an
 immediate form (106 bytes, opcode `15`), so it never emits a two-register add.
