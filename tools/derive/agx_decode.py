@@ -333,7 +333,10 @@ IMMEDIATE_FORMS = (0x14, 0x15)
 # live, so "names a written register" does not catch it; only the whole-stream
 # dataflow check does. byte[1]=0x04 is therefore excluded rather than reported
 # wrongly, and the gap is visible in coverage instead of hidden in a pass.
-MATH_SRC_UNKNOWN = (0x04,)
+# Empty: byte[1]=0x04 (pow) was excluded because its final operation reads
+# register 8 where halving byte[5] gave 4. The three-slot model reads it from
+# slot@50 and gets 8, so the exclusion is no longer needed.
+MATH_SRC_UNKNOWN = ()
 
 # byte[6] values whose form reads its own destination -- `int a+b` has dest 00,
 # where a was loaded, and byte[5]/2 = 04, where b was, so it is dst = dst OP src.
@@ -350,31 +353,29 @@ MATH_SRC_UNKNOWN = (0x04,)
 # required register) pair containing no hypothesis. Each entry predicts the
 # required register in EVERY witness; forms where nothing predicts it are
 # absent rather than guessed.
-# Keyed (byte[1], byte[2], byte[4], byte[6]) -- byte[1] is a form selector here,
-# the same field that keys MATH_LEN, so distinguishing on it separates forms
-# rather than operands.
-EXTRA_SRC = {
-    (0x11, 0x54, 0x03, 0x20): (1, 2),   # byte[1] halved
-}
-# Withdrawn: (0x9f, 0x54, 0x03) -> byte[7] halved. It predicted the required
-# register in all 10 labelled cases but names a written register only 83% of
-# the time overall, and the valid and invalid uses separate only on byte[3],
-# which is an operand field -- keying on it would be fitting the operand, not
-# finding the form. Below the bar already applied to byte[1] (74%) and the
-# load-operand idea, so it is not kept.
+# Removed, superseded by the three-slot model above and recorded here because
+# each looked well-measured:
+#
+#   MATH_SRC_B4      byte[4] doubled as a second source. 100% valid on a
+#                    six-form whitelist -- but byte[4] is 2 or 3 there, forcing
+#                    the result into {4, 6}, registers live in nearly every
+#                    stream. Across all integer arithmetic it is 85%.
+#   MATH_ACCUMULATES byte[3] as an implicit accumulate source. byte[3] is one
+#                    of slot@41 or slot@50 in 98% of cases, which is why "the
+#                    destination is already written" measured 636/638 -- it was
+#                    reading the real fields indirectly.
+#   EXTRA_SRC        byte[1] halved on one form. 100% on 20 instances, and
+#                    subsumed.
+#
+# Adding any of them back on top of the slots leaves the verified count
+# unchanged, which is what identifies them as shadows rather than fields.
+
+MATH_SELECTOR_B6 = frozenset((0x02, 0x08, 0x4E, 0x5C))
 
 # Class-2 byte[2] values whose byte[9] holds a register rather than a buffer
 # pointer, measured on whether it names something written: 0x09, 0x0f, 0x24 and
 # 0x9f are 100%, against 22% for 0x07 and 0% for 0x1f.
 CLASS2_BYTE9_SRC = frozenset((0x09, 0x0F, 0x24, 0x9F))
-
-# (byte[1], byte[6]) forms whose byte[5] is a raw register field rather than a
-# halved one.
-# Withdrawn: (0x01, 0x08) read raw. Halved scores 75% there against raw's 100%
-# on "names a written register", which looks decisive -- but adopting it DROPS
-# whole-stream consistency by two streams. Local validity is necessary and not
-# sufficient; it passed pow too. Empty rather than wrong.
-MATH_SRC_RAW = frozenset()
 
 # Class-3 byte[2] values that carry a SECOND source in byte[3]. The rest --
 # fabs, negate, and the variable shift -- carry one, and reading byte[3] as an
@@ -746,51 +747,37 @@ class Insn:
             if len(self.raw) < 7:
                 return None
             if self.raw[1] in MATH_SRC_UNKNOWN:
-                # The doubling rule was measured on the rounding, rsqrt, exp2
-                # and sqrt families. It is NOT universal: pow's final operation
-                # is `2f 04 54 00 02 08 ...` and reads register 8, where
-                # halving byte[5] gives 4. Refuse rather than name the wrong
-                # register -- a plausible wrong operand is worse than a gap.
                 return None
-            # Class 0xf reads its DESTINATION as an implicit operand as well as
-            # byte[5]: `int a+b` has dest 00 (where a was loaded) and byte[5]/2
-            # = 04 (where b was), so it is dst = dst OP src. Without the
-            # implicit read, a temporary feeding one of these looks unread and
-            # the whole stream is judged inconsistent.
+            # THREE source slots, 7 bits each, spaced 9 bits apart in the
+            # little-endian instruction word at bit offsets 41, 50 and 59:
             #
-            # Class 0xf holds its explicit source in byte[5], DOUBLED. Confirmed
-            # 6/6 against the producing instruction's destination, over source
-            # fields 00, 04, 06 and 0a -- byte[5] read 00, 08, 0c and 14.
-            # Why it is scaled here and not elsewhere is not established.
-            # byte[5] is halved on every class-7 form measured except one:
-            # (byte[1], byte[6]) == (0x01, 0x08), from the half conversions,
-            # where halved scores 75% and raw 100%. Every other form is 100%
-            # halved and 0-93% raw, so this is a genuine exception rather than
-            # the rule being wrong.
-            raw5 = self.raw[5] if (self.raw[1], self.raw[6]) in MATH_SRC_RAW \
-                else self.raw[5] // 2
-            src = [(raw5, False)]
-            key = (self.raw[1], self.raw[2], self.raw[4], self.raw[6])
-            if key in EXTRA_SRC:
-                pos, div = EXTRA_SRC[key]
-                if pos < len(self.raw):
-                    src.append((self.raw[pos] // div, False))
-            if (self.raw[2], self.raw[4], self.raw[6]) in MATH_SRC_B4:
-                src.append(((self.raw[4] * 2) & 0xFF, False))
-            if self.raw[6] in MATH_ACCUMULATES:
-                # Integer arithmetic in this class accumulates into its
-                # destination: `int a+b` has dest 00, where a was loaded, and
-                # byte[5]/2 = 04, where b was. The float families do not --
-                # floor's source was verified 6/6 as byte[5]/2 alone, and its
-                # destination is a register it only writes. byte[6] separates
-                # them: the float families carry 0x8a, 0x8e, 0x92, 0xac or 0xb0,
-                # the integer ones 0x00 through 0x20.
-                src.append((self.raw[3], False))
-            return tuple(src)
-        if self.kind in ("minmax", "unary") and len(self.raw) < 5:
-            # A candidate tiling can hand this a short slice; refuse rather
-            # than index past the end and report a field that is not there.
-            return None
+            #   slot@41  byte[5] >> 1
+            #   slot@50  (byte[6] >> 2) | ((byte[7] & 1) << 6)
+            #   slot@59  (byte[7] >> 3) | ((byte[8] & 3) << 5)      12-byte only
+            #
+            # The 9-bit spacing is what makes this one field rather than three:
+            # the >>1 / >>2 / >>3 scalings, which looked like three unrelated
+            # ad-hoc rules, fall out of a single geometry. The destination stays
+            # byte[3].
+            #
+            # In `int ((a*b) - c) - d` the second instruction is
+            # `1f 10 54 00 02 08 00 40 d0 2f 2a 00`, and the slots read 04, 00
+            # and 08 -- b, a and the c+d temporary. Register 08 is precisely
+            # what nothing appeared to read.
+            #
+            # This SUPERSEDES three earlier rules, which were shadows of it:
+            # byte[4] doubled (100% only on a six-form whitelist where
+            # byte[4] in {2,3} forces the result into {4,6}, registers live in
+            # nearly every stream; 85% across all integer arithmetic), byte[3]
+            # as an implicit accumulate source (byte[3] is one of slot@41 or
+            # slot@50 in 98% of cases, which is why "the destination is already
+            # written" measured 636/638), and the byte[1]-halved extra source.
+            out = [(self.raw[5] >> 1, False)]
+            if self.raw[6] < 0x80 and self.raw[6] not in MATH_SELECTOR_B6:
+                out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
+            if len(self.raw) >= 12:
+                out.append((((self.raw[7] >> 3) | ((self.raw[8] & 3) << 5)), False))
+            return tuple(out)
         if self.kind == "minmax":
             if len(self.raw) < 6:
                 return None
