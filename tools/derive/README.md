@@ -398,74 +398,57 @@ of directness:
 
 ## Where it stands
 
-Against the 462-shader corpus:
+Against a 534-shader corpus spanning `float`, `half`, `int` and `uint`:
 
 | | |
 |---|---|
-| tiles end to end | **95.2%** |
-| fully verified | **80.5%** |
+| tiles end to end | **96.1%** |
+| fully verified | **89.3%** |
+| sources naming a register something wrote | **98.4%** |
 
-Verified is the stricter of the two and the one that matters: a stream can tile
-and still name the wrong registers.
+Verified is the one that matters: a stream can tile and still name the wrong
+registers. The third figure is the sharpest correctness signal available -- a
+real source field names a live register essentially always, so anything much
+below 100% is a rule that is partly wrong.
 
-### Known gaps, largest first
+### What the numbers cost
 
-**`(a < b) ? c : d` compiles to an address select, not two loads.** The
-comparison picks which buffer to read and a single load fetches from it:
+Several rules were rejected *after* they raised the headline figure, because
+they failed that third check:
 
-    96  minmax  02 83 07 87 22 0c 03 c0 20 10   dest=00
-    106 minmax  12 03 1f 07 22 0e 03 00 20 12   dest=02
-    116 load    67 00 44 00 00 02 20 00 51 05 00 40 66 00
-    130 store   <- 00
+| candidate | raised coverage by | names a written register | kept? |
+|---|---|---|---|
+| class 7's second source in `byte[4]`, doubled | +26 builds | 100% on six forms | yes, whitelisted |
+| half min/max as an adjacent register pair | +6 builds | 100% | yes |
+| `byte[1]` as class 7's second source | +8 builds | 74% | no |
+| an extra source at `byte[7]` | +8 builds | 83% | no |
+| a load operand at `byte[8]`/`byte[9]` | 0 | — | no |
 
-Both comparison results have to reach that load somehow, so their destinations
-look unread and the stream is judged inconsistent even though the decode is
-plausibly right. Roughly 50 builds fail this way.
+The pattern is that adding *any* plausible source makes an otherwise-unread
+destination look read, so coverage improves whether or not the claim is true.
+Only the third column distinguishes them.
 
-**Class 7's second source is not found.** Integer arithmetic here reads two
-registers -- `int (a-b)-c` must read `a` at `00` and `b` at `04` -- and only one
-explicit source field is known (`byte[5]`, halved). The missing operand is the
-largest single cause of inconsistent streams.
+### Two checks that had to be fixed rather than satisfied
 
-*Tested and rejected:* that `byte[1]` carries it. It looks compelling on one
-instruction (`byte[1]=0x01`, halved, is exactly the missing `0x00`) and adding
-it raises the verified count by 8 builds. But across all 426 class-7
-instructions `byte[1]//2` names a register something wrote only **72%** of the
-time, where a real source field would be ~100%; `&0x7e` manages 45% and raw
-16%. The gain is partly an artifact -- adding any plausible source makes an
-otherwise-unread destination look read -- so it was not adopted. `byte[1]` is
-more likely a form selector, which is consistent with it keying the length
-table.
+The last writer before a store need not be an ALU instruction --
+`(a < b) ? c : d` compiles to an address select, where the comparisons pick a
+buffer and a *load* produces the stored value. Requiring the final ALU
+destination to match failed 14 streams on a correct decode.
 
-*Tested and rejected:* that the load carries the missing operand in `byte[8]`
-or `byte[9]`, the only load bytes that vary. Counting either, both, raw, tagged
-or halved as a load source changes the verified count by zero. Whatever
-connects the comparison to the load, it is not a register named in the load --
-so this remains an open question rather than the diagnosis it looked like.
+And a length search that optimises a whole-corpus score will happily overwrite
+a form whose length is known exactly. It did, twice. `tools/derive/audit.py`
+now reports any table entry contradicted by a single-instruction body and a
+test asserts there are none: **direct evidence outranks an aggregate score.**
 
-**`pow`'s family does not halve `byte[5]`.** Its final operation reads register
-8 where the rule gives 4, and 4 is also live, so only the whole-stream check
-catches it. `byte[1]=0x04` is excluded and reported as a gap rather than
-decoded wrongly.
+### Known gaps
 
-**Around 22 builds do not tile**, needing form lengths that neither the
-single-instruction, tail nor dataflow method has determined -- mostly integer
-division and the deeper multiply chains.
-
-### What automated inference reached, and where it stopped
-
-Length inference converged: the dataflow filter determines a length whenever a
-stream admits one consistent tiling, and the remaining non-tiling streams admit
-none.
-
-Operand inference did **not** converge, and the reason is worth recording.
-Searching source positions jointly over the unverified forms in each stream,
-50 of 114 inconsistent streams admit a consistent assignment -- but grouping
-the survivors by the operands they actually produce leaves 30-odd distinct
-behaviours for the most common form. Too many encodings agree on the evidence
-available, mostly because the byte they read is 0 in every witness, where raw,
-halved and tagged cannot be told apart. Operand layouts need per-form
-experiments of the kind that established the arithmetic classes, not search.
+- **~21 streams do not tile.** Deep expressions under register pressure, where
+  three or more unknown forms coincide.
+- **`pow`'s family.** Its final operation reads register 8 where halving
+  `byte[5]` gives 4 -- and 4 is also live, so only the whole-stream check sees
+  it. Reported as a gap rather than decoded wrongly.
+- **~34 streams tile but are inconsistent**, mostly forms whose second operand
+  field is still unidentified.
 
 ## Uniqueness is not correctness
 
