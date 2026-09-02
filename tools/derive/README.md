@@ -365,6 +365,37 @@ Whole-stream decoding, both widths, including class-`0xf` builds: **142/142**
 end to end, **142/142** final destinations against the store, **242/242**
 chained destinations read by a later instruction.
 
+## Measuring coverage
+
+`tools/derive/coverage.py` compiles a corpus of 168 shaders across `float`,
+`half`, `int` and `uint`, decodes each, and groups what fails. The grouped
+failure list is the worklist; the number on its own is not the point.
+
+A build counts as **verified** only if it decodes end to end AND the last
+instruction's destination is the register the store reads AND every
+intermediate destination is read by a later instruction. Those are dataflow
+facts the encoding cannot manufacture.
+
+That strictness is not decoration. Tiling alone establishes nothing here:
+`classify()` accepts 5 of the 8 possible low-three-bit values, so most bytes
+look like a valid instruction start, and a tiler with free lengths fits almost
+anything. Tried once without the semantic filter over these 168 streams, it
+"learned" 97 forms and reported 104 unique tilings, every one unsupported.
+
+The same weakness shows up one level down. "Does this source name a register
+something wrote?" passes for `pow`, whose final operation reads register 8
+where the rule gives 4 -- and register 4 is also live. Only the whole-stream
+check catches it.
+
+Three tools feed the table, in increasing order of reach and decreasing order
+of directness:
+
+| tool | method | reaches |
+|---|---|---|
+| `harvest.py` singles | body between the loads and the store is ONE instruction, so its length is its byte count | forms that occur alone |
+| `harvest.py` tails | decoding stalls with a remainder that is one instruction, checked against the store | forms that never occur alone |
+| `infer.py` | enumerate tilings, keep only the semantically consistent ones, report a length only if it is the single survivor | forms that occur only mid-stream |
+
 ## Uniqueness is not correctness
 
 Two failure modes, one level apart, and the second is the one that bites.
