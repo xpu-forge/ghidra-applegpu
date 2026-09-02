@@ -795,7 +795,15 @@ class Insn:
             # slot@50 in 98% of cases, which is why "the destination is already
             # written" measured 636/638), and the byte[1]-halved extra source.
             out = [(self.raw[5] >> 1, False)]
-            if self.raw[6] < 0x80 and self.raw[6] not in MATH_SELECTOR_B6:
+            b6 = self.raw[6]
+            # 0x08 in byte[6] is a selector only alongside byte[4]==0x03. In
+            # half `pow` the closing exp2 has byte[4]==0x02 and byte[6]==0x08,
+            # which decodes to register 2 -- the destination of the preceding
+            # instruction, otherwise read by nothing. Gaining the stream by
+            # dropping 0x08 from the set outright costs two valid operands;
+            # gated on byte[4] it costs none.
+            selector = b6 in MATH_SELECTOR_B6 and not (b6 == 0x08 and self.raw[4] != 0x03)
+            if b6 < 0x80 and not selector:
                 out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
             if len(self.raw) >= 12:
                 out.append((((self.raw[7] >> 3) | ((self.raw[8] & 3) << 5)), False))
