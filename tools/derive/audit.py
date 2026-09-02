@@ -7,6 +7,7 @@ That happened twice. This makes it detectable rather than a surprise.
 
 Run:  python3 tools/derive/audit.py     (exit 1 if any entry is contradicted)
 """
+
 import collections
 import sys
 import tempfile
@@ -30,7 +31,9 @@ def direct_evidence():
         for ty, expr in shaders:
             nbuf = 8 if "h[idx]" in expr else 4
             try:
-                text = build(corpus.kernel(ty, expr, nbuf), f"a{abs(hash(expr)) % 99999}", td)
+                text = build(
+                    corpus.kernel(ty, expr, nbuf), f"a{abs(hash(expr)) % 99999}", td
+                )
             except BuildError:
                 continue
             _, body, store = split(text)
@@ -72,7 +75,9 @@ def main():
     bad = contradictions()
     for key, cur, want, n in bad:
         ks = ",".join(f"{x:#04x}" for x in key[1:])
-        print(f"  {key[0]} {ks}: table says {cur}, direct evidence says {want} ({n} witness)")
+        print(
+            f"  {key[0]} {ks}: table says {cur}, direct evidence says {want} ({n} witness)"
+        )
     print(f"  {len(bad)} contradiction(s)")
     return 1 if bad else 0
 

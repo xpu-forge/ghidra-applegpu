@@ -8,6 +8,7 @@ with dimension, LOD mode, and format information.
 Usage:
     python3 texture_analysis.py <shader.bin>
 """
+
 import sys
 import struct
 from collections import Counter
@@ -32,7 +33,7 @@ def analyze_textures(data):
     offset = 0
 
     while offset < len(data) - 1:
-        word = struct.unpack_from('<H', data, offset)[0]
+        word = struct.unpack_from("<H", data, offset)[0]
         opc = word & 0xFF
 
         if opc in TEX_OPS:
@@ -46,7 +47,7 @@ def analyze_textures(data):
                 dim_str = DIM_NAMES[dim] if dim < len(DIM_NAMES) else f"dim{dim}"
 
                 if opc in (0x31, 0x71) and offset + 4 <= len(data):
-                    word2 = struct.unpack_from('<H', data, offset + 2)[0]
+                    word2 = struct.unpack_from("<H", data, offset + 2)[0]
                     lod = (word2 >> 10) & 0x3
                     lod_str = LOD_NAMES[lod] if lod < len(LOD_NAMES) else f"lod{lod}"
 
@@ -62,7 +63,7 @@ if __name__ == "__main__":
         print(__doc__)
         sys.exit(1)
 
-    with open(sys.argv[1], 'rb') as f:
+    with open(sys.argv[1], "rb") as f:
         data = f.read()
 
     ops, details = analyze_textures(data)

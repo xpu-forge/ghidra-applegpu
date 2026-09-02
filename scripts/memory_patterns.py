@@ -8,6 +8,7 @@ operations. Reports access pattern statistics.
 Usage:
     python3 memory_patterns.py <shader.bin>
 """
+
 import sys
 import struct
 from collections import Counter
@@ -39,7 +40,7 @@ def analyze_memory(data):
     offset = 0
 
     while offset < len(data) - 1:
-        word = struct.unpack_from('<H', data, offset)[0]
+        word = struct.unpack_from("<H", data, offset)[0]
         opc = word & 0xFF
 
         if opc in MEM_OPS:
@@ -65,7 +66,7 @@ if __name__ == "__main__":
         print(__doc__)
         sys.exit(1)
 
-    with open(sys.argv[1], 'rb') as f:
+    with open(sys.argv[1], "rb") as f:
         data = f.read()
 
     ops, details = analyze_memory(data)
@@ -78,8 +79,11 @@ if __name__ == "__main__":
     global_ops = sum(v for k, v in ops.items() if k.startswith("device"))
     local_ops = sum(v for k, v in ops.items() if k.startswith("local"))
     stack_ops = sum(v for k, v in ops.items() if k.startswith("stack"))
-    tex_ops = sum(v for k, v in ops.items() if k.startswith("texture") or
-                  k in ("image_write", "ld_tile", "st_tile"))
+    tex_ops = sum(
+        v
+        for k, v in ops.items()
+        if k.startswith("texture") or k in ("image_write", "ld_tile", "st_tile")
+    )
     atomic_ops = sum(v for k, v in ops.items() if "atomic" in k)
 
     print(f"  Global (device):  {global_ops:5d}")

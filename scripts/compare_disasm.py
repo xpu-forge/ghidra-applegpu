@@ -6,6 +6,7 @@ Usage:
     python3 compare_disasm.py <ghidra_output.txt> <applegpu_output.txt>
     python3 compare_disasm.py --generate <shader.bin>  # generate applegpu.py output
 """
+
 import sys
 import re
 import subprocess
@@ -14,11 +15,11 @@ import subprocess
 def parse_disasm_line(line):
     """Parse a disassembly line into (address, mnemonic, operands)."""
     line = line.strip()
-    if not line or line.startswith('#') or line.startswith(';'):
+    if not line or line.startswith("#") or line.startswith(";"):
         return None
 
     # Try address: mnemonic operands format
-    m = re.match(r'(?:0x)?([0-9a-fA-F]+)[:\s]+(\S+)\s*(.*)', line)
+    m = re.match(r"(?:0x)?([0-9a-fA-F]+)[:\s]+(\S+)\s*(.*)", line)
     if m:
         return (int(m.group(1), 16), m.group(2).lower(), m.group(3).strip())
 
@@ -28,11 +29,11 @@ def parse_disasm_line(line):
 def normalize_mnemonic(mnem):
     """Normalize mnemonic for comparison (strip suffixes, aliases)."""
     # Strip type suffixes
-    mnem = re.sub(r'\.(f32|f16|i32|i16|u32|u16|sat)$', '', mnem)
+    mnem = re.sub(r"\.(f32|f16|i32|i16|u32|u16|sat)$", "", mnem)
     # Normalize aliases
     aliases = {
-        'isub': 'iadd',
-        'imsub': 'imad',
+        "isub": "iadd",
+        "imsub": "imad",
     }
     return aliases.get(mnem, mnem)
 
@@ -40,7 +41,9 @@ def normalize_mnemonic(mnem):
 def compare_files(ghidra_path, applegpu_path):
     """Compare two disassembly outputs."""
     with open(ghidra_path) as f:
-        ghidra_lines = [parse_disasm_line(line) for line in f if parse_disasm_line(line)]
+        ghidra_lines = [
+            parse_disasm_line(line) for line in f if parse_disasm_line(line)
+        ]
 
     with open(applegpu_path) as f:
         ref_lines = [parse_disasm_line(line) for line in f if parse_disasm_line(line)]
@@ -103,7 +106,10 @@ if __name__ == "__main__":
         try:
             result = subprocess.run(
                 ["python3", "applegpu.py", "disassemble", binary_path],
-                capture_output=True, text=True, timeout=30)
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
             print(result.stdout)
             if result.stderr:
                 print(result.stderr, file=sys.stderr)

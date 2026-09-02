@@ -8,6 +8,7 @@ GPR and uniform register usage.
 Usage:
     python3 register_pressure.py <shader.bin>
 """
+
 import sys
 import struct
 
@@ -20,12 +21,12 @@ def analyze_registers(data):
 
     offset = 0
     while offset < len(data) - 1:
-        word = struct.unpack_from('<H', data, offset)[0]
+        word = struct.unpack_from("<H", data, offset)[0]
         opc = word & 0xFF
 
         # get_sr: SR index at bits 16-22 of 32-bit instruction
         if opc == 0x72 and offset + 4 <= len(data):
-            word2 = struct.unpack_from('<H', data, offset + 2)[0]
+            word2 = struct.unpack_from("<H", data, offset + 2)[0]
             sr_idx = word2 & 0x7F
             sr_used.add(sr_idx)
 
@@ -35,7 +36,7 @@ def analyze_registers(data):
 
         # For 4+ byte instructions, look at source register fields
         if offset + 4 <= len(data):
-            word2 = struct.unpack_from('<H', data, offset + 2)[0]
+            word2 = struct.unpack_from("<H", data, offset + 2)[0]
             src_val = word2 & 0x3F  # bits 16-21
             src_typ = (word2 >> 6) & 0xF  # bits 22-25
 
@@ -54,14 +55,18 @@ if __name__ == "__main__":
         print(__doc__)
         sys.exit(1)
 
-    with open(sys.argv[1], 'rb') as f:
+    with open(sys.argv[1], "rb") as f:
         data = f.read()
 
     gpr, uniform, sr = analyze_registers(data)
 
     print(f"Register Pressure Analysis: {sys.argv[1]}")
-    print(f"GPR registers used:     {len(gpr):3d} / 128  (max index: r{max(gpr) if gpr else 0})")
-    print(f"Uniform registers used: {len(uniform):3d} / 256  (max index: u{max(uniform) if uniform else 0})")
+    print(
+        f"GPR registers used:     {len(gpr):3d} / 128  (max index: r{max(gpr) if gpr else 0})"
+    )
+    print(
+        f"Uniform registers used: {len(uniform):3d} / 256  (max index: u{max(uniform) if uniform else 0})"
+    )
     print(f"Special registers read: {len(sr):3d} / 128")
 
     if sr:

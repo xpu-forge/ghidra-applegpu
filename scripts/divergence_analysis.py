@@ -8,6 +8,7 @@ depth at each point. Useful for understanding shader control flow structure.
 Usage:
     python3 divergence_analysis.py <shader.bin>
 """
+
 import sys
 import struct
 
@@ -20,7 +21,7 @@ def analyze_divergence(data):
     operations = []
 
     while offset < len(data) - 1:
-        word = struct.unpack_from('<H', data, offset)[0]
+        word = struct.unpack_from("<H", data, offset)[0]
         opc = word & 0xFF
 
         if opc == 0x52:  # if_icmp / else_icmp / while_icmp / pop_exec
@@ -75,7 +76,7 @@ if __name__ == "__main__":
         print(__doc__)
         sys.exit(1)
 
-    with open(sys.argv[1], 'rb') as f:
+    with open(sys.argv[1], "rb") as f:
         data = f.read()
 
     ops, max_depth = analyze_divergence(data)

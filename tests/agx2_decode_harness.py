@@ -8,6 +8,7 @@ generated AGX2 grammar against the Mesa oracle corpus.
 Skips gracefully (raises RuntimeError) if GHIDRA_INSTALL_DIR is unset so the
 caller can pytest.skip — matching the existing tests' convention.
 """
+
 import os
 
 
@@ -29,6 +30,7 @@ def _get_language(variant):
 
     _require_ghidra()
     import pyghidra
+
     if not pyghidra.started():
         pyghidra.start(verbose=False)
 
@@ -55,8 +57,9 @@ def decode_one(lang, raw_bytes, base_addr=0x0):
     addr_space = lang.getAddressFactory().getDefaultAddressSpace()
     addr = addr_space.getAddress(base_addr)
 
-    jbytes = jpype.JArray(jpype.JByte)([jpype.JByte(b if b < 128 else b - 256)
-                                        for b in raw_bytes])
+    jbytes = jpype.JArray(jpype.JByte)(
+        [jpype.JByte(b if b < 128 else b - 256) for b in raw_bytes]
+    )
     buf = ByteMemBufferImpl(addr, jbytes, True)
 
     ctx = _make_context(lang)
@@ -75,10 +78,12 @@ def _make_context(lang):
     """Build a default ProcessorContext for parsing."""
     from ghidra.program.model.lang import ProgramContextImpl
     from ghidra.program.util import ProgramContextImpl as _PCI  # noqa
+
     pc = ProgramContextImpl(lang)
     addr_space = lang.getAddressFactory().getDefaultAddressSpace()
     addr = addr_space.getAddress(0)
     from ghidra.program.model.lang import DisassemblerContextImpl
+
     dctx = DisassemblerContextImpl(pc)
     dctx.flowStart(addr)
     return dctx.getRegisterValue if False else _SimpleCtx(pc, addr)
@@ -88,8 +93,10 @@ class _SimpleCtx:
     """Adapt a ProgramContext into the InstructionContext-ish object that
     SleighLanguage.parse expects. pyghidra/Ghidra accepts a
     DisassemblerContextImpl; we wrap one."""
+
     def __new__(cls, pc, addr):
         from ghidra.program.model.lang import DisassemblerContextImpl
+
         d = DisassemblerContextImpl(pc)
         d.flowStart(addr)
         return d

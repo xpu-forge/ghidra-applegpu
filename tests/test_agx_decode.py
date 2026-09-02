@@ -9,6 +9,7 @@ Byte sequences are real -- taken from Metal-compiled M4 Max shaders whose
 structure is known, with the expected values established independently by the
 store's source field or by which register a later instruction reads.
 """
+
 import sys
 from pathlib import Path
 
@@ -25,8 +26,14 @@ class TestDestinationField:
 
     def test_float_destinations(self):
         # Ground truth: the store's source field for each of these builds.
-        for b0, expect in ((0x09, 0x00), (0x29, 0x04), (0x39, 0x06),
-                           (0x49, 0x08), (0x59, 0x0A), (0x69, 0x0C)):
+        for b0, expect in (
+            (0x09, 0x00),
+            (0x29, 0x04),
+            (0x39, 0x06),
+            (0x49, 0x08),
+            (0x59, 0x0A),
+            (0x69, 0x0C),
+        ):
             i = alu(f"{b0:02x} 05 1c 01 00 c0")
             assert i.dest == expect, f"byte[0]={b0:#04x}"
 
@@ -91,7 +98,10 @@ class TestFraming:
         """
         body = bytes.fromhex("09 0b 39 01".replace(" ", "")) + b"\xe7" + b"\x00" * 13
         assert agx_decode.insn_len(body, 0) == 4
-        assert agx_decode.insn_len(bytes.fromhex("090b1901") + b"\xe7" + b"\x00" * 13, 0) == 4
+        assert (
+            agx_decode.insn_len(bytes.fromhex("090b1901") + b"\xe7" + b"\x00" * 13, 0)
+            == 4
+        )
 
 
 class TestModifierBlock:
@@ -153,8 +163,12 @@ class TestMathClass:
         assert [s for s, _ in self.math("2f 00 56 00 02 00 b0 40 02 00").srcs] == [0x00]
 
     def test_rounding_mode_selector(self):
-        for sel, name in ((0x00, "rint"), (0x02, "floor"),
-                          (0x04, "ceil"), (0x06, "trunc")):
+        for sel, name in (
+            (0x00, "rint"),
+            (0x02, "floor"),
+            (0x04, "ceil"),
+            (0x06, "trunc"),
+        ):
             i = self.math(f"2f 00 56 00 02 00 b0 40 {sel:02x} 00")
             assert i.mnemonic == name, f"selector {sel:#04x}"
 
@@ -227,8 +241,14 @@ class TestArithmeticLengthBits:
         assert agx_decode.insn_len(bytes.fromhex("10031c0210c0"), 0) == 6
 
     def test_bit_zero_adds_two(self):
-        assert agx_decode.insn_len(bytes.fromhex("09051c010108 0280".replace(" ", "")), 0) == 8
-        assert agx_decode.insn_len(bytes.fromhex("10021c800102 0082".replace(" ", "")), 0) == 8
+        assert (
+            agx_decode.insn_len(bytes.fromhex("09051c010108 0280".replace(" ", "")), 0)
+            == 8
+        )
+        assert (
+            agx_decode.insn_len(bytes.fromhex("10021c800102 0082".replace(" ", "")), 0)
+            == 8
+        )
 
     def test_bit_zero_does_not_apply_to_fma(self):
         """fma's base is already 8; byte[4]=0x81 does not make it 10."""

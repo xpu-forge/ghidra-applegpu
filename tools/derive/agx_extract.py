@@ -17,6 +17,7 @@ segment __TEXT, section __text, with S_ATTR_PURE_INSTRUCTIONS set.
 This module fails loudly. Silently returning nothing is what let the problem
 above go unnoticed.
 """
+
 from __future__ import annotations
 
 import struct
@@ -37,15 +38,15 @@ class ExtractError(RuntimeError):
 
 def _sections(buf: bytes, off: int = 0):
     """Yield (segname, sectname, flags, data) for a 64-bit Mach-O at off."""
-    magic, = struct.unpack_from("<I", buf, off)
+    (magic,) = struct.unpack_from("<I", buf, off)
     if magic != MH_MAGIC_64:
         raise ExtractError(f"not a 64-bit Mach-O at 0x{off:x} (magic 0x{magic:08x})")
-    ncmds, = struct.unpack_from("<I", buf, off + 16)
+    (ncmds,) = struct.unpack_from("<I", buf, off + 16)
     p = off + 32
     for _ in range(ncmds):
         cmd, cmdsize = struct.unpack_from("<II", buf, p)
         if cmd == LC_SEGMENT_64:
-            nsects, = struct.unpack_from("<I", buf, p + 64)
+            (nsects,) = struct.unpack_from("<I", buf, p + 64)
             q = p + 72
             for _ in range(nsects):
                 # segname comes from the SECTION header (+16), not the segment
@@ -54,27 +55,27 @@ def _sections(buf: bytes, off: int = 0):
                 # ("__TEXT", "__GPU_METADATA", ...) carried per section -- so
                 # reading it from the command yields '' for all six and the
                 # __TEXT test never matches.
-                sectname = buf[q:q + 16].rstrip(b"\0").decode("ascii", "replace")
-                segname = buf[q + 16:q + 32].rstrip(b"\0").decode("ascii", "replace")
+                sectname = buf[q : q + 16].rstrip(b"\0").decode("ascii", "replace")
+                segname = buf[q + 16 : q + 32].rstrip(b"\0").decode("ascii", "replace")
                 # section_64: addr u64 @32, size u64 @40, offset u32 @48,
                 # align u32 @52, reloff @56, nreloc @60, flags @64. Reading the
                 # size as a u32 pair at +48 yields offset and *align*, which
                 # truncated __TEXT,__compute from 1696 bytes to 4.
-                ssize, = struct.unpack_from("<Q", buf, q + 40)
-                soff, = struct.unpack_from("<I", buf, q + 48)
-                flags, = struct.unpack_from("<I", buf, q + 64)
-                yield segname, sectname, flags, buf[off + soff: off + soff + ssize]
+                (ssize,) = struct.unpack_from("<Q", buf, q + 40)
+                (soff,) = struct.unpack_from("<I", buf, q + 48)
+                (flags,) = struct.unpack_from("<I", buf, q + 64)
+                yield segname, sectname, flags, buf[off + soff : off + soff + ssize]
                 q += 80
         p += cmdsize
 
 
 def _agx_slice(buf: bytes) -> tuple[bytes, int]:
     """Return (buffer, offset) of the APPLEGPU slice of a Metal fat archive."""
-    magic, = struct.unpack_from(">I", buf, 0)
+    (magic,) = struct.unpack_from(">I", buf, 0)
     if magic != FAT_MAGIC_METAL:
         # already a bare Mach-O
         return buf, 0
-    nfat, = struct.unpack_from(">I", buf, 4)
+    (nfat,) = struct.unpack_from(">I", buf, 4)
     found = []
     for i in range(nfat):
         cputype, _sub, off, size, _align = struct.unpack_from(">IIIII", buf, 8 + i * 20)
@@ -83,7 +84,8 @@ def _agx_slice(buf: bytes) -> tuple[bytes, int]:
             return buf, off
     raise ExtractError(
         "no CPU_TYPE_APPLEGPU (0x%x) slice in archive; slices present: %s"
-        % (CPU_TYPE_APPLEGPU, ", ".join(f"0x{c:x}" for c, _, _ in found)))
+        % (CPU_TYPE_APPLEGPU, ", ".join(f"0x{c:x}" for c, _, _ in found))
+    )
 
 
 def extract_text(path: Path) -> bytes:
@@ -111,10 +113,14 @@ def extract_text(path: Path) -> bytes:
             if not data:
                 raise ExtractError("__TEXT,__text is present but empty")
             if b"BC\xc0\xde" in data[:64]:
-                raise ExtractError("__TEXT,__text contains LLVM bitcode, not native code")
+                raise ExtractError(
+                    "__TEXT,__text contains LLVM bitcode, not native code"
+                )
             return data
     have = ", ".join(f"{s}/{n} flags=0x{f:08x}" for s, n, f, _ in _sections(nested, 0))
-    raise ExtractError(f"no pure-instruction __TEXT,__text in nested object; saw: {have}")
+    raise ExtractError(
+        f"no pure-instruction __TEXT,__text in nested object; saw: {have}"
+    )
 
 
 def main() -> int:

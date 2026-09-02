@@ -6,6 +6,7 @@ Compares against applegpu.py disassembly if available.
 Usage:
     python3 analyze_shader.py <shader.bin>
 """
+
 import sys
 from collections import Counter
 

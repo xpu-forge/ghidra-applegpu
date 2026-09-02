@@ -5,15 +5,18 @@ docs/VALIDATION.md. They are cheap string checks on the grammar sources rather
 than decode tests, because their point is to catch a *re-introduction* early --
 the decode consequences are measured separately by scripts/validation/.
 """
+
 import os
 
 LANGUAGES_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "data", "languages"
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "languages"
 )
 SRC_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "src", "main", "java", "applegpu"
+    "src",
+    "main",
+    "java",
+    "applegpu",
 )
 
 
@@ -37,7 +40,9 @@ class TestNoFabricatedConstructors:
         was not.
         """
         for name, text in _all_grammar_text():
-            assert "g16_unk" not in text, f"{name} re-introduces a g16_unkXX placeholder"
+            assert "g16_unk" not in text, (
+                f"{name} re-introduces a g16_unkXX placeholder"
+            )
 
     def test_no_mov_reg_at_0xd2(self):
         """No move at opcode 0xD2.

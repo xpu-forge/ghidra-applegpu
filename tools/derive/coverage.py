@@ -7,6 +7,7 @@ is not the number: it is the grouped failure list, which is the worklist. A
 form that appears forty times is worth more than one that appears once, and
 guessing which is which has been wrong before.
 """
+
 import argparse
 import collections
 import sys
@@ -51,19 +52,22 @@ def measure(types=corpus.TYPES, verbose=False):
                 # later instruction. Both are ground truth the decoder cannot
                 # manufacture.
                 tiled += 1
-                ops = [i for i in insns if i.kind in
-                       ("alu", "minmax", "unary", "math", "cvt")]
+                ops = [
+                    i
+                    for i in insns
+                    if i.kind in ("alu", "minmax", "unary", "math", "cvt")
+                ]
                 store = next((i for i in insns if i.kind == "store"), None)
                 # A form whose operand layout is not established cannot be
                 # checked; that is a gap, not a wrong decode, and conflating
                 # the two hides which of the remaining work is which.
-                unestablished = any(o.dest is None or o.srcs is None
-                                    for o in ops)
+                unestablished = any(o.dest is None or o.srcs is None for o in ops)
                 consistent = True
                 if unestablished:
                     fails["decodes, operand layout not established"] += 1
-                    examples.setdefault("decodes, operand layout not established",
-                                        (ty, label, expr))
+                    examples.setdefault(
+                        "decodes, operand layout not established", (ty, label, expr)
+                    )
                     continue
                 if ops and store is not None:
                     # The last thing to write the stored register need not be an
@@ -85,20 +89,22 @@ def measure(types=corpus.TYPES, verbose=False):
                             consistent = False
                             continue
                         later = set()
-                        for b in ops[n + 1:]:
+                        for b in ops[n + 1 :]:
                             if b.srcs:
                                 later |= {s for s, _ in b.srcs}
                             if b.third_src is not None:
                                 later.add(b.third_src)
                         overwritten = any(
-                            i.kind == "load" and i.raw[3] == a.dest
-                            and i.off > a.off for i in insns)
+                            i.kind == "load" and i.raw[3] == a.dest and i.off > a.off
+                            for i in insns
+                        )
                         if a.dest not in later and not overwritten:
                             consistent = False
                 if not consistent:
                     fails["TILES but is semantically inconsistent"] += 1
-                    examples.setdefault("TILES but is semantically inconsistent",
-                                        (ty, label, expr))
+                    examples.setdefault(
+                        "TILES but is semantically inconsistent", (ty, label, expr)
+                    )
                     continue
                 decoded += 1
                 for ins in insns:

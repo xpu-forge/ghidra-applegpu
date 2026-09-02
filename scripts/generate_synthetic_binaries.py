@@ -10,6 +10,7 @@ These enable decode coverage testing without needing the Metal compiler.
 Usage:
     python3 generate_synthetic_binaries.py [output_dir]
 """
+
 import os
 import struct
 import sys
@@ -18,9 +19,11 @@ import sys
 # Instruction encoding helpers
 # ============================================================================
 
+
 def pack16(opc):
     """Pack a 2-byte instruction."""
     return struct.pack("<H", opc)
+
 
 def pack32(opc8, dst_raw=0, srcA_val=0, srcA_typ=0b1000):
     """Pack a 4-byte instruction (L=0)."""
@@ -28,23 +31,36 @@ def pack32(opc8, dst_raw=0, srcA_val=0, srcA_typ=0b1000):
     word1 = srcA_val | (srcA_typ << 6)
     return struct.pack("<HH", word0, word1)
 
-def pack48(opc8, dst_raw=0, srcA_val=0, srcA_typ=0b1000,
-           srcB_val=0, srcB_typ=0b1000, Lbit=0):
+
+def pack48(
+    opc8, dst_raw=0, srcA_val=0, srcA_typ=0b1000, srcB_val=0, srcB_typ=0b1000, Lbit=0
+):
     """Pack a 6-byte instruction."""
     word0 = opc8 | (dst_raw << 7) | (Lbit << 15)
     word1 = srcA_val | (srcA_typ << 6)
     word2 = srcB_val | (srcB_typ << 6)
     return struct.pack("<HHH", word0, word1, word2)
 
-def pack64(opc8, dst_raw=0, srcA_val=0, srcA_typ=0b1000,
-           srcB_val=0, srcB_typ=0b1000, srcC_val=0, srcC_typ=0b1000,
-           Lbit=0, sat=0):
+
+def pack64(
+    opc8,
+    dst_raw=0,
+    srcA_val=0,
+    srcA_typ=0b1000,
+    srcB_val=0,
+    srcB_typ=0b1000,
+    srcC_val=0,
+    srcC_typ=0b1000,
+    Lbit=0,
+    sat=0,
+):
     """Pack an 8-byte instruction."""
     word0 = opc8 | (sat << 6) | (dst_raw << 7) | (Lbit << 15)
     word1 = srcA_val | (srcA_typ << 6)
     word2 = srcB_val | (srcB_typ << 6)
     word3 = srcC_val | (srcC_typ << 6)
     return struct.pack("<HHHH", word0, word1, word2, word3)
+
 
 def pack80(opc8, dst_raw=0, Lbit=1):
     """Pack a 10-byte instruction."""
@@ -56,20 +72,22 @@ def pack80(opc8, dst_raw=0, Lbit=1):
 # Test binary generators
 # ============================================================================
 
+
 def gen_all_2byte():
     """All 2-byte instructions."""
     instrs = b""
-    instrs += pack16(0x0000)    # nop
-    instrs += pack16(0x0038)    # wait (slots=0)
-    instrs += pack16(0x0068)    # threadgroup_barrier
-    instrs += pack16(0x00F5)    # memory_barrier
-    instrs += pack16(0x0058)    # wait_pix
-    instrs += pack16(0x0098)    # signal_pix
-    instrs += pack16(0x0048)    # doorbell
-    instrs += pack16(0x0008)    # trap
-    instrs += pack16(0x0014)    # ret r0
-    instrs += pack16(0x0088)    # stop
+    instrs += pack16(0x0000)  # nop
+    instrs += pack16(0x0038)  # wait (slots=0)
+    instrs += pack16(0x0068)  # threadgroup_barrier
+    instrs += pack16(0x00F5)  # memory_barrier
+    instrs += pack16(0x0058)  # wait_pix
+    instrs += pack16(0x0098)  # signal_pix
+    instrs += pack16(0x0048)  # doorbell
+    instrs += pack16(0x0008)  # trap
+    instrs += pack16(0x0014)  # ret r0
+    instrs += pack16(0x0088)  # stop
     return instrs
+
 
 def gen_alu_int():
     """Integer ALU instructions."""
@@ -95,6 +113,7 @@ def gen_alu_int():
     # stop
     instrs += pack16(0x0088)
     return instrs
+
 
 def gen_mov_sr():
     """Move immediate and get_sr instructions."""
@@ -125,6 +144,7 @@ def gen_mov_sr():
     instrs += struct.pack("<HH", w0, w1)
     instrs += pack16(0x0088)  # stop
     return instrs
+
 
 def gen_float():
     """Floating-point instructions."""
@@ -158,6 +178,7 @@ def gen_float():
     instrs += pack16(0x0088)  # stop
     return instrs
 
+
 def gen_flow():
     """Control flow instructions."""
     instrs = b""
@@ -187,6 +208,7 @@ def gen_flow():
     instrs += pack16(0x0088)
     return instrs
 
+
 def gen_memory():
     """Memory instructions."""
     instrs = b""
@@ -214,6 +236,7 @@ def gen_memory():
     instrs += pack64(0xC5, dst_raw=0x04, srcA_val=0)
     instrs += pack16(0x0088)  # stop
     return instrs
+
 
 def gen_texture():
     """Texture and image instructions."""
@@ -243,6 +266,7 @@ def gen_texture():
     instrs += pack80(0xB1, dst_raw=0x04)
     instrs += pack16(0x0088)  # stop
     return instrs
+
 
 def gen_compute_kernel():
     """Realistic compute kernel pattern (SAXPY-like)."""
@@ -275,6 +299,7 @@ def gen_compute_kernel():
     instrs += pack16(0x0088)
     return instrs
 
+
 def gen_comprehensive():
     """One binary exercising every opcode category."""
     instrs = b""
@@ -293,21 +318,26 @@ def gen_comprehensive():
 # ============================================================================
 
 BINARIES = {
-    "all_2byte.bin":        gen_all_2byte,
-    "alu_integer.bin":      gen_alu_int,
-    "mov_and_sr.bin":       gen_mov_sr,
-    "float_ops.bin":        gen_float,
-    "control_flow.bin":     gen_flow,
-    "memory_ops.bin":       gen_memory,
-    "texture_ops.bin":      gen_texture,
-    "compute_kernel.bin":   gen_compute_kernel,
-    "comprehensive.bin":    gen_comprehensive,
+    "all_2byte.bin": gen_all_2byte,
+    "alu_integer.bin": gen_alu_int,
+    "mov_and_sr.bin": gen_mov_sr,
+    "float_ops.bin": gen_float,
+    "control_flow.bin": gen_flow,
+    "memory_ops.bin": gen_memory,
+    "texture_ops.bin": gen_texture,
+    "compute_kernel.bin": gen_compute_kernel,
+    "comprehensive.bin": gen_comprehensive,
 }
 
 if __name__ == "__main__":
-    output_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "test", "kernels"
+    output_dir = (
+        sys.argv[1]
+        if len(sys.argv) > 1
+        else os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "test",
+            "kernels",
+        )
     )
     os.makedirs(output_dir, exist_ok=True)
 

@@ -15,6 +15,7 @@ the form.
 
 Run:  python3 tools/derive/operands.py
 """
+
 import collections
 import sys
 import tempfile
@@ -25,10 +26,11 @@ import agx_decode  # noqa: E402
 import corpus  # noqa: E402
 from shaderbuild import BuildError, build  # noqa: E402
 
+
 # Candidate source-byte positions, and whether the field carries the 32-bit tag.
 def _stream(text):
     i = 64
-    if text[i + 1:i + 4].hex() == agx_decode.PREAMBLE_TAIL:
+    if text[i + 1 : i + 4].hex() == agx_decode.PREAMBLE_TAIL:
         i += 4
     return i, text[i:]
 
@@ -55,7 +57,7 @@ def _walk(body):
             k = kind
         if i + n > len(body):
             return None
-        out.append((i, k, body[i:i + n]))
+        out.append((i, k, body[i : i + n]))
         i += n
     return out
 
@@ -64,17 +66,20 @@ def _key(raw):
     return (raw[0] & 0x07, raw[2], raw[4] & 0xA0) if len(raw) > 4 else None
 
 
-SCALINGS = {"half": lambda v: v // 2, "tag": lambda v: v & 0x7E,
-            "raw": lambda v: v}
+SCALINGS = {"half": lambda v: v // 2, "tag": lambda v: v & 0x7E, "raw": lambda v: v}
 POS = (1, 3, 4, 5, 7, 8, 9)
 
 
 def _encodings():
     """Candidate source-field encodings: one or two (position, scaling) pairs."""
     single = [((p, s),) for p in POS for s in ("half", "tag", "raw")]
-    pairs = [((p, s1), (q, s2))
-             for i, p in enumerate(POS) for q in POS[i + 1:]
-             for s1 in ("half", "tag") for s2 in ("half", "tag")]
+    pairs = [
+        ((p, s1), (q, s2))
+        for i, p in enumerate(POS)
+        for q in POS[i + 1 :]
+        for s1 in ("half", "tag")
+        for s2 in ("half", "tag")
+    ]
     return single + pairs
 
 
@@ -100,8 +105,11 @@ def _check(walk, enc_for):
         if kind == "end":
             continue
         ins = agx_decode.Insn(kind, off, raw)
-        dest = ins.dest if ins.dest is not None else (
-            raw[3] if (raw[0] & 0x07) == 7 and len(raw) > 3 else None)
+        dest = (
+            ins.dest
+            if ins.dest is not None
+            else (raw[3] if (raw[0] & 0x07) == 7 and len(raw) > 3 else None)
+        )
         if dest is None:
             return False
         enc = enc_for.get(_key(raw))
@@ -119,7 +127,7 @@ def _check(walk, enc_for):
     if not ops or store is None or ops[-1][0] != store[3]:
         return False
     for n, (d, _) in enumerate(ops[:-1]):
-        if not any(d in s for _, s in ops[n + 1:]):
+        if not any(d in s for _, s in ops[n + 1 :]):
             return False
     return True
 
@@ -128,19 +136,21 @@ def main():
     streams = []
     with tempfile.TemporaryDirectory() as td:
         for ty, label, expr, nbuf in corpus.all_shaders():
-                try:
-                    text = build(corpus.kernel(ty, expr, nbuf), f"{ty}_{label}", td)
-                except BuildError:
-                    continue
-                _, body = _stream(text)
-                w = _walk(body)
-                if w is None or _check(w, {}):
-                    continue
-                streams.append((f"{ty} {expr}", w))
+            try:
+                text = build(corpus.kernel(ty, expr, nbuf), f"{ty}_{label}", td)
+            except BuildError:
+                continue
+            _, body = _stream(text)
+            w = _walk(body)
+            if w is None or _check(w, {}):
+                continue
+            streams.append((f"{ty} {expr}", w))
     print(f"  {len(streams)} streams tile but are inconsistent")
     encs = _encodings()
-    print(f"  searching {len(encs)} candidate source encodings, "
-          f"jointly over the unverified forms in each stream\n")
+    print(
+        f"  searching {len(encs)} candidate source encodings, "
+        f"jointly over the unverified forms in each stream\n"
+    )
 
     # For each stream, find every assignment (over its unverified forms) that
     # makes it consistent. A form's encoding is supported only if it appears in
@@ -201,10 +211,14 @@ def main():
             sig = tuple(tuple(_srcs(r, e) or ()) for r in witness[k])
             groups[sig].append(e)
         verdict = "DETERMINED" if len(groups) == 1 else f"{len(groups)} behaviours"
-        print(f"    ({k[0]:#04x}, {k[1]:#04x}, {k[2]:#04x})  x{appears[k]:<3} {verdict}")
+        print(
+            f"    ({k[0]:#04x}, {k[1]:#04x}, {k[2]:#04x})  x{appears[k]:<3} {verdict}"
+        )
         for sig, es in sorted(groups.items(), key=lambda g: -len(g[1]))[:2]:
-            desc = " | ".join(" + ".join(f"byte[{p}]/{sc}" for p, sc in e)
-                              for e in sorted(es, key=lambda e: (len(e), e))[:3])
+            desc = " | ".join(
+                " + ".join(f"byte[{p}]/{sc}" for p, sc in e)
+                for e in sorted(es, key=lambda e: (len(e), e))[:3]
+            )
             print(f"        {desc}")
     return 0
 

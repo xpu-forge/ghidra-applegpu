@@ -21,6 +21,7 @@ Each run appends to derived/provenance.jsonl -- one record per established
 fact, carrying the experiment that established it. That file is the evidence
 trail; a claim without a record in it is not a claim.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -42,13 +43,15 @@ PROV = DERIVED / "provenance.jsonl"
 
 # ---------------------------------------------------------------- compilation
 
+
 @dataclass
 class Build:
     """One compiled shader: its source, and the native instruction bytes."""
+
     name: str
     source: str
     sha: str
-    text: bytes          # native AGX bytes from __TEXT,__compute
+    text: bytes  # native AGX bytes from __TEXT,__compute
     ok: bool
     error: str = ""
 
@@ -96,6 +99,7 @@ def compile_shader(src: str, name: str, workdir: Path, arch: str) -> Build:
 
 # ------------------------------------------------------------------ diffing
 
+
 def bit_delta(a: bytes, b: bytes) -> list[int]:
     """Indices of bits that differ, LSB-of-byte-0 = bit 0."""
     out = []
@@ -125,7 +129,7 @@ def align_and_diff(a: bytes, b: bytes, window: int = 64) -> dict:
     s = 0
     while s < n - p and a[len(a) - 1 - s] == b[len(b) - 1 - s]:
         s += 1
-    ra, rb = a[p:len(a) - s], b[p:len(b) - s]
+    ra, rb = a[p : len(a) - s], b[p : len(b) - s]
     same_len = len(ra) == len(rb)
     return {
         "identical": p == n and len(a) == len(b),
@@ -142,6 +146,7 @@ def align_and_diff(a: bytes, b: bytes, window: int = 64) -> dict:
 
 # --------------------------------------------------------------- provenance
 
+
 def record(kind: str, fact: str, evidence: dict) -> None:
     """Append one derived fact and the experiment that established it.
 
@@ -157,10 +162,12 @@ def record(kind: str, fact: str, evidence: dict) -> None:
 
 # ------------------------------------------------------------------ probes
 
+
 def load_probe(path: Path) -> dict:
     text = path.read_text()
     try:
         import yaml  # optional
+
         return yaml.safe_load(text)
     except Exception:
         return json.loads(text)
@@ -177,7 +184,8 @@ def cmd_probe(args) -> int:
     if ref is None:
         raise SystemExit(
             f"{args.probe}: spec needs a 'base_substitute' -- the value to put in "
-            f"place of '{spec['placeholder']}' to make the reference shader")
+            f"place of '{spec['placeholder']}' to make the reference shader"
+        )
     template = spec["base"]
     base_src = template.replace(spec["placeholder"], ref)
     results = []
@@ -201,12 +209,19 @@ def cmd_probe(args) -> int:
             d = align_and_diff(base.text, b.text)
             results.append({"variant": v["name"], "substitute": v["substitute"], **d})
             bits = d["bits_changed"]
-            desc = ("identical" if d["identical"]
-                    else f"{len(bits)} bit(s) {bits}" if bits is not None
-                    else f"length {d['region_len_a']}->{d['region_len_b']}")
+            desc = (
+                "identical"
+                if d["identical"]
+                else f"{len(bits)} bit(s) {bits}"
+                if bits is not None
+                else f"length {d['region_len_a']}->{d['region_len_b']}"
+            )
             print(f"  {v['name']:<28} {desc}")
-    record("probe", spec.get("claim", spec.get("name", args.probe)),
-           {"probe": str(args.probe), "results": results})
+    record(
+        "probe",
+        spec.get("claim", spec.get("name", args.probe)),
+        {"probe": str(args.probe), "results": results},
+    )
     print(f"\n  recorded to {PROV.relative_to(REPO)}")
     return 0
 
@@ -237,8 +252,9 @@ def cmd_report(args) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--arch", default="applegpu")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("probe", help="run one minimal-pair probe file")

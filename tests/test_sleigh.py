@@ -1,10 +1,10 @@
 """Tests for Sleigh definition consistency."""
+
 import os
 import re
 
 LANGUAGES_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "data", "languages"
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "languages"
 )
 
 
@@ -68,13 +68,21 @@ class TestSleighConsistency:
         """Base sinc defines required pcodeops."""
         content = read_file("applegpu_base.sinc")
         required_ops = [
-            "agx_device_load", "agx_device_store",
-            "agx_local_load", "agx_local_store",
-            "agx_stack_load", "agx_stack_store",
-            "agx_atomic", "agx_push_exec", "agx_pop_exec",
-            "agx_texture_sample", "agx_texture_load",
-            "agx_image_write", "agx_threadgroup_barrier",
-            "agx_wait", "agx_memory_barrier",
+            "agx_device_load",
+            "agx_device_store",
+            "agx_local_load",
+            "agx_local_store",
+            "agx_stack_load",
+            "agx_stack_store",
+            "agx_atomic",
+            "agx_push_exec",
+            "agx_pop_exec",
+            "agx_texture_sample",
+            "agx_texture_load",
+            "agx_image_write",
+            "agx_threadgroup_barrier",
+            "agx_wait",
+            "agx_memory_barrier",
         ]
         for op in required_ops:
             assert op in content, f"Missing pcodeop: {op}"
@@ -110,7 +118,11 @@ class TestSleighConsistency:
 
     def test_catch_all_exists(self):
         """UNKNOWN catch-all constructor exists in each slaspec."""
-        for spec in ["applegpu_g13.slaspec", "applegpu_g14.slaspec", "applegpu_g15.slaspec"]:
+        for spec in [
+            "applegpu_g13.slaspec",
+            "applegpu_g14.slaspec",
+            "applegpu_g15.slaspec",
+        ]:
             content = read_file(spec)
             assert "UNKNOWN" in content, f"Missing UNKNOWN catch-all in {spec}"
 

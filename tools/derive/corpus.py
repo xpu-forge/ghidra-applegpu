@@ -10,8 +10,18 @@ TYPES = ("float", "half", "int", "uint")
 
 BINARY = ("+", "-", "*")
 UNARY_F = ("fabs({0})", "-({0})", "-fabs({0})", "saturate({0})")
-MATH_1 = ("floor", "ceil", "trunc", "rint", "sqrt", "rsqrt", "exp2", "log2",
-          "fract", "sign")
+MATH_1 = (
+    "floor",
+    "ceil",
+    "trunc",
+    "rint",
+    "sqrt",
+    "rsqrt",
+    "exp2",
+    "log2",
+    "fract",
+    "sign",
+)
 MATH_2 = ("min", "max", "fmod", "step", "pow")
 INT_1 = ("abs", "clz", "popcount")
 INT_2 = ("min", "max")
@@ -35,12 +45,20 @@ def pressure_expressions(ty):
         allsum = " + ".join(v[:8])
         yield f"hp_{o}_8", f"(({v[0]} {o} {v[1]}) {o} ({v[2]} {o} {v[3]})) + ({allsum})"
         yield f"hp_{o}_6", f"(({v[0]} {o} {v[1]}) {o} {v[4]}) + ({' + '.join(v[:6])})"
-        yield f"hp_{o}_deep", (f"((({v[0]} {o} {v[1]}) {o} ({v[2]} {o} {v[3]})) {o} "
-                               f"(({v[4]} {o} {v[5]}) {o} ({v[6]} {o} {v[7]})))")
+        yield (
+            f"hp_{o}_deep",
+            (
+                f"((({v[0]} {o} {v[1]}) {o} ({v[2]} {o} {v[3]})) {o} "
+                f"(({v[4]} {o} {v[5]}) {o} ({v[6]} {o} {v[7]})))"
+            ),
+        )
     if not isint:
         for fn in ("floor", "exp2", "rsqrt", "fract"):
             yield f"hp_{fn}", (f"{fn}({v[0]} + {v[1]}) + ({' + '.join(v[:8])})")
-        yield "hp_sel", f"select({v[0]}, {v[1]}, {v[2]} > {v[3]}) + ({' + '.join(v[:8])})"
+        yield (
+            "hp_sel",
+            f"select({v[0]}, {v[1]}, {v[2]} > {v[3]}) + ({' + '.join(v[:8])})",
+        )
         yield "hp_minmax", f"min(max({v[0]}, {v[1]}), {v[2]}) + ({' + '.join(v[:8])})"
     else:
         yield "hp_shift", f"({v[0]} << ({v[1]} & 7)) + ({' + '.join(v[:8])})"
@@ -132,15 +150,16 @@ NAMES = "abcdefgh"
 def kernel(ty, expr, nbuf=4):
     names = NAMES[:nbuf]
     params = ",\n                  ".join(
-        f"const device {ty}* {n} [[buffer({k + 1})]]" for k, n in enumerate(names))
-    return f'''#include <metal_stdlib>
+        f"const device {ty}* {n} [[buffer({k + 1})]]" for k, n in enumerate(names)
+    )
+    return f"""#include <metal_stdlib>
 using namespace metal;
 kernel void probe(device {ty}* out [[buffer(0)]],
                   {params},
                   uint idx [[thread_position_in_grid]]) {{
     out[idx] = {expr};
 }}
-'''
+"""
 
 
 def all_shaders():

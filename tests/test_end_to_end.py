@@ -7,6 +7,7 @@ was previously derived and verified.
 
 Skipped where the toolchain or a GPU is unavailable.
 """
+
 import sys
 import tempfile
 from pathlib import Path
@@ -35,27 +36,37 @@ def _build(ty, expr, workdir):
 
 
 def _ops(text):
-    return [i for i in agx_decode.decode(text)
-            if i.kind in ("alu", "minmax", "unary", "math")]
+    return [
+        i
+        for i in agx_decode.decode(text)
+        if i.kind in ("alu", "minmax", "unary", "math")
+    ]
 
 
-@pytest.mark.parametrize("ty,expr,mnemonic", [
-    ("float", "a[idx] + b[idx]", "fadd"),
-    ("float", "a[idx] * b[idx]", "fmul"),
-    ("float", "a[idx] - b[idx]", "fadd"),      # subtraction is add-with-negate
-    ("half",  "a[idx] + b[idx]", "fadd"),
-    ("float", "(a[idx]*b[idx]) + c[idx]", "fma"),
-    ("float", "floor(a[idx])", "floor"),
-    ("float", "exp2(a[idx])", "exp2"),
-    ("int",   "min(a[idx],b[idx])", "min.s32"),
-    ("float", "min(a[idx],b[idx])", "fmin"),
-])
+@pytest.mark.parametrize(
+    "ty,expr,mnemonic",
+    [
+        ("float", "a[idx] + b[idx]", "fadd"),
+        ("float", "a[idx] * b[idx]", "fmul"),
+        ("float", "a[idx] - b[idx]", "fadd"),  # subtraction is add-with-negate
+        ("half", "a[idx] + b[idx]", "fadd"),
+        ("float", "(a[idx]*b[idx]) + c[idx]", "fma"),
+        ("float", "floor(a[idx])", "floor"),
+        ("float", "exp2(a[idx])", "exp2"),
+        ("int", "min(a[idx],b[idx])", "min.s32"),
+        ("float", "min(a[idx],b[idx])", "fmin"),
+    ],
+)
 def test_mnemonic_and_destination(ty, expr, mnemonic, workdir):
     text = _build(ty, expr, workdir)
     ops = _ops(text)
     store = next(i for i in agx_decode.decode(text) if i.kind == "store")
-    assert mnemonic in [o.mnemonic for o in ops], f"{expr} decoded as {[o.mnemonic for o in ops]}"
-    assert ops[-1].dest == store.raw[3], "final destination is not the register the store reads"
+    assert mnemonic in [o.mnemonic for o in ops], (
+        f"{expr} decoded as {[o.mnemonic for o in ops]}"
+    )
+    assert ops[-1].dest == store.raw[3], (
+        "final destination is not the register the store reads"
+    )
 
 
 def test_subtraction_is_add_with_negated_source(workdir):
@@ -64,18 +75,22 @@ def test_subtraction_is_add_with_negated_source(workdir):
     The finding that subtraction is not a distinct opcode rests on this, so it
     is checked against the toolchain rather than against a recorded byte string.
     """
-    assert _build("float", "a[idx] - b[idx]", workdir) == \
-           _build("float", "a[idx] + (-b[idx])", workdir)
+    assert _build("float", "a[idx] - b[idx]", workdir) == _build(
+        "float", "a[idx] + (-b[idx])", workdir
+    )
 
 
-@pytest.mark.parametrize("ty,expr", [
-    ("float", "1.0 / a[idx]"),
-    ("half",  "(half)1.0 / a[idx]"),
-    ("float", "rsqrt(a[idx])"),
-    ("float", "trunc(a[idx])"),
-    ("int",   "a[idx] & b[idx]"),
-    ("int",   "popcount(a[idx])"),
-])
+@pytest.mark.parametrize(
+    "ty,expr",
+    [
+        ("float", "1.0 / a[idx]"),
+        ("half", "(half)1.0 / a[idx]"),
+        ("float", "rsqrt(a[idx])"),
+        ("float", "trunc(a[idx])"),
+        ("int", "a[idx] & b[idx]"),
+        ("int", "popcount(a[idx])"),
+    ],
+)
 def test_still_decodes(ty, expr, workdir):
     """Forms whose length is pinned by direct evidence.
 
@@ -106,11 +121,13 @@ def test_no_length_contradicts_direct_evidence():
     bad = audit.contradictions()
     assert not bad, "\n".join(
         f"{k[0]} {','.join(hex(x) for x in k[1:])}: table {cur}, direct {want}"
-        for k, cur, want, _ in bad)
+        for k, cur, want, _ in bad
+    )
 
 
-@pytest.mark.skipif(not shaderbuild.toolchain_available(),
-                    reason="Metal toolchain unavailable")
+@pytest.mark.skipif(
+    not shaderbuild.toolchain_available(), reason="Metal toolchain unavailable"
+)
 def test_whole_corpus_decodes_and_is_consistent(workdir):
     """Every shader in the corpus tiles exactly and is dataflow-consistent.
 
@@ -123,15 +140,15 @@ def test_whole_corpus_decodes_and_is_consistent(workdir):
     tiled = consistent = built = 0
     for ty, label, expr, nbuf in corpus.all_shaders():
         try:
-            text = shaderbuild.build(corpus.kernel(ty, expr, nbuf),
-                                     f"{ty}_{label}", workdir)
+            text = shaderbuild.build(
+                corpus.kernel(ty, expr, nbuf), f"{ty}_{label}", workdir
+            )
         except shaderbuild.BuildError:
             continue
         built += 1
         insns = list(agx_decode.decode(text))
         tiled += 1
-        ops = [i for i in insns
-               if i.kind in ("alu", "minmax", "unary", "math", "cvt")]
+        ops = [i for i in insns if i.kind in ("alu", "minmax", "unary", "math", "cvt")]
         store = next((i for i in insns if i.kind == "store"), None)
         assert not any(o.dest is None or o.srcs is None for o in ops), expr
         if not ops or store is None:
@@ -144,16 +161,18 @@ def test_whole_corpus_decodes_and_is_consistent(workdir):
         assert store.raw[3] in writers, f"{ty} {expr}: store source unwritten"
         for n, a in enumerate(ops[:-1]):
             later = set()
-            for b in ops[n + 1:]:
+            for b in ops[n + 1 :]:
                 if b.srcs:
                     later |= {s for s, _ in b.srcs}
                 if b.third_src is not None:
                     later.add(b.third_src)
-            overwritten = any(i.kind == "load" and i.raw[3] == a.dest
-                              and i.off > a.off for i in insns)
+            overwritten = any(
+                i.kind == "load" and i.raw[3] == a.dest and i.off > a.off for i in insns
+            )
             assert a.dest in later or overwritten, (
                 f"{ty} {expr}: {a.kind} byte[2]={a.raw[2]:#04x} writes "
-                f"{a.dest:#04x}, read by nothing")
+                f"{a.dest:#04x}, read by nothing"
+            )
         consistent += 1
     assert built > 500, f"corpus shrank: only {built} shaders built"
     assert tiled == built and consistent == built

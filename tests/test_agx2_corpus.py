@@ -16,6 +16,7 @@ in-process alternative.
 
 Skips gracefully when GHIDRA_INSTALL_DIR is unset (existing-suite convention).
 """
+
 import os
 import re
 import shutil
@@ -57,17 +58,26 @@ def _run_headless(variant):
         f.write(b"\x00" * 64)
 
     cmd = [
-        headless, proj, "agx2",
-        "-import", dummy,
-        "-processor", variant,
-        "-scriptPath", SCRIPTS,
-        "-postScript", "Agx2CorpusDecode.java", CORPUS,
-        "-noanalysis", "-deleteProject",
+        headless,
+        proj,
+        "agx2",
+        "-import",
+        dummy,
+        "-processor",
+        variant,
+        "-scriptPath",
+        SCRIPTS,
+        "-postScript",
+        "Agx2CorpusDecode.java",
+        CORPUS,
+        "-noanalysis",
+        "-deleteProject",
     ]
     env = dict(os.environ, GHIDRA_INSTALL_DIR=gid)
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True,
-                             timeout=600, env=env).stdout
+        out = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=600, env=env
+        ).stdout
     finally:
         shutil.rmtree(proj, ignore_errors=True)
 
@@ -75,7 +85,8 @@ def _run_headless(variant):
     if not m:
         raise AssertionError(
             "headless decode produced no AGX2_RESULT line; output tail:\n"
-            + "\n".join(out.splitlines()[-30:]))
+            + "\n".join(out.splitlines()[-30:])
+        )
     ok, total = int(m.group(1)), int(m.group(2))
     misses = re.findall(r"AGX2_MISS (\S+) (\S+)", out)
     return ok, total, misses
@@ -99,7 +110,8 @@ def test_corpus_base_mnemonic_g16():
     assert total == 555, f"G16: decoded {total} cases, expected 555"
     assert rate >= PASS_THRESHOLD, (
         f"G16: base-mnemonic match {ok}/{total} = {rate:.1%} "
-        f"< {PASS_THRESHOLD:.0%}. First misses: {misses[:15]}")
+        f"< {PASS_THRESHOLD:.0%}. First misses: {misses[:15]}"
+    )
 
 
 @pytest.mark.slow
@@ -109,4 +121,5 @@ def test_corpus_base_mnemonic_g15():
     assert total == 555, f"G15: decoded {total} cases, expected 555"
     assert rate >= PASS_THRESHOLD, (
         f"G15: base-mnemonic match {ok}/{total} = {rate:.1%} "
-        f"< {PASS_THRESHOLD:.0%}. First misses: {misses[:15]}")
+        f"< {PASS_THRESHOLD:.0%}. First misses: {misses[:15]}"
+    )

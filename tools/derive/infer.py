@@ -17,6 +17,7 @@ is the single survivor across every stream that constrains it.
 
 Run:  python3 tools/derive/infer.py
 """
+
 import collections
 import sys
 import tempfile
@@ -40,7 +41,7 @@ def _frame(text):
     got recorded as 14.
     """
     i = 64
-    if text[i + 1:i + 4].hex() == "a01006":
+    if text[i + 1 : i + 4].hex() == "a01006":
         i += 4
     return i, text[i:]
 
@@ -94,7 +95,7 @@ def _consistent(tiling, body):
     insns = []
     store = None
     for off, kind, n in tiling:
-        raw = body[off:off + n]
+        raw = body[off : off + n]
         if kind == "load":
             written.add(raw[3])
             continue
@@ -120,7 +121,7 @@ def _consistent(tiling, body):
         return False
     for n, a in enumerate(insns[:-1]):
         later = set()
-        for b in insns[n + 1:]:
+        for b in insns[n + 1 :]:
             if b.srcs:
                 later |= {s for s, _ in b.srcs}
             if b.third_src is not None:
@@ -135,33 +136,35 @@ def main():
     checked = usable = 0
     with tempfile.TemporaryDirectory() as td:
         for ty, label, expr, nbuf in corpus.all_shaders():
-                try:
-                    text = build(corpus.kernel(ty, expr, nbuf), f"{ty}_{label}", td)
-                except BuildError:
-                    continue
-                off, body = _frame(text)
-                try:
-                    list(agx_decode.decode(text))
-                    continue        # already decodes; nothing to infer
-                except Exception:
-                    pass
-                checked += 1
-                good = [t for t in _tilings(body) if _consistent(t, body)]
-                if not good:
-                    continue
-                usable += 1
-                per = collections.defaultdict(set)
-                for t in good:
-                    for o, kind, n in t:
-                        if kind in ("load", "store", "end") or _known_len(body, o):
-                            continue
-                        key = (body[o] & 0x07, body[o + 2], body[o + 4] & 0xA0)
-                        per[key].add(n)
-                for key, ns in per.items():
-                    if len(ns) == 1:
-                        evidence[key][next(iter(ns))].append(f"{ty} {expr}")
-    print(f"  {checked} streams currently fail to decode; "
-          f"{usable} admit a semantically consistent tiling\n")
+            try:
+                text = build(corpus.kernel(ty, expr, nbuf), f"{ty}_{label}", td)
+            except BuildError:
+                continue
+            off, body = _frame(text)
+            try:
+                list(agx_decode.decode(text))
+                continue  # already decodes; nothing to infer
+            except Exception:
+                pass
+            checked += 1
+            good = [t for t in _tilings(body) if _consistent(t, body)]
+            if not good:
+                continue
+            usable += 1
+            per = collections.defaultdict(set)
+            for t in good:
+                for o, kind, n in t:
+                    if kind in ("load", "store", "end") or _known_len(body, o):
+                        continue
+                    key = (body[o] & 0x07, body[o + 2], body[o + 4] & 0xA0)
+                    per[key].add(n)
+            for key, ns in per.items():
+                if len(ns) == 1:
+                    evidence[key][next(iter(ns))].append(f"{ty} {expr}")
+    print(
+        f"  {checked} streams currently fail to decode; "
+        f"{usable} admit a semantically consistent tiling\n"
+    )
     if not evidence:
         print("  no length is determined uniquely by the surviving tilings")
         return 0
@@ -169,11 +172,15 @@ def main():
     for key in sorted(evidence):
         lens = evidence[key]
         if len(lens) != 1:
-            print(f"    ({key[0]:#04x}, {key[1]:#04x}, {key[2]:#04x}) CONFLICT {dict(lens)}")
+            print(
+                f"    ({key[0]:#04x}, {key[1]:#04x}, {key[2]:#04x}) CONFLICT {dict(lens)}"
+            )
             continue
         n, wit = next(iter(lens.items()))
-        print(f"    ({key[0]:#04x}, {key[1]:#04x}, {key[2]:#04x}): {n:2},"
-              f"   # {len(wit)} stream(s): {wit[0]}")
+        print(
+            f"    ({key[0]:#04x}, {key[1]:#04x}, {key[2]:#04x}): {n:2},"
+            f"   # {len(wit)} stream(s): {wit[0]}"
+        )
     return 0
 
 

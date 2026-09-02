@@ -1,4 +1,5 @@
 """Pytest configuration and fixtures for Apple GPU module tests."""
+
 import os
 import pytest
 
@@ -17,7 +18,9 @@ def pytest_configure(config):
 
 def pytest_addoption(parser):
     parser.addoption(
-        "--runslow", action="store_true", default=False,
+        "--runslow",
+        action="store_true",
+        default=False,
         help="run tests marked @pytest.mark.slow",
     )
 
