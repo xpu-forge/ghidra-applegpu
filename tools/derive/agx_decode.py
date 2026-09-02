@@ -75,11 +75,15 @@ the rule predicts 4.
 
 LOAD, STORE, END = 0x67, 0xe7, 0x0e
 
-# The fixed 4-byte preamble is `?? a0 10 06`. Its first byte tracks operand
-# width the same way an arithmetic byte[0] does: 0x1c on float kernels, 0x0c on
-# half. Matching the whole word as "1ca01006" made every half build fail to
-# decode at offset 64, before anything interesting was reached.
-PREAMBLE_FIRST = (0x1C, 0x0C)
+# The 4-byte preamble is `?? a0 10 06`, matched on the tail. Its first byte
+# varies -- 0x1c, 0x0c and 0x2c are all observed -- and enumerating the values
+# seen has now failed twice: matching the whole word as "1ca01006" made every
+# half build fail at offset 64, and allowing only 0x1c and 0x0c then failed
+# every `(a < b) ? c : d`, again at offset 64, before anything interesting was
+# reached. The first byte looks like it carries the same destination-and-class
+# packing as an instruction, so enumerating it is the wrong shape of rule.
+PREAMBLE_TAIL = "a01006"
+PREAMBLE_FIRST = (0x1C, 0x0C, 0x2C)   # observed; not exhaustive
 
 # byte[0] = (destination << 4) | class. The low nibble is the instruction
 # class; the high nibble, doubled, is the destination register -- and that
@@ -172,7 +176,7 @@ FORM_LEN = {
     # every operand names a register something earlier wrote and the final
     # destination is what the store reads. See infer.py.
     (0x02, 0x07, 0x20): 10,   # int (a < b) ? c : d
-    (0x02, 0x1f, 0x20): 14,   # int (a < b) ? c : d
+    (0x02, 0x1f, 0x20): 10,   # int (a < b) ? c : d -- see note on load counts
     (0x02, 0x21, 0x20): 10,   # float (a*b) + sign(c+d)
     (0x02, 0x29, 0xa0):  8,   # float (a*b) + sign(c+d)
     (0x03, 0x20, 0x20):  8,   # float (a < b) ? c : d
@@ -718,7 +722,7 @@ def decode(text, start=64):
     them never.
     """
     i = start
-    if text[i + 1:i + 4].hex() == "a01006" and text[i] in PREAMBLE_FIRST:
+    if text[i + 1:i + 4].hex() == PREAMBLE_TAIL:
         yield Insn("preamble", i, text[i:i + 4])
         i += 4
     while i < len(text):
