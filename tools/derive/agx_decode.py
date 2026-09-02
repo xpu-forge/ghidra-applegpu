@@ -886,6 +886,16 @@ class Insn:
         w = self.width
         if len(self.raw) < 4:
             return None
+        if len(self.raw) == 4 and (self.raw[2] & 0x07) == 2 and self.dest is not None:
+            # The 4-byte form with opcode 2 accumulates into its destination.
+            # In `(a*b) + sqrt(c+d)` the final `09 09 1a 05` writes register 0,
+            # where a*b already is: without the implicit read the product is
+            # destroyed and its producer looks unread. Scoped to opcode 2 --
+            # applying it to every 4-byte form gains nothing further.
+            m = 0x7E if w == "f32" else 0x7F
+            return tuple([(b & m, bool(b & 0x80))
+                          for b in (self.raw[1], self.raw[3])
+                          if not _immediate(b)] + [(self.dest, False)])
         if w == "f32":
             return tuple((b & 0x7E, bool(b & 0x80))
                          for b in (self.raw[1], self.raw[3]) if not _immediate(b))
