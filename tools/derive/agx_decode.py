@@ -417,14 +417,18 @@ MATH_SRC_UNKNOWN = ()
 # Adding any of them back on top of the slots leaves the verified count
 # unchanged, which is what identifies them as shadows rather than fields.
 
-MATH_SELECTOR_B6 = frozenset((0x02, 0x08, 0x4E, 0x5C))
+MATH_SELECTOR_B6 = frozenset((0x02, 0x4E, 0x5C))
 
 # Class-2 byte[2] values whose byte[9] holds a register rather than a buffer
-# pointer, measured on whether it names something written: 0x09, 0x0f, 0x24 and
-# 0x9f are 100%, against 22% for 0x07 and 0% for 0x1f.
+# pointer, measured on whether it names something written. Re-measured over the
+# whole corpus once the division streams tiled: 0x09, 0x0f, 0x1b, 0x1d, 0x24,
+# 0x25, 0x27, 0x2f, 0x35 and 0x3d are 100%, against 22% for 0x07, 0% for 0x1f,
+# 0x19, 0x29 and 0x2d, and 60% for 0x21. Taking it on every byte[2] value costs
+# 36 wrong operands; scoped this way it costs none.
 CLASS2_ADDR_SELECT = frozenset((0x07, 0x1F))
 
-CLASS2_BYTE9_SRC = frozenset((0x09, 0x0F, 0x24, 0x9F))
+CLASS2_BYTE9_SRC = frozenset((0x09, 0x0F, 0x1B, 0x1D, 0x24, 0x25, 0x27,
+                              0x2F, 0x35, 0x3D, 0x9F))
 
 # Class-3 byte[2] values that carry a SECOND source in byte[3]. The rest --
 # fabs, negate, and the variable shift -- carry one, and reading byte[3] as an
@@ -856,14 +860,12 @@ class Insn:
             # written" measured 636/638), and the byte[1]-halved extra source.
             out = [(self.raw[5] >> 1, False)]
             b6 = self.raw[6]
-            # 0x08 in byte[6] is a selector only alongside byte[4]==0x03. In
-            # half `pow` the closing exp2 has byte[4]==0x02 and byte[6]==0x08,
-            # which decodes to register 2 -- the destination of the preceding
-            # instruction, otherwise read by nothing. Gaining the stream by
-            # dropping 0x08 from the set outright costs two valid operands;
-            # gated on byte[4] it costs none.
-            selector = b6 in MATH_SELECTOR_B6 and not (b6 == 0x08 and self.raw[4] != 0x03)
-            if b6 < 0x80 and not selector:
+            # 0x08 in byte[6] is a source, not a selector. Both half `pow`
+            # (byte[4]=0x02) and the uint division tail (byte[4]=0x03) close on
+            # an instruction whose byte[6] is 0x08 decoding to the register the
+            # previous instruction wrote, read by nothing otherwise, so the
+            # byte[4] gate this rule first carried was fitting one of the two.
+            if b6 < 0x80 and b6 not in MATH_SELECTOR_B6:
                 out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
             if len(self.raw) >= 12:
                 out.append((((self.raw[7] >> 3) | ((self.raw[8] & 3) << 5)), False))
@@ -922,6 +924,15 @@ class Insn:
                 # pre-offset buffer pointers: byte[5] names a written register
                 # 10/10 on the other byte[2] values and 4/32 on those two.
                 out.append((self.raw[5], False))
+            if len(self.raw) == 8 and (self.raw[5] & 0x80) \
+                    and self.raw[2] == 0x1F:
+                # Bit 7 is the live-after flag on every other class-2 operand
+                # field, and on byte[2]=0x1f it is that here too: byte[5] & 0x7f
+                # names a written register 2/2, against 0/2 on 0x29 where it is
+                # a genuine constant. Two instances is thin -- it is recorded as
+                # such -- but it costs no operand validity and it is what lets
+                # the uint division tail read the value the store returns.
+                out.append((self.raw[5] & 0x7F, True))
             if len(self.raw) == 8 and not (self.raw[5] & 0x80):
                 # byte[5] is the value taken when the comparison holds, raw and
                 # untagged; bit 7 marks it as an immediate instead. Verified on
