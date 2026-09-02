@@ -692,36 +692,44 @@ class Insn:
             # than index past the end and report a field that is not there.
             return None
         if self.kind == "minmax":
-            # Sources sit at byte[1] and byte[3] with the 32-bit tag, the same
-            # as arithmetic: float min(a,b) with a at 02 and b at 04 encodes
-            # 03 and 05, and the int and uint forms behave identically.
+            if len(self.raw) < 6:
+                return None
+            # Sources 0 and 1 are SEVEN-bit fields split across two bytes:
+            # byte[1] and byte[3] carry bits 1..6, and bits 3 and 4 of the type
+            # byte carry their low bits. The type byte is byte[4] on the 6-byte
+            # forms and byte[6] on everything longer.
             #
-            # Half does not fit: `12 02 1c 02 11 c0` has byte[3]=02 where the
-            # second operand is register 03, so byte[3] is not a source there.
-            # byte[4] bit 4 marks the half form, and it refuses rather than
-            # reporting the first operand twice.
-            if self.raw[2] in (0x1C, 0x1E) and self.raw[4] & 0x10:
-                # byte[4] bit 4 marks the half form, but only within the
-                # min/max byte[2] values it was measured on. Testing bit 4
-                # alone also caught byte[4]=0x54 in integer forms, which sent
-                # them down this path and reported an adjacent pair that is not
-                # there.
-                #
-                # At f16 this form names ONE register and operates on it and
-                # the next: min(a,b) with a in 02 and b in 03 encodes byte[1]=02
-                # and byte[3]=02, and the compiler always places the pair
-                # adjacently -- 02/03, 04/05, 06/07 under pressure. So the
-                # second operand is byte[1]+1, not a second field. Reading
-                # byte[3] as the second source reported the first one twice.
-                return ((self.raw[1], False), (self.raw[1] + 1, False))
-            out = [(b & 0x7E, bool(b & 0x80))
-                   for b in (self.raw[1], self.raw[3])]
-            key = (self.raw[1], self.raw[2], self.raw[4],
-                   self.raw[6] if len(self.raw) > 6 else 0)
-            if key in EXTRA_SRC:
-                pos, div = EXTRA_SRC[key]
-                if pos < len(self.raw):
-                    out.append((self.raw[pos] // div, False))
+            # At 32 bit the low bit is always 0 -- the register is even -- which
+            # is why masking with 0x7e alone looked correct. At 16 bit it
+            # carries real information, and dropping it is what made half's
+            # second operand decode to a register nothing had written.
+            #
+            # Established by sweeping a compiler CONSTANT rather than a
+            # register: for `(a < K)`, byte[3] is 0x80 | (K & 0x7e) and K's bit
+            # 0 appears in the type byte's bit 4 -- exactly, for K over
+            # 0,1,2,3,4,5,6,7,8,15,16,31,32,63,64. A constant cannot be aliased
+            # the way a live register can, so this is not the weak "names
+            # something written" test.
+            t = self.raw[4] if len(self.raw) == 6 else self.raw[6]
+            imm1 = len(self.raw) > 7 and bool(self.raw[7] & 0x02)
+            out = [((self.raw[1] & 0x7E) | ((t >> 3) & 1), bool(self.raw[1] & 0x80))]
+            if not imm1:
+                # byte[3] holds an immediate on the forms that compare against a
+                # constant -- sign(a) is (a > 0) ? 1 : 0 and int abs(a) is
+                # (a < 0) ? -a : a -- and byte[7] bit 1 marks it. Reporting an
+                # immediate as a register is what made those forms score 0% on
+                # "names a written register".
+                out.append(((self.raw[3] & 0x7E) | ((t >> 4) & 1),
+                            bool(self.raw[3] & 0x80)))
+            if len(self.raw) >= 8 and not (self.raw[5] & 0x80):
+                # byte[5] is the value taken when the comparison holds, raw and
+                # untagged; bit 7 marks it as an immediate instead.
+                out.append((self.raw[5], False))
+            if len(self.raw) >= 10 and not (self.raw[9] & 0x80):
+                # byte[9] is the value taken when it does not. On the 8-byte
+                # forms there is no byte[9] and the false value IS the
+                # destination -- the instruction is a predicated move.
+                out.append((self.raw[9], False))
             return tuple(out)
         if self.kind == "unary":
             # The binary logic forms (and, or, xor) carry two sources in the

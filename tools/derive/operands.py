@@ -16,7 +16,6 @@ the form.
 Run:  python3 tools/derive/operands.py
 """
 import collections
-import itertools
 import sys
 import tempfile
 from pathlib import Path

@@ -26,12 +26,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
-import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -217,7 +215,7 @@ def cmd_report(args) -> int:
     if not PROV.exists():
         print("  no provenance yet")
         return 1
-    recs = [json.loads(l) for l in PROV.read_text().splitlines() if l.strip()]
+    recs = [json.loads(line) for line in PROV.read_text().splitlines() if line.strip()]
     print(f"  {len(recs)} derived fact(s)\n")
     for r in recs:
         print(f"  [{r['kind']}] {r['fact']}")

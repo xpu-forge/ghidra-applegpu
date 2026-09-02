@@ -24,7 +24,16 @@ class BuildError(RuntimeError):
 
 
 def _run(cmd):
-    return subprocess.run(cmd, capture_output=True, text=True)
+    """Run a toolchain command, or raise BuildError if it is not installed.
+
+    Letting FileNotFoundError escape turns "no Metal toolchain here" into a
+    test ERROR rather than a skip, which breaks CI on Linux where none of this
+    can run.
+    """
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    except (FileNotFoundError, OSError) as e:
+        raise BuildError(f"{cmd[0]}: not available ({e})") from e
 
 
 def build(src, name, workdir):
