@@ -322,6 +322,17 @@ MATH_SRC_UNKNOWN = (0x04,)
 # which is wrong -- float fmod carries byte[6]=0x02 and its destination is NOT
 # written beforehand, so the rule invented a source out of a register nothing
 # had produced. 0x1a, 0x42 and 0x4e never accumulate (0 of 16) and are excluded.
+# Additional source fields, keyed (byte[2], byte[4], byte[6]) and established
+# from labelled pairs: where an earlier destination is read by nothing the
+# decoder can see, the next form must be the reader, which gives a (form,
+# required register) pair containing no hypothesis. Each entry predicts the
+# required register in EVERY witness; forms where nothing predicts it are
+# absent rather than guessed.
+EXTRA_SRC = {
+    (0x9F, 0x54, 0x03): (7, 2),   # byte[7] halved -- 10 witnesses
+    (0x54, 0x03, 0x20): (1, 2),   # byte[1] halved --  6 witnesses
+}
+
 MATH_ACCUMULATES = frozenset(
     (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
 
@@ -651,6 +662,11 @@ class Insn:
             # fields 00, 04, 06 and 0a -- byte[5] read 00, 08, 0c and 14.
             # Why it is scaled here and not elsewhere is not established.
             src = [(self.raw[5] // 2, False)]
+            key = (self.raw[2], self.raw[4], self.raw[6])
+            if key in EXTRA_SRC:
+                pos, div = EXTRA_SRC[key]
+                if pos < len(self.raw):
+                    src.append((self.raw[pos] // div, False))
             if (self.raw[2], self.raw[4], self.raw[6]) in MATH_SRC_B4:
                 src.append(((self.raw[4] * 2) & 0xFF, False))
             if self.raw[6] in MATH_ACCUMULATES:
@@ -684,8 +700,14 @@ class Insn:
                 # second operand is byte[1]+1, not a second field. Reading
                 # byte[3] as the second source reported the first one twice.
                 return ((self.raw[1], False), (self.raw[1] + 1, False))
-            return tuple((b & 0x7E, bool(b & 0x80))
-                         for b in (self.raw[1], self.raw[3]))
+            out = [(b & 0x7E, bool(b & 0x80))
+                   for b in (self.raw[1], self.raw[3])]
+            key = (self.raw[2], self.raw[4], self.raw[6] if len(self.raw) > 6 else 0)
+            if key in EXTRA_SRC:
+                pos, div = EXTRA_SRC[key]
+                if pos < len(self.raw):
+                    out.append((self.raw[pos] // div, False))
+            return tuple(out)
         if self.kind == "unary":
             # The binary logic forms (and, or, xor) carry two sources in the
             # same places; fabs and negate carry one in byte[1], and byte[3]
