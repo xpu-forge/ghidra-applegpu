@@ -27,9 +27,6 @@ import corpus  # noqa: E402
 from shaderbuild import BuildError, build  # noqa: E402
 
 # Candidate source-byte positions, and whether the field carries the 32-bit tag.
-POSITIONS = (1, 3, 5, 7)
-
-
 def _stream(text):
     i = 64
     if text[i + 1:i + 4].hex() == agx_decode.PREAMBLE_TAIL:
@@ -68,8 +65,31 @@ def _key(raw):
     return (raw[0] & 0x07, raw[2], raw[4] & 0xA0) if len(raw) > 4 else None
 
 
-def _consistent(walk, assign):
-    """assign: {form key: tuple of source byte positions}."""
+SCALINGS = {"half": lambda v: v // 2, "tag": lambda v: v & 0x7E,
+            "raw": lambda v: v}
+POS = (1, 3, 4, 5, 7, 8, 9)
+
+
+def _encodings():
+    """Candidate source-field encodings: one or two (position, scaling) pairs."""
+    single = [((p, s),) for p in POS for s in ("half", "tag", "raw")]
+    pairs = [((p, s1), (q, s2))
+             for i, p in enumerate(POS) for q in POS[i + 1:]
+             for s1 in ("half", "tag") for s2 in ("half", "tag")]
+    return single + pairs
+
+
+def _srcs(raw, enc):
+    out = []
+    for p, s in enc:
+        if p >= len(raw):
+            return None
+        out.append(SCALINGS[s](raw[p]))
+    return out
+
+
+def _check(walk, enc_for):
+    """Full dataflow check, with `enc_for` overriding sources per form key."""
     written, ops, store = set(), [], None
     for off, kind, raw in walk:
         if kind == "load":
@@ -81,15 +101,17 @@ def _consistent(walk, assign):
         if kind == "end":
             continue
         ins = agx_decode.Insn(kind, off, raw)
-        dest = ins.dest
+        dest = ins.dest if ins.dest is not None else (
+            raw[3] if (raw[0] & 0x07) == 7 and len(raw) > 3 else None)
         if dest is None:
             return False
-        k = _key(raw)
-        pos = assign.get(k)
-        srcs = ([raw[p] & 0x7E for p in pos if p < len(raw)] if pos is not None
-                else [s for s, _ in (ins.srcs or [])])
-        if pos is not None and len(srcs) != len(pos):
-            return False
+        enc = enc_for.get(_key(raw))
+        if enc is not None:
+            srcs = _srcs(raw, enc)
+            if srcs is None:
+                return False
+        else:
+            srcs = [s for s, _ in (ins.srcs or [])]
         for sel in srcs:
             if sel not in written:
                 return False
@@ -104,8 +126,6 @@ def _consistent(walk, assign):
 
 
 def main():
-    # Collect streams that tile but are inconsistent, grouped by the forms in
-    # them whose operands are unverified.
     streams = []
     with tempfile.TemporaryDirectory() as td:
         for ty in corpus.TYPES:
@@ -116,30 +136,58 @@ def main():
                     continue
                 _, body = _stream(text)
                 w = _walk(body)
-                if w is None or _consistent(w, {}):
+                if w is None or _check(w, {}):
                     continue
                 streams.append((f"{ty} {expr}", w))
-    print(f"  {len(streams)} streams tile but are inconsistent\n")
-    # Which forms appear in them?
-    forms = collections.Counter()
-    for _, w in streams:
-        for _, kind, raw in w:
+    print(f"  {len(streams)} streams tile but are inconsistent")
+    encs = _encodings()
+    print(f"  searching {len(encs)} candidate source encodings, "
+          f"jointly over the unverified forms in each stream\n")
+
+    # For each stream, find every assignment (over its unverified forms) that
+    # makes it consistent. A form's encoding is supported only if it appears in
+    # a solution for EVERY stream containing that form.
+    support = collections.defaultdict(collections.Counter)
+    appears = collections.Counter()
+    solved = 0
+    for name, w in streams:
+        keys = []
+        for off, kind, raw in w:
             if kind in ("load", "store", "end"):
                 continue
             k = _key(raw)
-            if k:
-                forms[k] += 1
-    cands = [k for k, _ in forms.most_common(6)]
-    print("  forms present, most common first:")
-    for k in cands:
-        print(f"    ({k[0]:#04x}, {k[1]:#04x}, {k[2]:#04x})  x{forms[k]}")
-    print("\n  searching source positions for the most common form...")
-    target = cands[0]
-    for r in (1, 2, 3):
-        for pos in itertools.combinations(POSITIONS, r):
-            fixed = sum(1 for name, w in streams if _consistent(w, {target: pos}))
-            if fixed:
-                print(f"    sources at {pos}: fixes {fixed}/{len(streams)} streams")
+            if k and k not in keys:
+                keys.append(k)
+        if not (1 <= len(keys) <= 2):
+            continue
+        for k in keys:
+            appears[k] += 1
+        found = []
+        if len(keys) == 1:
+            for e in encs:
+                if _check(w, {keys[0]: e}):
+                    found.append({keys[0]: e})
+        else:
+            for e1 in encs:
+                for e2 in encs:
+                    if _check(w, {keys[0]: e1, keys[1]: e2}):
+                        found.append({keys[0]: e1, keys[1]: e2})
+        if not found:
+            continue
+        solved += 1
+        for k in keys:
+            for sol in found:
+                support[k][sol[k]] += 1
+    print(f"  {solved} streams admit at least one consistent assignment\n")
+    print("  encodings supported in every stream where the form appears:\n")
+    for k in sorted(support, key=lambda k: -appears[k]):
+        best = [e for e, n in support[k].items() if n >= appears[k]]
+        if not best:
+            continue
+        shown = sorted(best, key=lambda e: (len(e), e))[:3]
+        for e in shown:
+            desc = " + ".join(f"byte[{p}]/{s}" for p, s in e)
+            print(f"    ({k[0]:#04x}, {k[1]:#04x}, {k[2]:#04x})  x{appears[k]:<3} {desc}")
     return 0
 
 

@@ -4,13 +4,19 @@ metal -> air -> metallib -> MTLBinaryArchive -> __TEXT,__text. The archive step
 needs a real GPU, which is why anything using this must run on Apple Silicon.
 """
 import hashlib
+import os
 import subprocess
-import sys
 from pathlib import Path
 
 from agx_extract import ExtractError, extract_text
 
 REPO = Path(__file__).resolve().parents[2]
+
+# Compiling and archiving a shader takes about a second, and the tools here
+# re-derive over the same corpus repeatedly. Native code is a pure function of
+# the source, so it is cached by source hash. Set AGX_NO_CACHE=1 to bypass.
+CACHE = Path(os.environ.get("AGX_DERIVE_CACHE",
+                            Path.home() / ".cache" / "agx-derive"))
 
 
 class BuildError(RuntimeError):
@@ -24,13 +30,24 @@ def _run(cmd):
 def build(src, name, workdir):
     """Native instruction bytes for `src`, or raise BuildError."""
     sha = hashlib.sha256(src.encode()).hexdigest()[:12]
+    cached = CACHE / f"{sha}.bin"
+    failed = CACHE / f"{sha}.fail"
+    if not os.environ.get("AGX_NO_CACHE"):
+        if cached.exists():
+            return cached.read_bytes()
+        if failed.exists():
+            raise BuildError(failed.read_text())
     d = Path(workdir) / f"{name}.{sha}"
     d.mkdir(parents=True, exist_ok=True)
     msl, air, lib, arc = d / "s.metal", d / "s.air", d / "s.metallib", d / "s.bin"
     msl.write_text(src)
     r = _run(["xcrun", "-sdk", "macosx", "metal", "-c", str(msl), "-o", str(air)])
     if r.returncode:
-        raise BuildError(f"metal: {r.stderr.strip()[:200]}")
+        msg = f"metal: {r.stderr.strip()[:200]}"
+        if not os.environ.get("AGX_NO_CACHE"):
+            CACHE.mkdir(parents=True, exist_ok=True)
+            failed.write_text(msg)
+        raise BuildError(msg)
     r = _run(["xcrun", "-sdk", "macosx", "metallib", str(air), "-o", str(lib)])
     if r.returncode:
         raise BuildError(f"metallib: {r.stderr.strip()[:200]}")
@@ -39,9 +56,13 @@ def build(src, name, workdir):
     if r.returncode or not arc.exists():
         raise BuildError(f"archive: {r.stderr.strip()[:200]}")
     try:
-        return extract_text(arc)
+        text = extract_text(arc)
     except ExtractError as e:
         raise BuildError(f"extract: {e}") from e
+    if not os.environ.get("AGX_NO_CACHE"):
+        CACHE.mkdir(parents=True, exist_ok=True)
+        cached.write_bytes(text)
+    return text
 
 
 def split(text):
