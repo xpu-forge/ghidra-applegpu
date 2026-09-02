@@ -313,6 +313,33 @@ an earlier ALU actually wrote. **`byte[4]` bit 4 negates it**: `(a*b)+c` has
 `81`, `(a*b)-c` has `91`, and the same bit separates `(a*b)+(c-d)` from
 `(a*b)-(c-d)`. `byte[7]` varies over `20`, `28`, `c0` and is not established.
 
+**`byte[4]` bit 1 marks a four-byte modifier block.** Aligning each modified
+form against its unmodified self shows a constant structure rather than an
+opcode-dependent length:
+
+    fadd   09 05 1c 01 00 c0          ->  ...02 00 | 00 80 02 00           6+4 = 10
+    fma    09 05 1e 01 81 08 02 c0    ->  ...02 00 | 00 80 02 00           8+4 = 12
+    fmul   09 05 1d 01 00 c0          ->  ...02 00 | 00 80 02 00 | 00 00   6+4+2 = 12
+
+The *base* is opcode-dependent -- fma is 8 bytes, fadd and fmul 6, which was
+already known -- and the block is a constant 4. Multiply alone carries two
+further bytes, zero in every observation.
+
+Within the block, byte 1 is a flags byte with bit 7 always set and bit 1 the
+saturating-output flag (`0x80` against `0x82`), and byte 3 is zero. Verified
+across 72 single-instruction builds covering every combination of `fabs`,
+negate and saturate on both operands. Bytes 0 and 2 are fields and vary; byte 2
+is the per-operand modifier mask.
+
+This replaced a recorded "opcode-dependent length", which would have been an
+odd thing for an ISA to do and was the wrong reading. Decoding was verified at
+**192/192** modifier builds consuming exactly to the store across both widths,
+and **84/84** end-to-end with 114/114 chained destinations.
+
+Still open, but no longer blocking: whether multiply's two extra bytes are
+padding or a field that is always zero. The four-byte block is identical in all
+three forms, which favours padding.
+
 ## Uniqueness is not correctness
 
 Two failure modes, one level apart, and the second is the one that bites.
@@ -416,21 +443,9 @@ encoding as saturate -- a second confirmation rather than a separate fact.
 Whether the same bit does the same job in the FMA form is unchecked, so it is
 recorded scoped to where it was measured.
 
-**The 10-vs-12 length discriminator.** With `byte[4]` bit 1 set, an add is 10
-bytes but a multiply and an FMA are both 12, differing only in byte[2]. So
-byte[4] alone does not separate them, exactly as byte[2] alone did not separate
-6 from 8.
-
-There is a specific alternative worth testing before accepting an
-opcode-dependent length, which would be an odd thing for an ISA to do: **all
-ten 12-byte instances observed end in `00 00`**, so it may be a 10-byte
-instruction plus two bytes of padding. Those ten span two operand counts, an
-immediate form and a saturating form.
-
-Two explanations are ruled out. Alignment: the 10-byte cases leave the next
-instruction at 106, which is not 4-aligned, so padding-to-alignment would have
-padded both. And offsets in the chained case (instructions at 96 and 108) are
-consistent with either reading, so position cannot separate them.
+**The 10-vs-12 length question is resolved** and has moved to the established
+list: `byte[4]` bit 1 marks a fixed four-byte modifier block appended to the
+base form, so the length is base + 4, with multiply carrying two further bytes.
 
 **Half cannot settle it.** Half never emits the 12-byte form at all -- `fmul`
 with modifiers is 10 bytes there where float is 12 -- so that avenue is closed

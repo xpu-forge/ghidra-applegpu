@@ -209,23 +209,35 @@ def insn_len(text, i):
         return 6
     if not (b4 & 0x02):
         return 8
-    # With byte[4] bit 1 set: fadd is 10, but fmul and fma are both 12,
-    # differing from fadd only in byte[2]. So byte[4] does not determine length
-    # on its own, exactly as byte[2] did not separate 6 from 8. Every 12-byte
-    # instance observed ends in 00 00, so this may be a 10-byte instruction
-    # plus two bytes of padding -- alignment is ruled out (10-byte cases leave
-    # the next instruction at 106, which is not 4-aligned). The concrete test
-    # is a build where those trailing bytes are non-zero.
-    # Half never emits the 12-byte form: fmul with modifiers is 10 bytes there
-    # where float is 12. So the 12-vs-10 question is float-only, and half
-    # cannot settle it -- that avenue is closed rather than negative.
-    if width == "f16":
-        return 10
-    if (b2 & 0x07) != 4:
-        raise UnresolvedLength(
-            f"float non-add at {i} with byte[4]=0x{b4:02x}: observed at 12 "
-            f"bytes where an add is 10; discriminator not established")
-    return 10
+    # byte[4] bit 1 means a MODIFIER BLOCK is present: a fixed four bytes
+    # appended to the instruction's base form. Aligning each modified form
+    # against its unmodified self makes the structure plain:
+    #
+    #   fadd  09 05 1c 01 00 c0             ->  ... 02 00 00 80 02 00   6 +4 = 10
+    #   fma   09 05 1e 01 81 08 02 c0       ->  ... 02 00 00 80 02 00   8 +4 = 12
+    #   fmul  09 05 1d 01 00 c0             ->  ... 02 00 00 80 02 00 00 00
+    #                                                              6 +4 +2 = 12
+    #
+    # So the length is not opcode-dependent in any arbitrary sense. The BASE is
+    # opcode-dependent -- fma is 8 bytes, fadd and fmul 6, which was already
+    # known -- and the block is a constant 4. Multiply alone carries two
+    # further bytes.
+    #
+    # In the block, byte 1 is a flags byte (bit 7 always set; bit 1 is the
+    # saturating-output flag, 0x80 vs 0x82) and byte 3 is zero, across 72
+    # single-instruction builds spanning every combination of fabs, negate and
+    # saturate on both operands. Bytes 0 and 2 are fields and vary.
+    #
+    # Still open, but no longer blocking: whether multiply's two extra bytes
+    # are padding or a field that is always zero. Every observation has them
+    # zero, and the 4-byte block is identical in all three forms, which favours
+    # padding. It does not affect decoding either way.
+    opc = b2 & 0x07
+    base = 8 if opc == 6 else 6
+    n = base + 4
+    if opc == 5 and width != "f16":
+        n += 2
+    return n
 
 
 class Insn:

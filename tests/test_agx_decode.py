@@ -92,3 +92,40 @@ class TestFraming:
         body = bytes.fromhex("09 0b 39 01".replace(" ", "")) + b"\xe7" + b"\x00" * 13
         assert agx_decode.insn_len(body, 0) == 4
         assert agx_decode.insn_len(bytes.fromhex("090b1901") + b"\xe7" + b"\x00" * 13, 0) == 4
+
+
+class TestModifierBlock:
+    """byte[4] bit 1 means a fixed 4-byte modifier block follows the base form.
+
+    This replaced an UnresolvedLength that treated the 10-vs-12 split as an
+    opcode-dependent length -- which would be an odd thing for an ISA to do,
+    and was the wrong reading. The base is opcode-dependent (fma 8, fadd and
+    fmul 6, already known) and the block is a constant 4; multiply alone
+    carries two further bytes, always zero.
+    """
+
+    def test_add_takes_base_six_plus_four(self):
+        # fabs(a) + b
+        b = bytes.fromhex("09051c010200008002 00".replace(" ", ""))
+        assert agx_decode.insn_len(b, 0) == 10
+
+    def test_fma_takes_base_eight_plus_four(self):
+        # (fabs(a)*b) + c
+        b = bytes.fromhex("09051e0183080200008002 00".replace(" ", ""))
+        assert agx_decode.insn_len(b, 0) == 12
+
+    def test_multiply_takes_two_further_bytes(self):
+        # fabs(a) * b -- same block as the add, plus 00 00
+        b = bytes.fromhex("09051d010200008002000000".replace(" ", ""))
+        assert agx_decode.insn_len(b, 0) == 12
+        assert b[10:12] == b"\x00\x00"
+
+    def test_half_multiply_does_not(self):
+        """Half never emits the 12-byte form; its modified multiply is 10."""
+        b = bytes.fromhex("10031d020200008002 00".replace(" ", ""))
+        assert agx_decode.insn_len(b, 0) == 10
+
+    def test_unmodified_forms_are_unchanged(self):
+        assert agx_decode.insn_len(bytes.fromhex("09051c0100c0"), 0) == 6
+        assert agx_decode.insn_len(bytes.fromhex("09051d0100c0"), 0) == 6
+        assert agx_decode.insn_len(bytes.fromhex("09051e01810802c0"), 0) == 8
