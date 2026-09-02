@@ -110,17 +110,24 @@ CLASS_NAMES = {CLASS_ARITH: "alu", CLASS_ARITH_HALF: "alu", CLASS_MINMAX: "minma
 ARITH_WIDTH3 = {0x0: "f16", 0x1: "f32"}
 
 
+# Every class dispatches on the LOW THREE BITS. Bits 3 and up are the
+# destination field, so the same instruction at a different destination
+# presents a different nibble -- 0x02, 0x0a, 0x12, 0x1a and 0x2a are all
+# min/max, and 0x03 and 0x0b are both unary. Dispatching on the nibble
+# recognised only whichever destination happened to be measured first, and
+# raised on the rest; it cost 20 of 168 corpus builds.
+CLASS3 = {0x0: "alu", 0x1: "alu", 0x2: "minmax", 0x3: "unary", 0x7: "math"}
+
+
 def classify(b0):
     """(kind, width) for a class-bearing byte[0], or (None, None).
 
     Load, store and end are matched on the whole byte before this is reached;
-    they share low three bits with the math/convert forms, so this is not
-    sufficient on its own to frame a stream.
+    they share low three bits with the math forms, so this is not sufficient on
+    its own to frame a stream.
     """
-    w = ARITH_WIDTH3.get(b0 & 0x07)
-    if w is not None:
-        return "alu", w
-    return CLASS_NAMES.get(b0 & 0x0F), None
+    kind = CLASS3.get(b0 & 0x07)
+    return kind, ARITH_WIDTH3.get(b0 & 0x07) if kind == "alu" else None
 
 # byte[0]'s low nibble is NOT simply an operation class. The same operation at
 # half precision carries 0x0 where float carries 0x9 -- opcode stays in byte[2]
@@ -182,15 +189,30 @@ def insn_len(text, i):
     raises rather than guessing.
     """
     kind, width = classify(text[i])
-    cls = text[i] & 0x0F
-    if cls == CLASS_MINMAX:
+    if kind == "minmax":
         return 6
-    if cls in (CLASS_UNARY, CLASS_MATH):
+    if kind == "unary":
         return 10
-    if cls == CLASS_CVT:
-        return 8
+    if kind == "math":
+        # Length is not determined by byte[6..7]: convert is `a7 07 56 00 02 00
+        # ac 60` at 8 bytes and half ceil is `2f 00 54 02 02 04 ac 60 04 00` at
+        # 10, with the SAME ac 60. A byte[7] bit-5 rule was tried on the convert
+        # case alone and cost 20 points of corpus coverage by mis-sizing every
+        # rounding form.
+        #
+        # byte[1] does track it across everything measured -- 0x07 convert at 8
+        # bytes, 0x00/0x01/0x02 (round, rsqrt, exp2/log2) at 10 -- so it is used
+        # here, and anything else refuses rather than guessing a length.
+        b1 = text[i + 1]
+        if b1 in (0x00, 0x01, 0x02, 0x11, 0x21):
+            return 10
+        if b1 == 0x07:
+            return 8
+        raise UnresolvedLength(
+            f"math class at {i} with byte[1]=0x{b1:02x}: length not established")
     if kind != "alu":
-        raise UnresolvedLength(f"unknown instruction class 0x{cls:x} at {i}")
+        raise UnresolvedLength(
+            f"unknown instruction class 0x{text[i] & 0x07:x} at {i}")
     b2 = text[i + 2]
     if (b2 & ~0x20) == 0x19:
         # 0x19, and 0x39 when the result feeds another ALU -- bit 5 carries the

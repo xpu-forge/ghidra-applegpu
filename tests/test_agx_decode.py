@@ -169,3 +169,44 @@ class TestMathClass:
         Naming it from the rounding family's table would be an invention.
         """
         assert self.math("af 00 56 00 02 00 10 48 20 00").mnemonic.startswith("math?")
+
+
+class TestClassDispatch:
+    """Every class dispatches on the LOW THREE BITS, not the low nibble.
+
+    Bits 3 and up are the destination field, so the same instruction at a
+    different destination presents a different nibble. Dispatching on the
+    nibble recognised only whichever destination happened to be measured first.
+    """
+
+    def test_minmax_at_several_destinations(self):
+        for b0 in (0x02, 0x0A, 0x12, 0x1A, 0x2A):
+            assert agx_decode.classify(b0)[0] == "minmax", f"{b0:#04x}"
+
+    def test_unary_at_several_destinations(self):
+        for b0 in (0x03, 0x0B, 0x13, 0x2B):
+            assert agx_decode.classify(b0)[0] == "unary", f"{b0:#04x}"
+
+    def test_arith_widths(self):
+        for b0 in (0x09, 0x29, 0x39, 0x49, 0x59, 0x69):
+            assert agx_decode.classify(b0) == ("alu", "f32"), f"{b0:#04x}"
+        for b0 in (0x10, 0x18, 0x28, 0x30):
+            assert agx_decode.classify(b0) == ("alu", "f16"), f"{b0:#04x}"
+
+
+class TestMathLengthIsNotByteSeven:
+    """Class 0x7 length is not determined by byte[6..7].
+
+    convert   a7 07 56 00 02 00 ac 60          -> 8
+    half ceil 2f 00 54 02 02 04 ac 60 04 00    -> 10
+
+    Same `ac 60`, different lengths. A byte[7] bit-5 rule was tried on the
+    convert case alone and cost 20 points of corpus coverage by mis-sizing
+    every rounding form.
+    """
+
+    def test_convert_is_eight(self):
+        assert agx_decode.insn_len(bytes.fromhex("a70756000200ac60"), 0) == 8
+
+    def test_rounding_is_ten_despite_the_same_byte_seven(self):
+        assert agx_decode.insn_len(bytes.fromhex("2f0054020204ac600400"), 0) == 10

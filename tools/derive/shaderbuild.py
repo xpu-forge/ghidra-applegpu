@@ -1,0 +1,64 @@
+"""Compile a Metal source string to native AGX bytes.
+
+metal -> air -> metallib -> MTLBinaryArchive -> __TEXT,__text. The archive step
+needs a real GPU, which is why anything using this must run on Apple Silicon.
+"""
+import hashlib
+import subprocess
+import sys
+from pathlib import Path
+
+from agx_extract import ExtractError, extract_text
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+class BuildError(RuntimeError):
+    pass
+
+
+def _run(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def build(src, name, workdir):
+    """Native instruction bytes for `src`, or raise BuildError."""
+    sha = hashlib.sha256(src.encode()).hexdigest()[:12]
+    d = Path(workdir) / f"{name}.{sha}"
+    d.mkdir(parents=True, exist_ok=True)
+    msl, air, lib, arc = d / "s.metal", d / "s.air", d / "s.metallib", d / "s.bin"
+    msl.write_text(src)
+    r = _run(["xcrun", "-sdk", "macosx", "metal", "-c", str(msl), "-o", str(air)])
+    if r.returncode:
+        raise BuildError(f"metal: {r.stderr.strip()[:200]}")
+    r = _run(["xcrun", "-sdk", "macosx", "metallib", str(air), "-o", str(lib)])
+    if r.returncode:
+        raise BuildError(f"metallib: {r.stderr.strip()[:200]}")
+    r = _run(["swift", str(REPO / "scripts" / "generate_binary_archive.swift"),
+              str(lib), str(arc)])
+    if r.returncode or not arc.exists():
+        raise BuildError(f"archive: {r.stderr.strip()[:200]}")
+    try:
+        return extract_text(arc)
+    except ExtractError as e:
+        raise BuildError(f"extract: {e}") from e
+
+
+def split(text):
+    """(loads, body, store) -- the region between the loads and the store.
+
+    Convenient for probes that only care about one instruction, and for
+    recovering ground truth: a load's byte[3] is its destination and byte[4] its
+    argument-table slot, and a store's byte[3] is the register it reads.
+    """
+    i = 64
+    if text[i + 1:i + 4].hex() == "a01006":
+        i += 4
+    loads = []
+    while i < len(text) and text[i] == 0x67:
+        loads.append((text[i + 3], text[i + 4]))
+        i += 14
+    j = i
+    while j < len(text) and text[j] != 0xE7:
+        j += 1
+    return loads, text[i:j], text[j:j + 14]
