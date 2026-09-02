@@ -210,3 +210,26 @@ class TestMathLengthIsNotByteSeven:
 
     def test_rounding_is_ten_despite_the_same_byte_seven(self):
         assert agx_decode.insn_len(bytes.fromhex("2f0054020204ac600400"), 0) == 10
+
+
+class TestArithmeticLengthBits:
+    """byte[4]'s low two bits are independent length extensions.
+
+    An earlier rule keyed on byte[4] being ZERO, which is right for every float
+    form measured at the time and wrong for half.
+    """
+
+    def test_bit_four_is_not_length_bearing(self):
+        """half saturate(a)+b is 6 bytes with byte[4]=0x10.
+
+        The zero test predicts 8 and mis-tiles everything after it.
+        """
+        assert agx_decode.insn_len(bytes.fromhex("10031c0210c0"), 0) == 6
+
+    def test_bit_zero_adds_two(self):
+        assert agx_decode.insn_len(bytes.fromhex("09051c010108 0280".replace(" ", "")), 0) == 8
+        assert agx_decode.insn_len(bytes.fromhex("10021c800102 0082".replace(" ", "")), 0) == 8
+
+    def test_bit_zero_does_not_apply_to_fma(self):
+        """fma's base is already 8; byte[4]=0x81 does not make it 10."""
+        assert agx_decode.insn_len(bytes.fromhex("09051e01810802c0"), 0) == 8

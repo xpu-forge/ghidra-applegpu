@@ -161,6 +161,24 @@ FORM_LEN = {
     (0x03, 0x0f, 0x00): 10,   # float -fabs(a[idx])
     (0x03, 0x1e, 0x00): 10,   # int a[idx] ^ b[idx]
     (0x03, 0x1f, 0x00): 10,   # int a[idx] & b[idx]
+    # Established by dataflow rather than by a single-instruction body: these
+    # appear only inside multi-instruction streams, and the length is the one
+    # under which every operand names a register something earlier wrote and
+    # the final destination is what the store reads. See infer.py.
+    (0x02, 0x07, 0x20): 10,   # int (a < b) ? c : d
+    (0x02, 0x1f, 0x20): 14,   # int (a < b) ? c : d
+    (0x02, 0x21, 0x20): 10,   # float (a*b) + sign(c+d)
+    (0x02, 0x29, 0xa0):  8,   # float (a*b) + sign(c+d)
+    (0x03, 0x20, 0x20):  8,   # float (a < b) ? c : d
+    (0x03, 0x9f, 0x00): 12,   # float float(int(a) + 1)
+}
+
+# Arithmetic byte[2] values outside the register and immediate forms, with
+# lengths established the same way. Kept separate because arithmetic length is
+# normally a function of byte[4] rather than a table lookup.
+ARITH_FORM_LEN = {
+    0x20: 10,   # float (a < b) ? c : d          -- f16 class
+    0x35:  6,   # float fmod(a, b)
 }
 # byte[2] values for the immediate forms, where one operand is a literal
 # rather than a register. Low nibble 4/5 mirrors the fadd/fmul opcodes.
@@ -254,6 +272,8 @@ def insn_len(text, i):
         # restricted to results that go straight to the store. Matching 0x19
         # exactly missed every chained occurrence.
         return 4
+    if b2 in ARITH_FORM_LEN:
+        return ARITH_FORM_LEN[b2]
     if b2 in IMMEDIATE_FORMS:
         # a * 2.0 is 09 c1 15 01 80 c0 and a + 2.0 is 09 c1 14 01 80 c0: six
         # bytes, where byte[4]=0x80 would otherwise predict eight. Verified on
@@ -266,38 +286,36 @@ def insn_len(text, i):
         raise UnresolvedLength(
             f"class 9 arithmetic at {i} with byte[2]=0x{b2:02x}: form not established")
     b4 = text[i + 4]
-    if b4 == 0x00:
-        return 6
-    if not (b4 & 0x02):
-        return 8
-    # byte[4] bit 1 means a MODIFIER BLOCK is present: a fixed four bytes
-    # appended to the instruction's base form. Aligning each modified form
-    # against its unmodified self makes the structure plain:
+    # byte[4]'s low two bits are independent length extensions, and the base is
+    # the opcode's own: 8 for fma, 6 otherwise.
     #
-    #   fadd  09 05 1c 01 00 c0             ->  ... 02 00 00 80 02 00   6 +4 = 10
-    #   fma   09 05 1e 01 81 08 02 c0       ->  ... 02 00 00 80 02 00   8 +4 = 12
-    #   fmul  09 05 1d 01 00 c0             ->  ... 02 00 00 80 02 00 00 00
-    #                                                              6 +4 +2 = 12
+    #   bit 0   +2   an extra operand/flag pair
+    #   bit 1   +4   the modifier block (see below)
     #
-    # So the length is not opcode-dependent in any arbitrary sense. The BASE is
-    # opcode-dependent -- fma is 8 bytes, fadd and fmul 6, which was already
-    # known -- and the block is a constant 4. Multiply alone carries two
-    # further bytes.
+    # An earlier rule keyed on byte[4] being ZERO rather than on bit 0, which
+    # is right for every float form measured at the time and wrong for half:
+    # `10 03 1c 02 10 c0` is six bytes with byte[4]=0x10, and the zero test
+    # predicts eight. Bits 4 and above are not length-bearing.
     #
-    # In the block, byte 1 is a flags byte (bit 7 always set; bit 1 is the
-    # saturating-output flag, 0x80 vs 0x82) and byte 3 is zero, across 72
-    # single-instruction builds spanning every combination of fabs, negate and
-    # saturate on both operands. Bytes 0 and 2 are fields and vary.
+    # The modifier block is a fixed four bytes appended to the base form.
+    # Aligning each modified form against its unmodified self shows it plainly:
     #
-    # Still open, but no longer blocking: whether multiply's two extra bytes
-    # are padding or a field that is always zero. Every observation has them
-    # zero, and the 4-byte block is identical in all three forms, which favours
-    # padding. It does not affect decoding either way.
+    #   fadd  09 05 1c 01 00 c0          ->  ...02 00 | 00 80 02 00      6+4 = 10
+    #   fma   09 05 1e 01 81 08 02 c0    ->  ...02 00 | 00 80 02 00      8+4 = 12
+    #   fmul  09 05 1d 01 00 c0          ->  ... | 00 80 02 00 | 00 00   6+4+2 = 12
+    #
+    # so the length is not opcode-dependent in any arbitrary sense: the BASE is,
+    # and the block is constant. Float multiply alone carries two further bytes,
+    # zero in every observation, which may be padding. Half never does.
     opc = b2 & 0x07
-    base = 8 if opc == 6 else 6
-    n = base + 4
-    if opc == 5 and width != "f16":
+    n = 8 if opc == 6 else 6
+    if (b4 & 0x01) and opc != 6:
         n += 2
+    if b4 & 0x02:
+        n += 4
+        if opc == 5 and width != "f16":
+            n += 2
+    return n
     return n
 
 
@@ -354,6 +372,8 @@ class Insn:
             # are even or odd-with-tag accordingly.
             return f & ~1
         if self.kind == "math":
+            if len(self.raw) < 4:
+                return None
             # Class 0xf carries its destination in byte[3], as a raw field in
             # the same convention a load uses -- NOT in byte[0]. Confirmed 6/6
             # against the store's source field for a final instruction and
@@ -373,6 +393,10 @@ class Insn:
         so its byte[2] layout is probably NOT the same, and its mnemonic is
         reported as unknown rather than invented.
         """
+        if self.kind in ("minmax", "unary") and len(self.raw) < 5:
+            # A candidate tiling can hand this a short slice; refuse rather
+            # than index past the end and report a field that is not there.
+            return None
         if self.kind == "minmax":
             t = self.raw[4]
             base = "min" if t & 0x01 else "max"
@@ -435,11 +459,17 @@ class Insn:
         rather than a best effort.
         """
         if self.kind == "math":
+            if len(self.raw) < 6:
+                return None
             # Class 0xf holds its single source in byte[5], DOUBLED. Confirmed
             # 6/6 against the producing instruction's destination, over source
             # fields 00, 04, 06 and 0a -- byte[5] read 00, 08, 0c and 14.
             # Why it is scaled here and not elsewhere is not established.
             return ((self.raw[5] // 2, False),)
+        if self.kind in ("minmax", "unary") and len(self.raw) < 5:
+            # A candidate tiling can hand this a short slice; refuse rather
+            # than index past the end and report a field that is not there.
+            return None
         if self.kind == "minmax":
             # Sources sit at byte[1] and byte[3] with the 32-bit tag, the same
             # as arithmetic: float min(a,b) with a at 02 and b at 04 encodes
@@ -464,6 +494,8 @@ class Insn:
         if self.kind != "alu":
             return ()
         w = self.width
+        if len(self.raw) < 4:
+            return None
         if w == "f32":
             return tuple((b & 0x7E, bool(b & 0x80)) for b in (self.raw[1], self.raw[3]))
         if w == "f16":
