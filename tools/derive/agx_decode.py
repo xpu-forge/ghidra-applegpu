@@ -73,7 +73,97 @@ destination in byte[0] at all -- float floor(a) stores from register 0 where
 the rule predicts 4.
 """
 
-LOAD, STORE, END = 0x67, 0xe7, 0x0e
+LOAD, STORE, END = 0x67, 0xE7, 0x0E
+
+# The image write, 16 bytes. Same low three bits as the buffer load and store,
+# so like them it is matched on the whole byte. Length forced by exact tiling
+# in three builds: `t.write(v, gid)` bodies of 56 and 140 bytes in which every
+# other instruction's length is independently established.
+IMAGE_WRITE = 0xD7
+
+# Class 6 -- byte[0]'s low three bits are 6 -- also carries a two-byte
+# alignment fill, `06 00`, BELOW the entry offset. Every one of the thirteen
+# M4 binaries holds a small function in bytes 0..63 that ends with
+# `0e 00 00 00` and is then padded with `06 00` up to offset 64: nine of them
+# repeat it exactly 25 times, and 25 being ODD is what fixes the unit at two
+# bytes rather than four. Reproduced from source: a kernel calling a
+# __attribute__((noinline)) function emits the callee first, an end marker,
+# and then 24 `06 00` before the kernel's own entry at the next 128-byte
+# boundary.
+#
+# It is NOT wired into the dispatcher, deliberately. It never occurs at or
+# after the entry offset in any of the thirteen, so nothing measures it there,
+# and class6_len() below carries a six-byte in-stream form that begins with
+# the same two bytes (`06 00 00 00 00 00`, an early `return` inside a loop).
+# A two-byte form keyed on two bytes would split that one, and the in-stream
+# evidence is the evidence the scoreboard can actually arbitrate. Recorded
+# here because the fill itself is measured and the two claims are in genuine
+# conflict.
+#
+# Also NOT instructions, on the same kind of evidence: 0x46 is byte[12] of the
+# 14-byte load, and the 25 places it appears to lead an instruction are all
+# exactly twelve bytes past a load's 0x67. It tracks the access width -- 0x42
+# at 8 bits, 0x44 at 16, 0x46 at 32, 0x48 at 64, 0x40 at 96 and 128 -- and
+# takes 0x66 instead when the load's byte[9] bit 2 is set, the address-select
+# form the ternary shapes emit; the 14-byte store carries the same field at
+# the same offset, reading 0x10/0x11/0x12 over the same widths. 0x38 and 0xf0
+# are interior bytes likewise. No encoding is recorded for any of them; that
+# is a measured negative, not a gap.
+
+# The 14-byte memory class covers more than load and store. byte[1]'s low two
+# bits select address space and atomicity, and they are also what carries the
+# length:
+#
+#     byte[1] & 3 == 0   device load / store               14 bytes
+#     byte[1] & 3 == 1   device atomic read-modify-write    14 bytes
+#     byte[1] & 3 == 2   threadgroup load / store           14 bytes
+#     byte[1] & 3 == 3   threadgroup atomic RMW             12 bytes
+#
+# byte[1]'s HIGH nibble is a one-hot scoreboard slot, not an operand: under
+# register pressure it walks 1, 2, 4, 8 and then resets to 0 while byte[2]
+# increments, which is a mask spilling into the next byte rather than a
+# register climbing.
+#
+# The threadgroup atomic being 12 bytes is measured, not inferred: the whole
+# body of `atomic_fetch_add_explicit(&t[li], v[id], relaxed)` on a
+# `threadgroup atomic_uint*` is one load, one special-register read and this
+# instruction, and the stream is 38 bytes -- 4 + 14 + 4 + 12 + 4.
+#
+# Threadgroup memory needs no opcode of its own: `threadgroup float tile[N]`
+# is read and written by the same 0x67 and 0xe7 forms at the same 14 bytes as
+# device memory, with byte[5] holding twice the register that carries the
+# thread-varying index and a byte offset immediate in the top eleven bits of
+# the little-endian halfword at byte[9].
+MEM_ATOMIC = 0x01  # byte[1] & 3
+MEM_THREADGROUP = 0x02
+
+# Atomic operation, from a 4-bit field that sits at bit 1 of the 14-byte
+# device form (byte[12..13] as a little-endian word, shifted right by 1) and
+# at bit 6 of the 12-byte threadgroup form (byte[10..11] >> 6). Both then read
+# 0x130 | op, which is what identifies the two as the same field at two
+# offsets rather than two unrelated tables.
+#
+# Every entry is the Metal builtin that produced it, one shader per row, with
+# the operation the only thing that changed. add/sub/and/or/xor are identical
+# for atomic_int and atomic_uint; min and max are not, and that is the only
+# place signedness shows -- 4/5 signed against 12/13 unsigned. Operation 3 is
+# `atomic_fetch_add_explicit` on a `device atomic<float>*`; float min, max and
+# the bitwise operations are not expressible in Metal, so 7, 8, 9 and 0xa are
+# unclaimed rather than assigned.
+ATOMIC_OP = {
+    0x0: "add",
+    0x1: "and",
+    0x2: "cmpxchg",
+    0x3: "add.f32",
+    0x4: "max.s32",
+    0x5: "min.s32",
+    0x6: "or",
+    0xB: "sub",
+    0xC: "max.u32",
+    0xD: "min.u32",
+    0xE: "xchg",
+    0xF: "xor",
+}
 
 # The 4-byte preamble is `?? a0 10 06`, matched on the tail. Its first byte
 # varies -- 0x1c, 0x0c and 0x2c are all observed -- and enumerating the values
@@ -83,7 +173,7 @@ LOAD, STORE, END = 0x67, 0xe7, 0x0e
 # reached. The first byte looks like it carries the same destination-and-class
 # packing as an instruction, so enumerating it is the wrong shape of rule.
 PREAMBLE_TAIL = "a01006"
-PREAMBLE_FIRST = (0x1C, 0x0C, 0x2C)   # observed; not exhaustive
+PREAMBLE_FIRST = (0x1C, 0x0C, 0x2C)  # observed; not exhaustive
 
 # byte[0] = (destination << 4) | class. The low nibble is the instruction
 # class; the high nibble, doubled, is the destination register -- and that
@@ -93,14 +183,20 @@ PREAMBLE_FIRST = (0x1C, 0x0C, 0x2C)   # observed; not exhaustive
 # It is class 2 with destination 0; 0x12 is the same instruction writing
 # destination 2. Confirmed against the store's source field, which is
 # independent of anything in the ALU encoding.
-CLASS_ARITH = 0x9       # 32-bit float arithmetic
+CLASS_ARITH = 0x9  # 32-bit float arithmetic
 CLASS_ARITH_HALF = 0x0  # the SAME operations at half precision
 CLASS_MINMAX = 0x2
 CLASS_UNARY = 0xB
-CLASS_CVT = 0x7      # integer-to-float conversion
-CLASS_MATH = 0xF     # floor / ceil / trunc / rint / exp2 / log2 / rsqrt
-CLASS_NAMES = {CLASS_ARITH: "alu", CLASS_ARITH_HALF: "alu", CLASS_MINMAX: "minmax",
-               CLASS_UNARY: "unary", CLASS_CVT: "cvt", CLASS_MATH: "math"}
+CLASS_CVT = 0x7  # integer-to-float conversion
+CLASS_MATH = 0xF  # floor / ceil / trunc / rint / exp2 / log2 / rsqrt
+CLASS_NAMES = {
+    CLASS_ARITH: "alu",
+    CLASS_ARITH_HALF: "alu",
+    CLASS_MINMAX: "minmax",
+    CLASS_UNARY: "unary",
+    CLASS_CVT: "cvt",
+    CLASS_MATH: "math",
+}
 
 # The class is the LOW THREE BITS of byte[0], not the low nibble. Bit 3 is the
 # destination field's own least significant bit -- the width tag -- so float
@@ -120,7 +216,7 @@ ARITH_WIDTH3 = {0x0: "f16", 0x1: "f32"}
 # min/max, and 0x03 and 0x0b are both unary. Dispatching on the nibble
 # recognised only whichever destination happened to be measured first, and
 # raised on the rest; it cost 20 of 168 corpus builds.
-CLASS3 = {0x0: "alu", 0x1: "alu", 0x2: "minmax", 0x3: "unary", 0x7: "math"}
+CLASS3 = {0x0: "alu", 0x1: "alu", 0x2: "minmax", 0x3: "unary", 0x5: "tex", 0x7: "math"}
 
 
 def classify(b0):
@@ -132,6 +228,7 @@ def classify(b0):
     """
     kind = CLASS3.get(b0 & 0x07)
     return kind, ARITH_WIDTH3.get(b0 & 0x07) if kind == "alu" else None
+
 
 # byte[0]'s low nibble is NOT simply an operation class. The same operation at
 # half precision carries 0x0 where float carries 0x9 -- opcode stays in byte[2]
@@ -162,46 +259,60 @@ FORM_LEN_B4 = {
     (0x02, 0x1F, 0x21): 8,
     (0x02, 0x27, 0x85): 8,
     (0x02, 0x0F, 0x82): 10,
+    # The class-2 address select, byte[2]=0x07, is ten bytes in every one of
+    # the 18 corpus instances and in FORM_LEN's own entry for it. byte[4]=0x83
+    # sets both extension bits, so the generic rule sizes it 12 and lands two
+    # bytes into the next instruction; the exact-byte[4] table is where that
+    # collision is meant to be resolved.
+    (0x02, 0x07, 0x83): 10,
+    (0x02, 0x0F, 0x83): 10,
+    (0x02, 0x0F, 0x86): 10,
+    (0x02, 0x0F, 0x87): 10,
+    (0x02, 0x2F, 0x80): 8,
 }
 
 FORM_LEN = {
-    (0x02, 0x09, 0xa0): 10,   # half sign(a[idx] + b[idx])
-    (0x02, 0x0b, 0x80): 10,   # float copysign(a[idx], b[idx])
-    (0x02, 0x0c, 0x00):  6,   # half fract(a[idx] + b[idx])
-    (0x02, 0x0f, 0x80):  8,   # int abs(a[idx])
-    (0x02, 0x19, 0x20): 10,   # half a[idx] > b[idx] ? (half)1.0 : (half)0.0
-    (0x02, 0x1b, 0x20): 10,   # float a[idx] > b[idx] ? 1.0 : 0.0
-    (0x02, 0x1c, 0x00):  6,   # half min(a[idx], b[idx])
-    (0x02, 0x1d, 0x20): 14,   # int a[idx] > b[idx] ? 1 : 0
-    (0x02, 0x1d, 0x80):  8,   # half select(a[idx], b[idx], a[idx] > c[idx])
-    (0x02, 0x1e, 0x00):  6,   # float min(a[idx], b[idx])
-    (0x02, 0x1f, 0x00): 12,   # int (a[idx] * b[idx]) - (c[idx] * d[idx])
-    (0x02, 0x1f, 0x80):  8,   # float select(a[idx], b[idx], a[idx] > c[idx])
-    (0x02, 0x9f, 0x00): 12,   # corrected: at 14 the decoder walked into the next instruction
-    (0x03, 0x0e, 0x00): 10,   # float fabs(a[idx])
-    (0x03, 0x0f, 0x00): 10,   # float -fabs(a[idx])
-    (0x03, 0x1e, 0x00): 10,   # int a[idx] ^ b[idx]
-    (0x03, 0x1f, 0x00): 10,   # int a[idx] & b[idx]
+    (0x02, 0x09, 0xA0): 10,  # half sign(a[idx] + b[idx])
+    (0x02, 0x0B, 0x80): 10,  # float copysign(a[idx], b[idx])
+    (0x02, 0x0C, 0x00): 6,  # half fract(a[idx] + b[idx])
+    (0x02, 0x0F, 0x80): 8,  # int abs(a[idx])
+    (0x02, 0x19, 0x20): 10,  # half a[idx] > b[idx] ? (half)1.0 : (half)0.0
+    (0x02, 0x1B, 0x20): 10,  # float a[idx] > b[idx] ? 1.0 : 0.0
+    (0x02, 0x1C, 0x00): 6,  # half min(a[idx], b[idx])
+    (0x02, 0x1D, 0x20): 14,  # int a[idx] > b[idx] ? 1 : 0
+    (0x02, 0x1D, 0x80): 8,  # half select(a[idx], b[idx], a[idx] > c[idx])
+    (0x02, 0x1E, 0x00): 6,  # float min(a[idx], b[idx])
+    (0x02, 0x1F, 0x00): 12,  # int (a[idx] * b[idx]) - (c[idx] * d[idx])
+    (0x02, 0x1F, 0x80): 8,  # float select(a[idx], b[idx], a[idx] > c[idx])
+    (
+        0x02,
+        0x9F,
+        0x00,
+    ): 12,  # corrected: at 14 the decoder walked into the next instruction
+    (0x03, 0x0E, 0x00): 10,  # float fabs(a[idx])
+    (0x03, 0x0F, 0x00): 10,  # float -fabs(a[idx])
+    (0x03, 0x1E, 0x00): 10,  # int a[idx] ^ b[idx]
+    (0x03, 0x1F, 0x00): 10,  # int a[idx] & b[idx]
     # Established by dataflow rather than from a single-instruction body or a
     # tail: these occur only mid-stream, and the length is the one under which
     # every operand names a register something earlier wrote and the final
     # destination is what the store reads. See infer.py.
-    (0x02, 0x07, 0x20): 10,   # int (a < b) ? c : d
-    (0x02, 0x1f, 0x20): 10,   # int (a < b) ? c : d -- see note on load counts
-    (0x02, 0x21, 0x20): 10,   # float (a*b) + sign(c+d)
-    (0x02, 0x29, 0xa0):  8,   # float (a*b) + sign(c+d)
-    (0x03, 0x20, 0x20):  8,   # float (a < b) ? c : d
-    (0x03, 0x9f, 0x00): 12,   # float float(int(a) + 1)
+    (0x02, 0x07, 0x20): 10,  # int (a < b) ? c : d
+    (0x02, 0x1F, 0x20): 10,  # int (a < b) ? c : d -- see note on load counts
+    (0x02, 0x21, 0x20): 10,  # float (a*b) + sign(c+d)
+    (0x02, 0x29, 0xA0): 8,  # float (a*b) + sign(c+d)
+    (0x03, 0x20, 0x20): 8,  # float (a < b) ? c : d
+    (0x03, 0x9F, 0x00): 12,  # float float(int(a) + 1)
     # Solved by trying each candidate length and keeping the one under which
     # the whole stream becomes dataflow-consistent, not merely tileable.
-    (0x02, 0x2c, 0x00):  6,
+    (0x02, 0x2C, 0x00): 6,
     (0x02, 0x24, 0x00): 16,
-    (0x02, 0x26, 0x00):  6,
-    (0x03, 0x3a, 0x00): 14,
-    (0x03, 0x3b, 0x00): 14,
-    (0x03, 0x3c, 0x00): 14,
-    (0x03, 0x39, 0x20):  8,
-    (0x01, 0x3b, 0x20):  4,
+    (0x02, 0x26, 0x00): 6,
+    (0x03, 0x3A, 0x00): 14,
+    (0x03, 0x3B, 0x00): 14,
+    (0x03, 0x3C, 0x00): 14,
+    (0x03, 0x39, 0x20): 8,
+    (0x01, 0x3B, 0x20): 4,
     (0x02, 0x21, 0x00): 10,
     # Solved by a greedy search that maximises how far the decoder gets
     # before giving up -- a gradient where whole-stream tiling gives none,
@@ -209,25 +320,39 @@ FORM_LEN = {
     # forms. Weaker evidence than the entries above, which were fixed by
     # a single stream becoming dataflow-consistent; kept because they
     # cost nothing in operand validity (checked) and unblock the rest.
-    (0x03, 0x23, 0x00):  4,
-    (0x03, 0x23, 0x80):  4,
-    (0x02, 0x0f, 0x20): 10,
+    (0x03, 0x23, 0x00): 4,
+    (0x03, 0x23, 0x80): 4,
+    (0x02, 0x0F, 0x20): 10,
     (0x02, 0x27, 0x80): 10,
-    (0x02, 0x5b, 0x20): 12,
-    (0x02, 0xaf, 0x00): 12,
+    (0x02, 0x5B, 0x20): 12,
+    (0x02, 0xAF, 0x00): 12,
     (0x03, 0x27, 0x00): 10,
-    (0x03, 0x3a, 0x80): 14,
-    (0x03, 0x3b, 0x80): 14,
-    (0x03, 0x3c, 0x80): 14,
+    (0x03, 0x3A, 0x80): 14,
+    (0x03, 0x3B, 0x80): 14,
+    (0x03, 0x3C, 0x80): 14,
     # Added from the widened corpus; same method, more witnesses.
-    (0x02, 0x3e, 0x00):  6,   # float min(max(a,b), c) -- 4 streams, by dataflow
-    (0x03, 0x3e, 0x00): 10,   # int (a ^ b) ^ c   -- 0x1e with the feeds-ALU bit
-    (0x03, 0x3f, 0x00): 10,   # int (a & b) & c   -- 0x1f with the feeds-ALU bit
-    (0x03, 0x2f, 0x00): 10,   # int a << (b & 7) -- at 10 the rest of the body is
-                              # exactly one class-7 form; at any other length it
-                              # does not tile
-    (0x02, 0x3c, 0x00):  6,   # two 6-byte min/max, not one 12-byte form
-    (0x03, 0xa7, 0x00): 10,
+    (0x02, 0x3E, 0x00): 6,  # float min(max(a,b), c) -- 4 streams, by dataflow
+    (0x03, 0x3E, 0x00): 10,  # int (a ^ b) ^ c   -- 0x1e with the feeds-ALU bit
+    (0x03, 0x3F, 0x00): 10,  # int (a & b) & c   -- 0x1f with the feeds-ALU bit
+    (0x03, 0x2F, 0x00): 10,  # int a << (b & 7) -- at 10 the rest of the body is
+    # exactly one class-7 form; at any other length it
+    # does not tile
+    (0x02, 0x3C, 0x00): 6,  # two 6-byte min/max, not one 12-byte form
+    (0x03, 0xA7, 0x00): 10,
+    # Emitted immediately before every atomic read-modify-write whose result
+    # is used, and before some that discard it. Established by exact
+    # accounting: in `n` chained `atomic_fetch_add` calls whose results are
+    # summed, every other instruction in the stream has an independently
+    # established length, and only 10 here makes the total land on the end
+    # marker -- checked for n = 2, 3, 4 and 5, at 134, 200, 266 and 332 bytes.
+    (0x03, 0x06, 0x20): 10,
+    # The out-of-range fixup an unrolled shuffle_down reduction emits, as
+    # `33 06 06 9f 1a 2a 00 00 00 00`. At 6 the next byte is 0x00 with
+    # byte[2]=0x00 and at 8 it is 0x00 with byte[2]=0xc7; neither is a form,
+    # so 10 is the only length under which the stream continues -- and at 10
+    # the instruction that follows is the shuffle, whose length is
+    # established independently.
+    (0x03, 0x06, 0x00): 10,
 }
 
 # Entries marked PINNED were established by a single-instruction body or a
@@ -260,11 +385,16 @@ MATH_LEN_FAM = {
     (0x18, 0x0): 12,
     (0x18, 0x1): 10,
     (0x20, 0x0): 12,
+    # `uint x; for (i=0;i<8;++i) x = (x << 1) ^ (x >> 31);` unrolls to eight
+    # copies of `27 01 5? 00 03 00 7c 00 f0 15 09 00` filling the 96 bytes
+    # between the load and the store: 96 / 8 = 12.
+    (0x20, 0x1): 12,
     (0x20, 0x5): 8,
     (0x20, 0x7): 10,
     (0x28, 0x0): 10,
     (0x28, 0x1): 10,
     (0x28, 0x2): 10,
+    (0x28, 0x3): 10,
     (0x28, 0x4): 12,
     (0x98, 0x0): 12,
     (0x98, 0x1): 10,
@@ -286,42 +416,42 @@ MATH_LEN_B4 = {
     (0x00, 0x03, 0x10): 12,
     (0x00, 0x03, 0x48): 12,
     (0x00, 0x03, 0x18): 12,
-    (0x07, 0x03, 0xac): 10,
+    (0x07, 0x03, 0xAC): 10,
 }
 
 MATH_LEN = {
-    (0x00, 0x00): 12,   # int a[idx] * b[idx]
-    (0x00, 0x0c): 12,   # uint a[idx] >> 3
-    (0x00, 0x10): 10,   # float/half 1.0/a -- PINNED by a single-instruction body,
-    (0x00, 0xac): 10,   # half floor(a[idx])
-    (0x00, 0xb0): 10,   # float floor(a[idx])
-    (0x01, 0x00): 10,   # int a[idx] + b[idx]
-    (0x01, 0x0c): 10,   # int a[idx] >> 3
-    (0x01, 0x10): 10,   # int a[idx] - b[idx]
-    (0x01, 0x1c): 10,   # int a[idx] - 7
-    (0x01, 0xac): 10,   # half rsqrt(a[idx])
-    (0x01, 0xb0): 10,   # float rsqrt(a[idx])
-    (0x02, 0xac): 10,   # half exp2(a[idx])
-    (0x02, 0xb0): 10,   # float exp2(a[idx])
-    (0x04, 0x08): 12,   # half pow(a[idx], b[idx])
-    (0x04, 0x20): 12,   # float pow(a[idx], b[idx])
-    (0x05, 0x5c):  8,   # int popcount(a[idx])
-    (0x07, 0xac):  8,   # int(float(a)) -- a7 07 56 00 02 00 ac 60
-    (0x10, 0x10): 12,   # int (a*b)*c -- second multiply, established by dataflow
-    (0x10, 0x20): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
-    (0x00, 0x18): 12,   # int (a*b)-(c*d): at 10 the decoder lands two bytes early
+    (0x00, 0x00): 12,  # int a[idx] * b[idx]
+    (0x00, 0x0C): 12,  # uint a[idx] >> 3
+    (0x00, 0x10): 10,  # float/half 1.0/a -- PINNED by a single-instruction body,
+    (0x00, 0xAC): 10,  # half floor(a[idx])
+    (0x00, 0xB0): 10,  # float floor(a[idx])
+    (0x01, 0x00): 10,  # int a[idx] + b[idx]
+    (0x01, 0x0C): 10,  # int a[idx] >> 3
+    (0x01, 0x10): 10,  # int a[idx] - b[idx]
+    (0x01, 0x1C): 10,  # int a[idx] - 7
+    (0x01, 0xAC): 10,  # half rsqrt(a[idx])
+    (0x01, 0xB0): 10,  # float rsqrt(a[idx])
+    (0x02, 0xAC): 10,  # half exp2(a[idx])
+    (0x02, 0xB0): 10,  # float exp2(a[idx])
+    (0x04, 0x08): 12,  # half pow(a[idx], b[idx])
+    (0x04, 0x20): 12,  # float pow(a[idx], b[idx])
+    (0x05, 0x5C): 8,  # int popcount(a[idx])
+    (0x07, 0xAC): 8,  # int(float(a)) -- a7 07 56 00 02 00 ac 60
+    (0x10, 0x10): 12,  # int (a*b)*c -- second multiply, established by dataflow
+    (0x10, 0x20): 12,  # int ((a+b)*c)*d -- 6 streams, by dataflow
+    (0x00, 0x18): 12,  # int (a*b)-(c*d): at 10 the decoder lands two bytes early
     (0x41, 0x00): 10,
-    (0x41, 0x30): 10,   # exposed once the 4-byte class-3 form was read correctly
-    (0x41, 0x38): 10,   # same family: 0x41 with 0x00/0x10/0x20 are all 10
-    (0x81, 0x20): 10,   # shift chain under pressure
-    (0x81, 0x10): 10,   # int ((a+b)+e) + sum -- by whole-stream consistency
+    (0x41, 0x30): 10,  # exposed once the 4-byte class-3 form was read correctly
+    (0x41, 0x38): 10,  # same family: 0x41 with 0x00/0x10/0x20 are all 10
+    (0x81, 0x20): 10,  # shift chain under pressure
+    (0x81, 0x10): 10,  # int ((a+b)+e) + sum -- by whole-stream consistency
     # Solved by a greedy search that maximises how far the decoder gets
     # before giving up -- a gradient where whole-stream tiling gives none,
     # because these streams are each blocked by three or more unknown
     # forms. Weaker evidence than the entries above, which were fixed by
     # a single stream becoming dataflow-consistent; kept because they
     # cost nothing in operand validity (checked) and unblock the rest.
-    (0x05, 0x4e):  8,
+    (0x05, 0x4E): 8,
     (0x10, 0x18): 12,
     (0x20, 0x28): 10,
     (0x40, 0x00): 12,
@@ -331,10 +461,10 @@ MATH_LEN = {
     (0x80, 0x18): 12,
     (0x81, 0x00): 10,
     (0x81, 0x18): 10,
-    (0x00, 0x20): 12,   # int (a + (b*c)) + d -- at 12 the rest of the body is
-                        # one class-7 form then the store; at 10 the decoder
-                        # lands inside the store
-    (0x20, 0x10): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
+    (0x00, 0x20): 12,  # int (a + (b*c)) + d -- at 12 the rest of the body is
+    # one class-7 form then the store; at 10 the decoder
+    # lands inside the store
+    (0x20, 0x10): 12,  # int ((a+b)*c)*d -- 6 streams, by dataflow
     # Added from the widened corpus; same method, more witnesses.
     (0x10, 0x00): 12,
     (0x20, 0x00): 12,
@@ -350,19 +480,49 @@ MATH_LEN = {
 # instructions the ordinary rule handles, and dropping them gained three
 # tilings and two verified streams.
 ARITH_FORM_LEN = {
-    0x20: 4,   # float (a < b) ? c : d          -- f16 class
-    0x59: 14,   # float ((a*b)*e) under pressure -- by dataflow
+    # Four-byte forms reached only by code the corpus does not contain:
+    #
+    #   0x00  `a0 00 00 00` in a `continue`, `00 00 00 01` in Apple's prefix
+    #         scan
+    #   0x01  `f0 10 01 01` in bitwise_ops, `00 00 01 00` in math_intensive
+    #   0x28  `39 08 28 85` in math_intensive, four bytes ahead of
+    #         `a9 b1 24 8b 82 08 00 00 02 00`, an ordinary fadd the extension
+    #         rule already sizes at ten
+    #   0x29  `09 01 29 85` in branch_heavy, four bytes ahead of
+    #         `02 05 0f 81 80 04 02 02`, whose length FORM_LEN already carries
+    #   0x60  `00 00 60 00` in Apple's tiled matmul, four bytes ahead of a move
+    #         and then the store
+    #
+    # Each is fixed by the instruction that FOLLOWS it having an established
+    # length -- no other candidate length lands on a boundary at all -- which
+    # is stream framing, not a single-instruction body, and is recorded at that
+    # strength. None of the five occurs anywhere in the 534-shader corpus:
+    # byte[2] & 7 is 0 or 1 in every case, outside the opcode gate, so the
+    # ordinary rule raises on them today and these cannot displace a measured
+    # length.
+    0x00: 4,
+    0x01: 4,
+    0x28: 4,
+    0x29: 4,
+    0x60: 4,
+    # `19 2d 7a 25` in tiled_matmul. 0x7a is 0x3a -- an established 4-byte
+    # form -- with bit 6 set; bit 6 is not length-bearing here. Recorded as a
+    # single byte[2] value rather than by widening the 0xdc mask, because 0x59
+    # is in the range that would open and is measured at 14.
+    0x7A: 4,
+    0x20: 4,  # float (a < b) ? c : d          -- f16 class
+    0x59: 14,  # float ((a*b)*e) under pressure -- by dataflow
     # Greedy search scored on CONSISTENCY first, then decoder progress.
-    0x09:  8,
+    0x09: 8,
     0x10: 10,
     0x12: 16,
-    0x17:  4,
-    0x1a:  16,
-    0x21:  4,
-    0x31:  4,
-    0x2b: 12,
+    0x17: 4,
+    0x1A: 16,
+    0x21: 4,
+    0x31: 4,
+    0x2B: 12,
     0x30: 14,
-    0x69:  10,
+    0x69: 10,
     # Greedy search, as for the tables above: scored by how far the decoder
     # gets, because these streams have several unknowns each.
 }
@@ -427,8 +587,9 @@ MATH_SELECTOR_B6 = frozenset((0x02, 0x4E, 0x5C))
 # 36 wrong operands; scoped this way it costs none.
 CLASS2_ADDR_SELECT = frozenset((0x07, 0x1F))
 
-CLASS2_BYTE9_SRC = frozenset((0x09, 0x0F, 0x1B, 0x1D, 0x24, 0x25, 0x27,
-                              0x2F, 0x35, 0x3D, 0x9F))
+CLASS2_BYTE9_SRC = frozenset(
+    (0x09, 0x0F, 0x1B, 0x1D, 0x24, 0x25, 0x27, 0x2F, 0x35, 0x3D, 0x9F)
+)
 
 # Class-3 byte[2] values that carry a SECOND source in byte[3]. The rest --
 # fabs, negate, and the variable shift -- carry one, and reading byte[3] as an
@@ -441,8 +602,7 @@ CLASS3_NO_SLOT50 = frozenset((0x3A, 0x3B, 0x3C))
 # Class-3 byte[2] values whose form is 4 bytes.
 CLASS3_FOUR_BYTE = frozenset((0x3A, 0x3B, 0x3C))
 
-MATH_ACCUMULATES = frozenset(
-    (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
+MATH_ACCUMULATES = frozenset((0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
 
 # Forms carrying a SECOND source in byte[4], DOUBLED. Established from labelled
 # data: where an earlier instruction's destination is read by nothing the
@@ -454,15 +614,419 @@ MATH_ACCUMULATES = frozenset(
 #
 # Keyed (byte[2], byte[4], byte[6]); counts are the witnesses.
 MATH_SRC_B4 = {
-    (0x54, 0x02, 0x00),   # 50
-    (0x54, 0x02, 0x10),   # 89
-    (0x54, 0x03, 0x10),   # 28
-    (0x54, 0x03, 0x18),   # 14
-    (0x56, 0x02, 0x00),   # 12
-    (0x56, 0x03, 0x18),   # 32
+    (0x54, 0x02, 0x00),  # 50
+    (0x54, 0x02, 0x10),  # 89
+    (0x54, 0x03, 0x10),  # 28
+    (0x54, 0x03, 0x18),  # 14
+    (0x56, 0x02, 0x00),  # 12
+    (0x56, 0x03, 0x18),  # 32
 }
 
+# Cross-lane operations, keyed (byte[2], byte[7]). Every entry is a
+# single-instruction body -- the whole region between the loads and the store
+# is the one instruction, so its length IS its byte count, and its destination
+# is the register the store reads:
+#
+#   simd_shuffle_down(a,1)   c7 05 56 04 03 00 02 2c 02 00      10
+#   simd_shuffle_up(a,1)     47 05 56 04 03 00 02 2c 02 00      10
+#   simd_shuffle_xor(a,1)    c7 04 56 00 02 00 02 2c 04 00      10
+#   simd_broadcast(a,0)      47 04 56 00 02 00 00 2c 04 00      10
+#   quad_shuffle_xor(a,1)    c7 00 56 00 02 00 02 2c 04 00      10
+#   simd_sum(a)              3f 06 56 00 02 00 14 12             8
+#   simd_max(a)              bf 07 56 00 02 00 08 12             8
+#   simd_prefix_exclusive_sum(a)
+#                            3f 06 56 00 02 00 14 32             8
+#
+# byte[7] rather than byte[1] or byte[0] because byte[0] carries the
+# destination here as everywhere else -- 0xc7 and 0x47 are the same shuffle
+# written to different registers as well as down against up -- and byte[1]
+# varies with the operation. byte[7] is 0x2c on every shuffle and 0x12 or 0x32
+# on every reduction, and across the whole 534-shader corpus no math
+# instruction with byte[2] 0x54 or 0x56 carries any of those three values, so
+# the key cannot collide with an established length.
+SIMD_LEN = {
+    (0x54, 0x2C): 10,
+    (0x56, 0x2C): 10,
+    (0x54, 0x12): 8,
+    (0x56, 0x12): 8,
+    (0x54, 0x32): 8,
+    (0x56, 0x32): 8,
+}
+
+# ---------------------------------------------------------------------------
+# Cross-lane (SIMD-group and quad-group) forms sit in class 7 and are separated
+# from the rest of it by byte[0]'s upper five bits -- the same operation-family
+# field MATH_LEN_FAM already keys on. These families are disjoint from every
+# family the scalar corpus produces (the 534 self-compiled shaders use only
+# 0x18, 0x20, 0x28, 0x98, 0xa0 and 0xa8), so they cannot re-size anything that
+# already decodes.
+#
+#   0x30 / 0xb0   quad-group reduction        8 bytes
+#   0x38 / 0xb8   SIMD-group reduction        8 bytes
+#   0x40 / 0xc0   shuffle                    10 bytes
+#   0x10          active-thread mask         10 bytes
+#   0x90          ballot                     12 bytes
+#
+# byte[0] bit 7 selects the second member of an operation pair: at the
+# reduction families it is (and, or), (xor, add), (min, max) signed,
+# (min, max) unsigned and (add, mul) at either float width, chosen by byte[1]'s
+# low three bits; at the shuffle families it is (shuffle, shuffle_xor) when
+# byte[1] bit 0 is clear and (shuffle_up, shuffle_down) when it is set.
+#
+# byte[1]:
+#     bit 2   SIMD-group scope (set) or quad-group scope (clear) -- shuffles
+#     bit 0   the lane operand is a DELTA from the current lane (shuffle
+#             up/down) rather than an absolute index -- shuffles
+#     bit 4   the lane operand is a REGISTER rather than an immediate
+#     bits 0-2 at the reduction families, the (operation, operand type) pair
+#
+# Lengths measured on single-instruction bodies -- the body between the load
+# and the store is one instruction, so its length is its byte count, and its
+# destination byte[3] is checked against the register the store reads. 216
+# such bodies across float, half, int and uint. They agree with SIMD_LEN
+# above, which reaches the same six lengths through (byte[2], byte[7]); the
+# two keys are kept because they were derived independently and neither
+# contradicts the other anywhere.
+SIMD_REDUCE_FAM = frozenset((0x30, 0x38, 0xB0, 0xB8))
+SIMD_SHUFFLE_FAM = frozenset((0x40, 0xC0))
+SIMD_BALLOT_FAM = 0x90
+SIMD_MASK_FAM = 0x10
+
+SIMD_LEN_FAM = {}
+for _f in sorted(SIMD_REDUCE_FAM):
+    for _b in range(8):
+        SIMD_LEN_FAM[(_f, _b)] = 8
+for _f in sorted(SIMD_SHUFFLE_FAM):
+    for _b in (0x0, 0x1, 0x4, 0x5):
+        SIMD_LEN_FAM[(_f, _b)] = 10
+SIMD_LEN_FAM[(SIMD_MASK_FAM, 0x2)] = 10  # quad active-thread mask
+SIMD_LEN_FAM[(SIMD_MASK_FAM, 0x7)] = 10  # SIMD active-thread mask
+SIMD_LEN_FAM[(SIMD_BALLOT_FAM, 0x3)] = 12  # quad_ballot
+SIMD_LEN_FAM[(SIMD_BALLOT_FAM, 0x7)] = 12  # simd_ballot
+MATH_LEN_FAM.update(SIMD_LEN_FAM)
+
 OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
+
+
+# ---------------------------------------------------------------------------
+# Control flow: the execution mask, and one branch form.
+#
+# Divergence is NOT lowered to a jump per arm. `if (a[idx] > b[idx]) { ... }`
+# compiles to a comparison, a 4-byte mask push, the body verbatim, and a 6-byte
+# mask pop -- and the bytes of the push and the pop are IDENTICAL whether the
+# body is one store or forty, so neither carries a displacement. That is an
+# execution mask and a stack, not a branch.
+#
+# There IS a branch, emitted alongside the mask ops as the "no lane is active,
+# skip ahead" shortcut and as the loop back edge. It is the only form here with
+# a displacement.
+#
+# All five forms present byte[0] & 0x07 == 7 -- the same low three bits as the
+# math class -- with byte[0] itself 0x0f or 0x8f. byte[1] selects the form:
+#
+#   b1  b2      len  form
+#   00  54      10   branch, displacement in byte[3..8]  (backward, seen as
+#                    the loop back edge)
+#   01  54      10   branch, displacement in byte[3..8]  (forward, over the
+#                    then-arm or the whole loop)
+#   04  04/24    4   else -- swap the mask against the saved condition
+#   04  54       4   loop-latch mask test (byte[0] = 0x8f), immediately before
+#                    the backward branch
+#   05  54       4   if -- push the mask
+#   06  04       6   endif -- pop the mask
+#
+# The displacement is a SIGNED LITTLE-ENDIAN field at byte[3], counting BYTES
+# from the branch instruction's OWN first byte. Established without any
+# reference decoder, by growing the guarded body one store at a time:
+#
+#   body stores  1    2    3    4    6    8   12   20   40   2400
+#   byte[3..]    -   44   62   80   bc   f8 7001 6002 b804 406001
+#   value        -   68   98  128  188  248  368  608 1208  90176
+#   i+value      -  174  204  234  294  354  474  714 1314  90282
+#
+# and i+value lands on the matching endif (or, in the nested case, on the
+# matching else) every time. The magnitude is exercised over 24 bits; the
+# backward form fills byte[3..8] with the sign extension
+# (`92 e6 ff ff ff ff` = -6510 at offset 6638 targets 128), so the field is
+# read as 48 bits signed. byte[9] is 0x00 in every observation.
+#
+# Nothing here reads or writes a general register as far as this decoder can
+# establish, so a control instruction reports no destination and no sources
+# rather than a guess.
+CTRL_FORMS = {
+    (0x00, 0x54): (10, "br"),
+    (0x01, 0x54): (10, "br"),
+    (0x04, 0x04): (4, "else"),
+    (0x04, 0x24): (4, "else"),
+    (0x06, 0x24): (6, "endif"),
+    (0x04, 0x54): (4, "latch"),
+    (0x05, 0x54): (4, "if"),
+    (0x05, 0x56): (4, "if"),
+    (0x06, 0x04): (6, "endif"),
+}
+
+# byte[0] values that introduce a control instruction. Kept as an explicit
+# whitelist rather than a mask on the low three bits: those bits are shared
+# with the math class, and no math form measured anywhere in the corpus
+# presents byte[0] & 0xf8 in {0x08, 0x88}, so the pair below is what has
+# actually been observed and nothing wider is claimed.
+CTRL_B0 = (0x0F, 0x8F)
+
+
+def ctrl_form(text, i):
+    """(length, name) for a control instruction at offset i, or None."""
+    if text[i] not in CTRL_B0 or i + 3 >= len(text):
+        return None
+    return CTRL_FORMS.get((text[i + 1], text[i + 2]))
+
+
+# Class-2 byte[2] values whose form is 4 bytes, recognised from byte[2] alone
+# and BEFORE any key that reads byte[4] -- at four bytes byte[4] belongs to the
+# next instruction. Same shape of rule as CLASS3_FOUR_BYTE.
+CLASS2_FOUR_BYTE = frozenset((0x03,))
+
+# Class-3 byte[2] values that MOVE a value into the destination and read no
+# register operand: 4 bytes, and byte[1] is not a source.
+#
+# 0x00 has direct single-instruction evidence: the whole body of
+# `out[idx] = 0.0f` is `0b 00 00 00`, four bytes, and the store reads
+# register 0 -- which is (byte[0] >> 3) & ~1. Reading byte[1] as a source
+# there names register 0, which nothing wrote.
+#
+# 0x20 is weaker -- it appears only inside loops (`5b 00 20 00`), where four
+# bytes is the length under which the surrounding stream tiles exactly onto
+# already-established forms and the mask ops sit where the source says they
+# should. Recorded at that strength.
+#
+# 0x21 is fixed by a BRANCH DISPLACEMENT, which is ground truth the decoder
+# cannot manufacture. Apple's shared reduction has `3b 02 21 00` at offset 134
+# and its loop back edge, `0f 00 54 82 ff ff ff ff ff 00` at 268, carries -126
+# and therefore targets 142. 142 is an instruction boundary only if 0x21 is
+# four bytes: the byte[4] extension rule sizes it 12 and swallows the mask
+# push at 138, and then the loop has no entry point at all.
+#
+# byte[1] is 0x02 on that instruction, which may well be a source register --
+# register 2 was written four bytes earlier. It is NOT reported as one: the
+# form's operand layout is not established, and a plausible-looking source
+# that happens to name a live register is exactly the claim this work has
+# been wrong about before.
+CLASS3_MOV = frozenset((0x00, 0x20, 0x21))
+
+# Class 4 -- reported as kind "mov", the name three independent derivations
+# converged on; it is the one class that covers both a literal and a special-
+# register read, and a mov from a special register is the general case. The
+# low three bits classify() previously rejected outright, which
+# is what "unrecognised instruction byte 0x1c / 0x14 / 0x24 / 0x34 / 0x54 /
+# 0x0c" always was. Keyed on byte[2] with bit 5 cleared, because bit 5 of
+# byte[2] is the feeds-another-instruction flag on classes 2 and 3 (0x1e
+# against 0x3e, 0x1f against 0x3f) and is not length-bearing here either:
+# Apple's prefix scan carries `5c 81 22 00 00 00 00 00` -- byte[2]=0x22, which
+# is 0x02 with bit 5 -- at eight bytes, framed by the mask push that follows.
+#
+#   byte[2] 0x02          8 bytes   a 32-bit literal into a register
+#   byte[2] 0x10/11/14    4 bytes   a special register read
+#   byte[2] 0x00          6 bytes   framed against a barrier in scan_prefix
+#   byte[2] 0x06          8 bytes   framed against a loop latch
+#   byte[2] 0x43          6 bytes   framed against a mask push
+#
+# byte[2] 0x67 was recorded here as a 16-byte atomic read-modify-write, the
+# last instruction before the end marker in both `atomic_fetch_add` shaders.
+# It is NOT one instruction. Those sixteen bytes are `0c 01 | 67 01 54 ...`:
+# the two-byte literal 1 and then the fourteen-byte device atomic that adds
+# it, which is what `atomic_fetch_add(&h[bin], 1)` says and what byte[0]=0x67
+# with byte[1] bit 0 set independently identifies. The entry is removed rather
+# than kept as a duplicate encoding of the same bytes.
+#
+# The literal form is fixed by single-instruction bodies: `out[idx] = 3.5f`
+# has the body `0c 80 02 40 00 00 00 03` and nothing else, at eleven distinct
+# constants (0.5, 1.0, 2.0, 3.5, -1.0, 1234.5, 1e30, 1e-30, pi, and the
+# integers 1, 2, 7, 255, 256, 65535, 1234, -1, -1234, 2^31-1), and the
+# register the store reads is the one byte[0] names.
+#
+# The special-register form is the four-byte preamble the decoder already
+# special-cased at offset 64 as `?? a0 10 06`, generalised: byte[1] selects
+# WHICH special register, and the form occurs mid-stream too. Measured by
+# swapping the kernel's index parameter --
+#
+#   thread_position_in_grid        1c a0 10 06
+#   threadgroup_position_in_grid   0c 9c 10 06 / 3c 9c 10 26
+#   thread_index_in_threadgroup    04 a7 10 06 / 24 a7 10 46
+#   thread_position_in_threadgroup 04 a4 10 06
+#   thread_index_in_simdgroup      04 82 10 06
+#
+# -- and a kernel taking three of them at once opens with three of these back
+# to back, which frames them at four bytes against the load that follows.
+#
+# The DESTINATION of the literal form is (byte[0] >> 3) & ~1, the same field
+# every other class uses, checked against the store's own source field:
+# `out[idx] = 1234.5f; out[idx+1] = 77.25f; out[idx+2] = 3.5e20f;` compiles to
+# three of these -- `4c 80 02 44 ...`, `3c 80 02 42 ...`, `1c ce 02 60 ...` --
+# naming registers 8, 6 and 2, and the three stores read 0x08, 0x06 and 0x02 in
+# that order.
+#
+# No sources are reported, and no destination for the OTHER byte[2] values: the
+# literal's own 32-bit field is not laid out in any way this work has
+# established (`3.5f` is `40 00 00 00 03` in byte[3..7] and `1.0f` is
+# `3e 00 00 00 0c`, which is not a shift of the IEEE word), and the special
+# register form's destination field has not been separated from a load's in
+# any stream that would test it.
+CLASS4_LEN = {0x00: 6, 0x02: 8, 0x06: 8, 0x10: 4, 0x11: 4, 0x14: 4, 0x43: 6}
+
+# byte[1] of a class-4 special-register read. One build per entry, each with a
+# body of exactly one such read plus the store, so the association is direct.
+# Three separate derivations produced overlapping subsets of this map and
+# agreed on every value they shared.
+SR_NAMES = {
+    0x82: "thread_index_in_simdgroup",
+    0x85: "simdgroup_index_in_threadgroup",
+    0x98: "threads_per_threadgroup.x",
+    0x99: "threads_per_threadgroup.y",
+    0x9A: "threads_per_threadgroup.z",
+    0x9C: "threadgroup_position_in_grid.x",
+    0x9D: "threadgroup_position_in_grid.y",
+    0x9E: "threadgroup_position_in_grid.z",
+    0xA0: "thread_position_in_grid.x",
+    0xA1: "thread_position_in_grid.y",
+    0xA2: "thread_position_in_grid.z",
+    0xA4: "thread_position_in_threadgroup.x",
+    0xA5: "thread_position_in_threadgroup.y",
+    0xA6: "thread_position_in_threadgroup.z",
+    0xA7: "thread_index_in_threadgroup",
+    0xA8: "dispatch_threads_per_threadgroup.x",
+    0xA9: "dispatch_threads_per_threadgroup.y",
+    0xAA: "dispatch_threads_per_threadgroup.z",
+}
+
+# The 32-bit literal of the eight-byte class-4 form, as (byte, shift, width)
+# pieces of the value, low bits first. Solved by compiling `out[idx] = (1u <<
+# k)` for every k from 0 to 31 and reading off which bit moved; checked
+# against 0x1234, 0xffff, 0x123456, 0x7fffffff, 0xdeadbeef, 1.0f, 0.5f, -1.0f
+# and (half)1.0, where it reproduces every byte exactly, and it predicts all
+# eleven of a set of constants it was never fitted on -- including the
+# 0x7f/0x80 short/long boundary and negative values.
+#
+# It also reproduces the two witnesses recorded independently above, which is
+# what settles the note beside CLASS4_LEN that "the literal is not laid out in
+# any way this work has established": `0c 80 02 40 00 00 00 03` reads
+# 0x40600000, which is 3.5f, and `?? ?? 02 3e 00 00 00 0c` reads 0x3f800000,
+# which is 1.0f. The layout is not a shift of the IEEE word -- it is this
+# scatter -- and the two shaders that produced those bytes are named for 3.5f
+# and 1.0f.
+MOV_IMM_PIECES = (
+    (1, 0, 7),  # value bits 0-6
+    (4, 1, 4),  # value bits 7-10
+    (5, 2, 2),  # value bits 11-12
+    (6, 0, 8),  # value bits 13-20
+    (7, 0, 4),  # value bits 21-24
+    (3, 1, 7),  # value bits 25-31
+)
+
+# byte[6] of a class-5 texture instruction. Every entry is the Metal call that
+# emitted it; the byte also moves with the coordinate count, so these are
+# (operation, dimensionality) pairs rather than a pure opcode.
+TEX_OPS = {
+    0x00: "gather.2d",
+    0x03: "read.2d_array",  # constant array index
+    0x09: "sample.2d",
+    0x17: "read.2d",
+    0x79: "read.3d",
+    0x80: "read.1d",
+    0x97: "read.2d_array",  # register array index
+}
+
+# byte[3..4] of the six-byte threadgroup barrier. Each is the Metal flag that
+# produced it, measured on a single-instruction body; a combined flag lowers
+# to two or three of these back to back, which confirms the six-byte length a
+# second time by multiples. simdgroup_barrier() at any flag emits NOTHING,
+# which is the negative result that says the form is threadgroup-scoped.
+BARRIER_NAMES = {
+    (0x61, 0x09): "barrier.threadgroup",
+    (0x85, 0x08): "barrier.device",
+    (0x41, 0x09): "barrier.none",
+    (0x51, 0x0E): "barrier.texture",
+    (0xD1, 0x0E): "barrier.texture2",
+}
+
+
+def class6_len(text, i):
+    """Length of a class-6 instruction at offset i, or None.
+
+    Low three bits 6 -- the same three bits the end marker carries, which is
+    why it never surfaced: 0x0e is matched whole, before any class dispatch.
+    Two forms are observed, both immediately before a loop latch:
+    `06 00 00 00 00 00` (an early `return` inside a loop) and
+    `26 81 07 02 80 06` (a `break`), six bytes each. Both agree with the
+    byte[4] extension rule classes 2 and 3 use -- 6 + 2*bit0 + 4*bit1 -- with
+    byte[4] 0x00 and 0x80 respectively, so that is what is applied rather than
+    a flat six. No destination, no sources: neither is established.
+    """
+    if (text[i] & 0x07) != 0x06 or i + 4 >= len(text):
+        return None
+    b4 = text[i + 4]
+    return 6 + 2 * (b4 & 1) + 4 * ((b4 >> 1) & 1)
+
+
+def mem_len(text, i):
+    """Length of the 14-byte memory class at offset i -- 12 for one form.
+
+    byte[1]'s low two bits select the address space and whether the access is
+    atomic, and a threadgroup atomic read-modify-write is two bytes shorter
+    than everything else in the class. Measured by exact accounting on the
+    threadgroup-atomic shaders (see MEM_ATOMIC above), where the rest of the
+    stream is the entry special-register read, one load, one further
+    special-register read and the end marker.
+    """
+    return 12 if (text[i + 1] & 0x03) == 0x03 else 14
+
+
+def mem_kind(b0, b1):
+    """Report "load", "store" or "atomic" for a memory-class instruction.
+
+    A read-modify-write is not a load: it writes memory, and it does not write
+    a register either -- the old value is delivered by the class-4 instruction
+    that follows it (see Insn.atomic_srcs). Reporting it as a load would put
+    its byte[3] into the set of registers something wrote, which is exactly
+    the kind of invented writer that makes an unread destination look read.
+    """
+    if (b1 & MEM_ATOMIC) and b0 == LOAD:
+        return "atomic"
+    return "load" if b0 == LOAD else "store"
+
+
+CLASS3_FLAG_BITS = 0x28
+
+
+def _b2set(b2, st):
+    m = ~CLASS3_FLAG_BITS & 0xFF
+    return (b2 & m) in {x & m for x in st}
+
+
+def imm_form(text, i):
+    """Length of a class-4 instruction at offset i, or None."""
+    if (text[i] & 0x07) != 0x04 or i + 1 >= len(text):
+        return None
+    n = CLASS4_LEN.get(text[i + 2] & ~0x20) if i + 3 < len(text) else None
+    if n is not None:
+        return n
+    if not (text[i + 1] & 0x80):
+        # byte[1] bit 7 clear is the TWO-byte short immediate, whose whole
+        # payload is the 7-bit literal in byte[1]. `out[idx] = 1u` is `0c 01`
+        # and `(ushort)127` is `14 7f`, each a body of exactly one instruction
+        # between the loads and the store, so the byte count IS the length,
+        # and the boundary is exact: 0x7f is two bytes and 0x80 is eight.
+        #
+        # It is consulted AFTER the byte[2] mode table, not before, because
+        # byte[1] bit 7 alone does not separate the two. scan_prefix carries
+        # `44 03 00 30 02 00` -- byte[1]=0x03, bit 7 clear, byte[2]=0x00 --
+        # which is the measured six-byte mode, and splitting it two/four
+        # leaves `00 30 02 00`, a form led by 0x00. 0x00 leading an
+        # instruction is a separately measured negative (see classify): every
+        # 0x00 in these binaries is interior. On a two-byte form byte[2]
+        # belongs to the NEXT instruction, so this ordering is a discriminator
+        # of convenience rather than a claim about the encoding, and it is
+        # recorded as such.
+        return 2
+    return None
 
 
 class UnresolvedLength(ValueError):
@@ -507,8 +1071,33 @@ def insn_len(text, i):
     from 12, exactly as byte[2] alone did not separate 6 from 8. That case
     raises rather than guessing.
     """
+    c = ctrl_form(text, i)
+    if c is not None:
+        return c[0]
+    n = imm_form(text, i)
+    if n is not None:
+        return n
+    n = class6_len(text, i)
+    if n is not None:
+        return n
     kind, width = classify(text[i])
-    if kind == "unary" and text[i + 2] in CLASS3_FOUR_BYTE:
+    if kind == "tex":
+        # Fourteen bytes in every witness -- read, sample and gather, at 1D,
+        # 2D, 3D and array, at float and half, one to four components. Forced
+        # by exact tiling of forty- and forty-eight-byte bodies in which
+        # everything else is a four-byte move, a store or the end marker.
+        return 14
+    if kind == "minmax" and text[i + 2] in CLASS2_FOUR_BYTE:
+        # Read from byte[2] alone, before byte[4] -- which at four bytes is the
+        # next instruction's byte[0]. Same shape of rule as CLASS3_FOUR_BYTE.
+        # `1a 0b 03 c0` and `1a 11 03 25` both sit four bytes ahead of a form
+        # whose own length is established, in a loop tail and in Apple's tiled
+        # matmul respectively; the extension rule would size them 10 and 12 and
+        # neither lands on a boundary.
+        return 4
+    if kind == "unary" and text[i + 2] in CLASS3_MOV:
+        return 4
+    if kind == "unary" and _b2set(text[i + 2], CLASS3_FOUR_BYTE):
         # Recognised from byte[2] alone, BEFORE the key is built: for a 4-byte
         # form byte[4] is the next instruction's byte[0], so keying on it makes
         # the same form key differently depending on what follows.
@@ -534,6 +1123,11 @@ def insn_len(text, i):
         key = (text[i] & 0x07, text[i + 2], text[i + 4] & 0xA0)
         if key in FORM_LEN:
             return FORM_LEN[key]
+        if kind == "unary":
+            for flip in (0x08, 0x20, 0x28):
+                alt = (text[i] & 0x07, text[i + 2] ^ flip, text[i + 4] & 0xA0)
+                if alt in FORM_LEN:
+                    return FORM_LEN[alt]
         if kind == "minmax":
             # Class 2 follows the same extension structure as arithmetic:
             # 6 + 2*(byte[4] bit 0) + 4*(byte[4] bit 1). The exception is the
@@ -545,13 +1139,48 @@ def insn_len(text, i):
             # replacement it costs two tilings, so measurements stay
             # authoritative and this fills the gaps.
             b2, b4 = text[i + 2], text[i + 4]
-            if (b2 & 0x07) in (4, 6):
+            if (b2 & 0x07) in (2, 4, 6):
+                # 2 joins 4 and 6 -- the whole EVEN half of the low three bits
+                # is the family where byte[4] is an operand/predicate selector
+                # rather than the extension flags, and the form is six bytes.
+                #
+                # byte[2] & 7 == 2 is the divergent COMPARE: `if (a > b)` emits
+                # `0a 03 3a 05 02 c0`, `if (a < b)` the same with byte[4]=0x03,
+                # and an integer compare byte[4]=0x06 -- six bytes in each,
+                # framed exactly by the four-byte mask push that follows and
+                # the load before it. Under the extension rule byte[4]=0x02
+                # would predict ten, which swallowed the push and is what
+                # stalled every branching shader. byte[2] 0x22, 0x32 and 0x3a
+                # are all measured at six; 0x23, 0x25 and 0x3b -- the ODD
+                # values -- are ten, so the parity is doing the work.
+                #
+                # Safe against the established corpus by construction: no
+                # class-2 instruction anywhere in the 534 shaders presents
+                # byte[2] & 7 == 2.
                 return 6
-            return 6 + 2 * (b4 & 1) + 4 * ((b4 >> 1) & 1)
-        raise UnresolvedLength(
-            f"class {key[0]} at {i} with byte[2]=0x{key[1]:02x} "
-            f"byte[4]&0xa0=0x{key[2]:02x}: length not established")
+            if b4 & 0x02:
+                return 10
+            return 6 + 2 * (b4 & 1)
+        # Class 3 follows the same extension structure as class 2 and as
+        # arithmetic: a six-byte base, +2 for byte[4] bit 0 and +4 for bit 1.
+        # Used only where the measured table has no entry, exactly as the
+        # class-2 fallback is. It is what the shuffle forms want -- the
+        # single-instruction body of `simd_shuffle_down(a[idx], 4u)` contains
+        # `43 06 2e 9d 02 2a 00 00 00 00` at ten bytes with byte[4]=0x02, and
+        # Apple's warp reduction carries `33 06 06 9f 1a 2a 00 00 00 00`, also
+        # ten, with byte[4]=0x1a; bit 1 is set in both and bit 0 in neither.
+        return 6 + 2 * (text[i + 4] & 1) + 4 * ((text[i + 4] >> 1) & 1)
     if kind == "math":
+        if text[i : i + 3] == b"\x07\x04\x54":
+            # The threadgroup barrier: `07 04 54 61 09 00`, six bytes, byte for
+            # byte identical in every occurrence. Isolated by adding a
+            # threadgroup_barrier() to a shader that otherwise decodes -- it
+            # appears exactly where the barrier is written, between the
+            # threadgroup store and the threadgroup load, and the next byte is
+            # a load's 0x67, which frames it at six without any length rule.
+            # Apple's own reduce, scan and transpose kernels carry the same six
+            # bytes, in each case immediately before a mask push.
+            return 6
         # Length is not determined by byte[6..7]: convert is `a7 07 56 00 02 00
         # ac 60` at 8 bytes and half ceil is `2f 00 54 02 02 04 ac 60 04 00` at
         # 10, with the SAME ac 60. A byte[7] bit-5 rule was tried on the convert
@@ -569,6 +1198,8 @@ def insn_len(text, i):
         # except that one, so it is kept as a fallback: refusing outright where
         # the pair is unseen costs more coverage than it buys, and the fallback
         # is only reached for byte[6] values no measurement has contradicted.
+        if i + 7 < len(text) and (text[i + 2], text[i + 7]) in SIMD_LEN:
+            return SIMD_LEN[(text[i + 2], text[i + 7])]
         k0f = (text[i] & 0xF8, text[i + 1] & 0x0F)
         if k0f in MATH_LEN_FAM:
             return MATH_LEN_FAM[k0f]
@@ -588,12 +1219,28 @@ def insn_len(text, i):
             return 8
         raise UnresolvedLength(
             f"math class at {i} with byte[1]=0x{key[0]:02x} "
-            f"byte[6]=0x{key[1]:02x}: length not established")
+            f"byte[6]=0x{key[1]:02x}: length not established"
+        )
     if kind != "alu":
-        raise UnresolvedLength(
-            f"unknown instruction class 0x{text[i] & 0x07:x} at {i}")
+        raise UnresolvedLength(f"unknown instruction class 0x{text[i] & 0x07:x} at {i}")
+    if text[i] == 0x00 and text[i + 1] == 0x00:
+        # Four bytes: `00 00 00 00`, `00 00 01 00`, `00 00 02 00`,
+        # `00 00 60 00`. byte[0] is 0x00, so both the class nibble and the
+        # destination field are zero, and byte[1] -- source 0 -- is zero too;
+        # no corpus arithmetic form has byte[0] = 0x00 at all.
+        #
+        # Pinned in compiled code: `sin(a[idx])` ends
+        # `... | 02 01 0b 13 87 04 03 02 20 80 | 00 00 01 00 | store`, and the
+        # form before it is class-2 byte[2] = 0x0b, whose ten bytes are a
+        # single-instruction body -- `copysign(a[idx], b[idx])` compiles to
+        # `02 05 0b 80 9a 00 07 c2 88 00` and nothing else. So the four bytes
+        # between it and the store are an instruction, not that form's tail.
+        # `round`, `cos`, `atan`, `asin` and six sites in `math_intensive`
+        # carry the same word. It agrees with ARITH_FORM_LEN's 0x00, 0x01 and
+        # 0x60 entries, which reach three of these four by byte[2] instead.
+        return 4
     b2 = text[i + 2]
-    if (b2 & 0xDC) == 0x18:
+    if (b2 & 0x9C) == 0x18:
         # The 4-byte form is byte[2] 0x18-0x1b and 0x38-0x3b -- bit 5 is the
         # feeds-ALU flag and bit 0 the opcode's low bit, and neither changes the
         # length. Matching 0x19 exactly missed every chained occurrence; adding
@@ -616,7 +1263,8 @@ def insn_len(text, i):
         # where byte[4]=0x80 would otherwise predict eight. One observation, so
         # the form is recorded rather than decoded.
         raise UnresolvedLength(
-            f"class 9 arithmetic at {i} with byte[2]=0x{b2:02x}: form not established")
+            f"class 9 arithmetic at {i} with byte[2]=0x{b2:02x}: form not established"
+        )
     b4 = text[i + 4]
     # byte[4]'s low two bits are independent length extensions, and the base is
     # the opcode's own: 8 for fma, 6 otherwise.
@@ -692,6 +1340,8 @@ class Insn:
         encoded exactly like a SOURCE field -- carrying the same bit-0 width
         tag. It is not a separate encoding.
         """
+        if self.kind == "mov":
+            return self.raw[0] >> 3
         return (self.raw[0] >> 3) if self.kind in CLASS_NAMES.values() else None
 
     @property
@@ -730,10 +1380,42 @@ class Insn:
             # that it is really max-then-min: the max writes register 3, which
             # only appears if the field is left alone.
             return (f & ~1) if (self.raw[2] & 0x02) else f
+        if self.kind == "mov":
+            # byte[0] packs the destination as every other class does and
+            # byte[2] BIT 2 carries its low bit, outside byte[0] entirely.
+            # Equivalently ((byte[0] >> 4) << 1) | ((byte[2] >> 2) & 1).
+            #
+            # Established five times over, independently and in agreement:
+            # against the store's source field on builds that read eight
+            # special registers at once and store each separately (8/8 at 16
+            # bit and 8/8 at 32 bit, registers 2..30 and 12..24); against the
+            # consumer's slot@41 in nine builds reading three to nine distinct
+            # special registers, each multiplied by a distinct literal so the
+            # consumer is identifiable from the immediate alone; against the
+            # consumer's operand across four `uint2`-taking kernels; against
+            # the store for a two-byte immediate (`0c 05` then a store reading
+            # register 0); and against the summing chain after two to five
+            # chained atomics.
+            #
+            # byte[0] >> 3 alone collapses distinct destinations onto one:
+            # `04 a4 14 06` and `04 a5 10 06` share byte[0] and write
+            # registers 1 and 0, and `94 85 14 86` and `94 98 10 a6` are
+            # registers 19 and 18, live at the same time. That collapse is why
+            # this class previously reported no destination at all on the
+            # special-register modes.
+            lo = ((self.raw[2] >> 2) & 1) if len(self.raw) > 2 else 0
+            return (f & ~1) | lo
         if w == "f32" or self.kind == "unary":
             return f & ~1
         if self.kind == "math":
-            if len(self.raw) < 4:
+            if len(self.raw) < 8:
+                # A short class-7 form has no destination: byte[3] there is
+                # part of the operation, not a register field, and returning it
+                # would name a register nothing ever reads. No form with a
+                # measured destination is shorter than 8. Corroborated
+                # independently: class-7 byte[0] families 0x00, 0x08 and 0x88
+                # were derived as CONTROL FLOW by displacement arithmetic, and
+                # every short form belongs to one of them.
                 return None
             # Class 0xf carries its destination in byte[3], as a raw field in
             # the same convention a load uses -- NOT in byte[0]. Confirmed 6/6
@@ -745,6 +1427,77 @@ class Insn:
         return None
 
     @property
+    def mem_space(self):
+        """Address space of a memory-class instruction: device or threadgroup."""
+        if self.kind not in ("load", "store", "atomic") or len(self.raw) < 2:
+            return None
+        return "threadgroup" if self.raw[1] & MEM_THREADGROUP else "device"
+
+    @property
+    def atomic_op(self):
+        """Atomic operation name, or None.
+
+        The operation is a 4-bit field reading 0x130 | op in both forms: at bit
+        1 of the 14-byte device instruction, so byte[12..13] as a little-endian
+        word shifted right by one, and at bit 6 of the 12-byte threadgroup
+        instruction, so byte[10..11] shifted right by six. Eleven operations
+        measured one shader apiece.
+        """
+        if self.kind != "atomic":
+            return None
+        if self.raw[1] & MEM_THREADGROUP:
+            if len(self.raw) < 12:
+                return None
+            w = (self.raw[10] | (self.raw[11] << 8)) >> 6
+        else:
+            if len(self.raw) < 14:
+                return None
+            w = (self.raw[12] | (self.raw[13] << 8)) >> 1
+        if (w & ~0xF) != 0x130:
+            return None
+        return ATOMIC_OP.get(w & 0xF)
+
+    @property
+    def atomic_srcs(self):
+        """(value register, address register) of an atomic RMW, or None.
+
+        Two seven-bit fields eight bits apart, at bit 47 and bit 55, each
+        naming a register when doubled:
+
+            value    (((byte[6] << 1) | (byte[5] >> 7)) & 0x7f) * 2
+            address  (((byte[7] << 1) | (byte[6] >> 7)) & 0x7f) * 2
+
+        Established by load correlation with one buffer per variable, so each
+        load's argument-table slot names which variable its destination holds:
+        eight shaders sweeping which of eight live values is the operand and
+        eight sweeping which is the index, 16/16 on both fields, over registers
+        0x00, 0x04, 0x06, 0x08, 0x0a, 0x0e, 0x10 and 0x12. Re-checked on four
+        chained atomics in one stream, 4/4 again, and 111/111 naming a written
+        register across 182 shaders.
+
+        The RETURNED old value is not in this instruction. It arrives in the
+        class-4 instruction that follows, whose byte[0] carries the destination
+        in the ordinary (field << 3) | class packing: in streams of two to five
+        chained `atomic_fetch_add` calls those destinations are exactly the
+        registers the summing chain then reads, 14/14.
+        """
+        if self.kind != "atomic" or len(self.raw) < 8:
+            return None
+        if self.raw[1] & MEM_THREADGROUP:
+            # The 12-byte threadgroup form does NOT share the layout. Its
+            # value operand is byte[5] doubled -- 11/11 across a sweep of
+            # which of six live values is the operand, plus the two-operand
+            # threadgroup shaders -- and where its address sits is not
+            # established: byte[4] doubled matches the two shaders whose index
+            # is a bare special register and is contradicted by the ones whose
+            # index is computed, so it is reported as unknown rather than
+            # guessed.
+            return (self.raw[5] & 0x7F) * 2, None
+        val = (((self.raw[6] << 1) | (self.raw[5] >> 7)) & 0x7F) * 2
+        addr = (((self.raw[7] << 1) | (self.raw[6] >> 7)) & 0x7F) * 2
+        return val, addr
+
+    @property
     def mnemonic(self):
         """Mnemonic, or a marked-unknown form.
 
@@ -754,10 +1507,44 @@ class Insn:
         so its byte[2] layout is probably NOT the same, and its mnemonic is
         reported as unknown rather than invented.
         """
-        if self.kind == "unary" and len(self.raw) == 4 \
-                and self.raw[2] in CLASS3_FOUR_BYTE:
+        if self.kind == "atomic":
+            op = self.atomic_op
+            sp = "" if self.mem_space == "device" else "tg."
+            return f"atomic.{sp}{op}" if op else f"atomic?{self.raw[-2]:#04x}"
+        if self.kind in ("load", "store"):
+            sp = "" if self.mem_space == "device" else "tg."
+            return f"{sp}{self.kind}"
+        if self.kind == "mov":
+            # Class 4 is a MOV -- it materialises a value into a register and
+            # reads none. The value is a 7-bit literal (two-byte form), a
+            # 32-bit literal (byte[2] mode 0x0), or a special register
+            # (byte[2] mode 0x1).
+            if len(self.raw) == 2:
+                return f"mov #{self.raw[1]:#04x}"
+            if self.raw[2] in (0x10, 0x11, 0x14):
+                sr = SR_NAMES.get(self.raw[1])
+                return f"get_sr {sr}" if sr else f"get_sr?sel={self.raw[1]:#04x}"
+            v = self.immediate
+            return f"mov #{v:#010x}" if v is not None else f"mov?b2={self.raw[2]:#04x}"
+        if self.kind == "tex":
+            # byte[6] separates the forms; the names are the Metal calls that
+            # produced them, one build each.
+            op = TEX_OPS.get(self.raw[6], f"tex?b6={self.raw[6]:#04x}")
+            w = "16" if not (self.raw[1] & 0x80) else "32"
+            return f"{op}.{1 + ((self.raw[3] >> 3) & 3)}x{w}"
+        if self.kind == "ctrl":
+            name = CTRL_FORMS[(self.raw[1], self.raw[2])][1]
+            t = self.branch_target
+            return name if t is None else f"{name} {t}"
+        if (
+            self.kind == "unary"
+            and len(self.raw) == 4
+            and self.raw[2] in CLASS3_FOUR_BYTE
+        ):
             # The genuine 4-byte class-3 form, not a short slice.
             return f"logic4?b2={self.raw[2]:#04x}"
+        if self.kind == "unary" and self.raw[2] in CLASS3_MOV:
+            return "mov"
         if self.kind == "unary" and len(self.raw) == 4:
             # byte[2] = 0x23 is a 4-byte form as well, reached through
             # FORM_LEN rather than the pre-key rule. Report it as an unknown
@@ -774,7 +1561,50 @@ class Insn:
             if not (t & 0x04):
                 return f"f{base}"
             return f"{base}.{'s' if t & 0x02 else 'u'}32"
+        if self.kind == "math" and (self.raw[0] & 0xF8) in SIMD_SHUFFLE_FAM:
+            # (byte[0] bit 7, byte[1] bit 0) is the shuffle mode and byte[1]
+            # bit 2 the scope; each name below is the Metal builtin that
+            # produced it.
+            scope = "simd" if self.raw[1] & 0x04 else "quad"
+            mode = {
+                (False, False): "shuffle",
+                (True, False): "shuffle_xor",
+                (False, True): "shuffle_up",
+                (True, True): "shuffle_down",
+            }[(bool(self.raw[0] & 0x80), bool(self.raw[1] & 0x01))]
+            lane = self.raw[6] >> 1
+            tag = f"r{lane}" if self.raw[1] & 0x10 else str(lane)
+            return f"{scope}_{mode}.{tag}"
+        if self.kind == "math" and (self.raw[0] & 0xF8) in SIMD_REDUCE_FAM:
+            scope = "simd" if self.raw[0] & 0x08 else "quad"
+            hi = bool(self.raw[0] & 0x80)
+            op = {
+                (0x0, False): "and",
+                (0x0, True): "or",
+                (0x1, False): "xor",
+                (0x1, True): "add",
+                (0x2, False): "min.s",
+                (0x2, True): "max.s",
+                (0x3, False): "min.u",
+                (0x3, True): "max.u",
+                (0x4, False): "fadd.f16",
+                (0x4, True): "fmul.f16",
+                (0x5, True): "fmin",
+                (0x6, False): "fadd",
+                (0x6, True): "fmul",
+                (0x7, True): "fmax",
+            }.get((self.raw[1] & 0x07, hi))
+            if op is None:
+                return f"{scope}_reduce?b1={self.raw[1]:#04x},hi={int(hi)}"
+            return f"{scope}_{op}"
         if self.kind == "math":
+            if self.raw[:3] == b"\x07\x04\x54":
+                return BARRIER_NAMES.get(
+                    (self.raw[3], self.raw[4]),
+                    f"barrier?b3={self.raw[3]:#04x},b4={self.raw[4]:#04x}",
+                )
+            if len(self.raw) < 9:
+                return f"math?b1={self.raw[1]:#04x},b2={self.raw[2]:#04x}"
             # Operation family from byte[0] bit 7 and byte[1]; within the
             # rounding family byte[8] selects the mode. Each name below is the
             # Metal builtin that produced it, so they are observations rather
@@ -785,11 +1615,14 @@ class Insn:
                 # so it is a different sub-form and is not named here.
                 return f"math?b1={self.raw[1]:#04x},b6={self.raw[6]:#04x}"
             if fam == (False, 0x00):
-                return {0x00: "rint", 0x02: "floor",
-                        0x04: "ceil", 0x06: "trunc"}.get(
-                            self.raw[8], f"round?sel={self.raw[8]:#04x}")
-            return {(True, 0x01): "rsqrt", (True, 0x02): "exp2",
-                    (False, 0x02): "log2"}.get(fam, f"math?b1={self.raw[1]:#04x}")
+                return {0x00: "rint", 0x02: "floor", 0x04: "ceil", 0x06: "trunc"}.get(
+                    self.raw[8], f"round?sel={self.raw[8]:#04x}"
+                )
+            return {
+                (True, 0x01): "rsqrt",
+                (True, 0x02): "exp2",
+                (False, 0x02): "log2",
+            }.get(fam, f"math?b1={self.raw[1]:#04x}")
         if self.kind == "unary":
             # byte[2] varies 0e/0f and byte[5] carries bits that do not yet fit
             # one model; recorded as class and length only.
@@ -799,6 +1632,84 @@ class Insn:
         if len(self.raw) == 4:
             return f"alu4?op={self.opcode}"
         return OPCODE.get(self.opcode, f"op{self.opcode}?")
+
+    @property
+    def lane(self):
+        """(kind, value) for a cross-lane form's lane operand, or None.
+
+        kind is "imm" or "reg", selected by byte[1] bit 4; value is
+        byte[6] >> 1 either way. Located by sweeping a compiler constant:
+        simd_shuffle(x, k) puts exactly 2 * k in byte[6] for every k in 0..31
+        with byte[7] fixed at 0x2c and no other byte moving, and the same holds
+        for simd_shuffle_xor, simd_broadcast, simd_shuffle_up and
+        simd_shuffle_down (where it is a delta rather than an index) and for
+        all four quad-group forms -- 216 witnesses, no exception. When bit 4 is
+        set the same field is a register instead, confirmed against the
+        instruction that produced it.
+        """
+        if self.kind != "math" or len(self.raw) < 7:
+            return None
+        if (self.raw[0] & 0xF8) not in SIMD_SHUFFLE_FAM:
+            return None
+        return ("reg" if self.raw[1] & 0x10 else "imm", self.raw[6] >> 1)
+
+    @property
+    def immediate(self):
+        """The literal a class-4 mov materialises, or None.
+
+        The short form's payload is byte[1] outright. The long form scatters a
+        32-bit value over five bytes; MOV_IMM_PIECES is that layout.
+        """
+        if self.kind != "mov":
+            return None
+        if len(self.raw) == 2:
+            return self.raw[1]
+        if len(self.raw) < 8 or (self.raw[2] & ~0x20) != 0x02:
+            return None
+        v = 0
+        pos = 0
+        for byte, shift, width in MOV_IMM_PIECES:
+            v |= ((self.raw[byte] >> shift) & ((1 << width) - 1)) << pos
+            pos += width
+        return v
+
+    @property
+    def addr_src(self):
+        """Register holding the address a load or store uses, or None.
+
+        byte[5] with bit 7 set is the address register, DOUBLED. In conv2d,
+        which computes nine tap addresses in the decoded region, each load's
+        byte[5] is 0x82, 0x83, 0x85, 0x87 or 0x88 and the immediately
+        preceding class-7 instruction's destination is 4, 6, 10, 14 or 16 --
+        nine of nine, with the store making ten.
+
+        Scoped on bit 7 because the split is stark: with it set the field
+        names a register something in the decoded region wrote 11 times out of
+        12, with it clear 1 of 15. Those fifteen are the accesses whose index
+        was set up before the entry offset -- byte[5] is 0x00 or 0x01 there --
+        so there is nothing decoded for them to name, and reporting them would
+        be reporting a register nothing wrote.
+        """
+        if self.kind not in ("load", "store") or len(self.raw) < 6:
+            return None
+        if not (self.raw[5] & 0x80):
+            return None
+        return (self.raw[5] & 0x7F) * 2
+
+    @property
+    def branch_target(self):
+        """Absolute offset a branch transfers to, or None.
+
+        Signed little-endian displacement at byte[3], in BYTES, relative to
+        this instruction's own first byte. Derived by growing the guarded body
+        one instruction at a time and reading the field off the difference; see
+        the table beside CTRL_FORMS.
+        """
+        if self.kind != "ctrl" or len(self.raw) < 10:
+            return None
+        if CTRL_FORMS.get((self.raw[1], self.raw[2]), (0, ""))[1] != "br":
+            return None
+        return self.off + int.from_bytes(self.raw[3:9], "little", signed=True)
 
     @property
     def width(self):
@@ -856,8 +1767,36 @@ class Insn:
             # byte[4] in {2,3} forces the result into {4,6}, registers live in
             # nearly every stream; 85% across all integer arithmetic), byte[3]
             # as an implicit accumulate source (byte[3] is one of slot@41 or
-            # slot@50 in 98% of cases, which is why "the destination is already
-            # written" measured 636/638), and the byte[1]-halved extra source.
+            fam = self.raw[0] & 0xF8
+            if fam in SIMD_SHUFFLE_FAM:
+                # The value being shuffled is slot@41, byte[5] >> 1, as
+                # everywhere else in class 7. byte[6] is the LANE field, and it
+                # is an immediate unless byte[1] bit 4 says otherwise -- so the
+                # generic slot@50 reading must NOT be applied here: it would
+                # report lane/2 as a register.
+                #
+                # The lane field was located by sweeping a compiler constant:
+                # for simd_shuffle(x, k) over k = 0..31 byte[6] is exactly
+                # 2 * k, byte[7] fixed at 0x2c, every other byte unchanged.
+                # 216 witnesses over shuffle / shuffle_xor / broadcast at both
+                # scopes and all four scalar types, with no exception. A
+                # constant cannot be aliased by a live register, so this is
+                # direct evidence rather than "names something written".
+                out = [(self.raw[5] >> 1, False)]
+                if self.raw[1] & 0x10:
+                    out.append((self.raw[6] >> 1, False))
+                return tuple(out)
+            if fam in SIMD_REDUCE_FAM:
+                # One operand. byte[6] is a constant operand-type selector
+                # here, not a source: it is 0x14 for a float or integer add
+                # both when the reduced value is in register 0 and when it is
+                # in register 14, so it does not track allocation.
+                return ((self.raw[5] >> 1, False),)
+            if fam == SIMD_BALLOT_FAM:
+                # 12 bytes, but byte[7..8] are 0xa8 0x89 in every witness --
+                # they do not move with the register allocation, so slot@59 is
+                # not a source field on this form.
+                return ((self.raw[5] >> 1, False),)
             out = [(self.raw[5] >> 1, False)]
             b6 = self.raw[6]
             # 0x08 in byte[6] is a source, not a selector. Both half `pow`
@@ -868,8 +1807,9 @@ class Insn:
             # 0x02 is likewise a source, not a selector, on byte[2]=0x54:
             # read as the slot@50 field it names a written register 7/7 there,
             # against 1/2 on 0x56, so the exception is scoped to 0x54.
-            if b6 < 0x80 and not (b6 in MATH_SELECTOR_B6
-                                  and not (b6 == 0x02 and self.raw[2] == 0x54)):
+            if b6 < 0x80 and not (
+                b6 in MATH_SELECTOR_B6 and not (b6 == 0x02 and self.raw[2] == 0x54)
+            ):
                 out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
             if len(self.raw) >= 12:
                 out.append((((self.raw[7] >> 3) | ((self.raw[8] & 3) << 5)), False))
@@ -910,8 +1850,9 @@ class Insn:
                 # (a < 0) ? -a : a -- and byte[7] bit 1 marks it. Reporting an
                 # immediate as a register is what made those forms score 0% on
                 # "names a written register".
-                out.append(((self.raw[3] & 0x7E) | ((t >> 4) & 1),
-                            bool(self.raw[3] & 0x80)))
+                out.append(
+                    ((self.raw[3] & 0x7E) | ((t >> 4) & 1), bool(self.raw[3] & 0x80))
+                )
             if len(self.raw) >= 14 and not _immediate(self.raw[9]):
                 # The 14-byte form has a further source in byte[9]. `half
                 # fmod` closes with
@@ -921,16 +1862,23 @@ class Insn:
                 # 10 + 4 instead loses a tiling, so the length is not the
                 # thing that is wrong here.
                 out.append((self.raw[9] & 0x7F, False))
-            if len(self.raw) >= 10 and self.raw[2] not in CLASS2_ADDR_SELECT \
-                    and not (self.raw[5] & 0x80):
+            if (
+                len(self.raw) >= 10
+                and self.raw[2] not in CLASS2_ADDR_SELECT
+                and not (self.raw[5] & 0x80)
+            ):
                 # The same byte[5] value slot as the 8-byte form. Excluded on
                 # byte[2] 0x07 and 0x1f, the address selects, which read
                 # pre-offset buffer pointers: byte[5] names a written register
                 # 10/10 on the other byte[2] values and 4/32 on those two.
                 out.append((self.raw[5], False))
-            if self.raw[2] == 0x1F and len(self.raw) > 4 \
-                    and (self.raw[4] & 0x80) and self.dest is not None \
-                    and self.dest not in [v for v, _ in out]:
+            if (
+                self.raw[2] == 0x1F
+                and len(self.raw) > 4
+                and (self.raw[4] & 0x80)
+                and self.dest is not None
+                and self.dest not in [v for v, _ in out]
+            ):
                 # On byte[2]=0x1f, byte[4]'s bit 7 marks the destination as
                 # also a source. `uint a % (b|1)` ends
                 # `... | 1f 01 54 00 03 1c 02 a8 15 05 | 02 0f 1f 0b 81 0e 05 00`
@@ -943,8 +1891,7 @@ class Insn:
                 # produce an invalid operand. The argument is that a modulo's
                 # correction step has to read the remainder, not the metric.
                 out.append((self.dest, False))
-            if len(self.raw) == 8 and (self.raw[5] & 0x80) \
-                    and self.raw[2] == 0x1F:
+            if len(self.raw) == 8 and (self.raw[5] & 0x80) and self.raw[2] == 0x1F:
                 # Bit 7 is the live-after flag on every other class-2 operand
                 # field, and on byte[2]=0x1f it is that here too: byte[5] & 0x7f
                 # names a written register 2/2, against 0/2 on 0x29 where it is
@@ -958,8 +1905,11 @@ class Insn:
                 # the 8-byte predicated-move forms, where the false value IS the
                 # destination -- 42/42 on register cases.
                 out.append((self.raw[5], False))
-            if len(self.raw) >= 10 and self.raw[2] in CLASS2_BYTE9_SRC \
-                    and not (self.raw[9] & 0x80):
+            if (
+                len(self.raw) >= 10
+                and self.raw[2] in CLASS2_BYTE9_SRC
+                and not (self.raw[9] & 0x80)
+            ):
                 # byte[9] is the false value of the select. It is a register on
                 # the forms below -- 100% of the time, 16 instances -- and a
                 # buffer pointer on the address selects, where it scores 22%
@@ -975,15 +1925,25 @@ class Insn:
             # operand validity from 98% to 70%, which measures the gap in the
             # model rather than an error in the encoding.
             return tuple(out)
+        if self.kind == "mov" or self.raw[:3] == b"\x07\x04\x54":
+            # A mov reads no register: its payload is an immediate or a
+            # special-register selector. A barrier has no operands at all --
+            # which is what made its length measurable from a single-
+            # instruction body in the first place. Reporting anything here
+            # would invent an operand, which is exactly how a class gets
+            # "decoded" without being understood.
+            return ()
         if self.kind == "unary":
+            if self.raw[2] in CLASS3_MOV:
+                # A move: byte[1] is part of the literal, not a register.
+                return ()
             # The binary logic forms carry a second source in byte[3]; fabs,
             # negate and the shift do not, and byte[3] there names a register
             # nothing wrote. Measured: byte[3] is a written register 100% of
             # the time on 0x1e, 0x1f, 0x3a, 0x3b, 0x3c, 0x3e and 0x3f (80
             # instances) and 0% on 0x0e, 0x0f and 0x2f (8 instances).
             if self.raw[2] in CLASS3_TWO_SRC:
-                out = [(b & 0x7E, bool(b & 0x80))
-                       for b in (self.raw[1], self.raw[3])]
+                out = [(b & 0x7E, bool(b & 0x80)) for b in (self.raw[1], self.raw[3])]
                 if len(self.raw) >= 10 and self.raw[2] not in CLASS3_NO_SLOT50:
                     out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
                 return tuple(out)
@@ -1007,12 +1967,21 @@ class Insn:
             # destroyed and its producer looks unread. Scoped to opcode 2 --
             # applying it to every 4-byte form gains nothing further.
             m = 0x7E if w == "f32" else 0x7F
-            return tuple([(b & m, bool(b & 0x80))
-                          for b in (self.raw[1], self.raw[3])
-                          if not _immediate(b)] + [(self.dest, False)])
+            return tuple(
+                [
+                    (b & m, bool(b & 0x80))
+                    for b in (self.raw[1], self.raw[3])
+                    if not _immediate(b)
+                ]
+                + [(self.dest, False)]
+            )
         extra = []
-        if self.raw[2] == 0x10 and (self.raw[4] & 0x02) and len(self.raw) > 7 \
-                and not _immediate(self.raw[7]):
+        if (
+            self.raw[2] == 0x10
+            and (self.raw[4] & 0x02)
+            and len(self.raw) > 7
+            and not _immediate(self.raw[7])
+        ):
             # byte[2] == 0x10 with byte[4]'s bit-1 extension carries a third
             # source in byte[7]. `half (a*b) + sign(c+d)` closes with
             # `80 05 10 03 1e 02 81 04 00 20`, and byte[7] is 0x04 -- the
@@ -1024,18 +1993,22 @@ class Insn:
             # operands, and here it costs none.
             extra = [self.raw[7]]
         if w == "f32":
-            return tuple((b & 0x7E, bool(b & 0x80))
-                         for b in (self.raw[1], self.raw[3], *extra)
-                         if not _immediate(b))
+            return tuple(
+                (b & 0x7E, bool(b & 0x80))
+                for b in (self.raw[1], self.raw[3], *extra)
+                if not _immediate(b)
+            )
         if w == "f16":  # noqa: SIM102
             # At f16 the field IS the register and may be odd, so the f32 mask
             # would corrupt it: 0x03 is register 3, not register 2. The bit-7
             # live flag has NOT been observed at this width -- no half build so
             # far puts a source above 0x7f -- so it is decoded on the same
             # position but should be treated as unconfirmed.
-            return tuple((b & 0x7F, bool(b & 0x80))
-                         for b in (self.raw[1], self.raw[3], *extra)
-                         if not _immediate(b))
+            return tuple(
+                (b & 0x7F, bool(b & 0x80))
+                for b in (self.raw[1], self.raw[3], *extra)
+                if not _immediate(b)
+            )
         return None
 
     @property
@@ -1072,7 +2045,11 @@ class Insn:
         Clean minimal pair: (a*b)+c has byte[4]=81, (a*b)-c has 91, and the
         same single bit separates (a*b)+(c-d) from (a*b)-(c-d).
         """
-        return bool(self.raw[4] & 0x10) if self.kind == "alu" and len(self.raw) == 8 else None
+        return (
+            bool(self.raw[4] & 0x10)
+            if self.kind == "alu" and len(self.raw) == 8
+            else None
+        )
 
     @property
     def minmax_type(self):
@@ -1089,9 +2066,11 @@ class Insn:
         if self.kind != "minmax":
             return None
         t = self.raw[4]
-        return ("min" if t & 0x01 else "max",
-                "signed" if t & 0x02 else "unsigned",
-                "int" if t & 0x04 else "float")
+        return (
+            "min" if t & 0x01 else "max",
+            "signed" if t & 0x02 else "unsigned",
+            "int" if t & 0x04 else "float",
+        )
 
     @property
     def saturates(self):
@@ -1148,12 +2127,20 @@ def _tile(text, i, acc, out, limit):
     if i > len(text):
         return
     b = text[i]
-    if b == LOAD:
-        cands = ((14, "load"),)
-    elif b == STORE:
-        cands = ((14, "store"),)
+    if b in (LOAD, STORE):
+        if i + 1 >= len(text):
+            return
+        cands = ((mem_len(text, i), mem_kind(b, text[i + 1])),)
+    elif b == IMAGE_WRITE:
+        cands = ((16, "imgwrite"),)
     elif b == END:
         cands = ((4, "end"),)
+    elif imm_form(text, i) is not None:
+        cands = ((imm_form(text, i), "mov"),)
+    elif class6_len(text, i) is not None:
+        cands = ((class6_len(text, i), "class6"),)
+    elif ctrl_form(text, i) is not None:
+        cands = ((ctrl_form(text, i)[0], "ctrl"),)
     elif (b & 0x0F) in CLASS_NAMES:
         if i + 4 >= len(text):
             return
@@ -1162,11 +2149,11 @@ def _tile(text, i, acc, out, limit):
         except UnresolvedLength:
             return
     else:
-        return                      # unrecognised byte: this branch is not a tiling
+        return  # unrecognised byte: this branch is not a tiling
     for n, k in cands:
         if i + n > len(text):
             continue
-        acc.append(Insn(k, i, text[i:i + n]))
+        acc.append(Insn(k, i, text[i : i + n]))
         _tile(text, i + n, acc, out, limit)
         acc.pop()
 
@@ -1180,8 +2167,8 @@ def tilings(text, start=64, limit=16):
     """
     i = start
     pre = []
-    if text[i:i + 4].hex() == "1ca01006":       # fixed 4-byte preamble
-        pre.append(Insn("preamble", i, text[i:i + 4]))
+    if text[i : i + 4].hex() == "1ca01006":  # fixed 4-byte preamble
+        pre.append(Insn("preamble", i, text[i : i + 4]))
         i += 4
     out = []
     _tile(text, i, [], out, limit)
@@ -1197,22 +2184,31 @@ def decode(text, start=64):
     them never.
     """
     i = start
-    if text[i + 1:i + 4].hex() == PREAMBLE_TAIL:
-        yield Insn("preamble", i, text[i:i + 4])
+    if text[i + 1 : i + 4].hex() == PREAMBLE_TAIL:
+        yield Insn("preamble", i, text[i : i + 4])
         i += 4
     while i < len(text):
         b = text[i]
-        if b == LOAD:
-            n, k = 14, "load"
-        elif b == STORE:
-            n, k = 14, "store"
+        if b in (LOAD, STORE):
+            n, k = mem_len(text, i), mem_kind(b, text[i + 1])
+        elif b == IMAGE_WRITE:
+            n, k = 16, "imgwrite"
         elif b == END:
             n, k = 4, "end"
+        elif imm_form(text, i) is not None:
+            n, k = imm_form(text, i), "mov"
+        elif class6_len(text, i) is not None:
+            n, k = class6_len(text, i), "class6"
+        elif ctrl_form(text, i) is not None:
+            # Checked BEFORE classify: control instructions carry byte[0] & 7
+            # == 7, which classify() reads as the math class, and their byte[1]
+            # is not a math sub-opcode.
+            n, k = ctrl_form(text, i)[0], "ctrl"
         elif classify(b)[0] is not None:
             n, k = insn_len(text, i), classify(b)[0]
         else:
             raise ValueError(f"unrecognised instruction byte 0x{b:02x} at {i}")
-        yield Insn(k, i, text[i:i + n])
+        yield Insn(k, i, text[i : i + n])
         i += n
 
 
