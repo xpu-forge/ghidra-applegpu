@@ -328,10 +328,18 @@ MATH_SRC_UNKNOWN = (0x04,)
 # required register) pair containing no hypothesis. Each entry predicts the
 # required register in EVERY witness; forms where nothing predicts it are
 # absent rather than guessed.
+# Keyed (byte[1], byte[2], byte[4], byte[6]) -- byte[1] is a form selector here,
+# the same field that keys MATH_LEN, so distinguishing on it separates forms
+# rather than operands.
 EXTRA_SRC = {
-    (0x9F, 0x54, 0x03): (7, 2),   # byte[7] halved -- 10 witnesses
-    (0x54, 0x03, 0x20): (1, 2),   # byte[1] halved --  6 witnesses
+    (0x11, 0x54, 0x03, 0x20): (1, 2),   # byte[1] halved
 }
+# Withdrawn: (0x9f, 0x54, 0x03) -> byte[7] halved. It predicted the required
+# register in all 10 labelled cases but names a written register only 83% of
+# the time overall, and the valid and invalid uses separate only on byte[3],
+# which is an operand field -- keying on it would be fitting the operand, not
+# finding the form. Below the bar already applied to byte[1] (74%) and the
+# load-operand idea, so it is not kept.
 
 MATH_ACCUMULATES = frozenset(
     (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
@@ -662,7 +670,7 @@ class Insn:
             # fields 00, 04, 06 and 0a -- byte[5] read 00, 08, 0c and 14.
             # Why it is scaled here and not elsewhere is not established.
             src = [(self.raw[5] // 2, False)]
-            key = (self.raw[2], self.raw[4], self.raw[6])
+            key = (self.raw[1], self.raw[2], self.raw[4], self.raw[6])
             if key in EXTRA_SRC:
                 pos, div = EXTRA_SRC[key]
                 if pos < len(self.raw):
@@ -708,7 +716,8 @@ class Insn:
                 return ((self.raw[1], False), (self.raw[1] + 1, False))
             out = [(b & 0x7E, bool(b & 0x80))
                    for b in (self.raw[1], self.raw[3])]
-            key = (self.raw[2], self.raw[4], self.raw[6] if len(self.raw) > 6 else 0)
+            key = (self.raw[1], self.raw[2], self.raw[4],
+                   self.raw[6] if len(self.raw) > 6 else 0)
             if key in EXTRA_SRC:
                 pos, div = EXTRA_SRC[key]
                 if pos < len(self.raw):
