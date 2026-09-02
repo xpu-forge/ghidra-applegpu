@@ -539,11 +539,27 @@ class Insn:
                 # halving byte[5] gives 4. Refuse rather than name the wrong
                 # register -- a plausible wrong operand is worse than a gap.
                 return None
-            # Class 0xf holds its single source in byte[5], DOUBLED. Confirmed
+            # Class 0xf reads its DESTINATION as an implicit operand as well as
+            # byte[5]: `int a+b` has dest 00 (where a was loaded) and byte[5]/2
+            # = 04 (where b was), so it is dst = dst OP src. Without the
+            # implicit read, a temporary feeding one of these looks unread and
+            # the whole stream is judged inconsistent.
+            #
+            # Class 0xf holds its explicit source in byte[5], DOUBLED. Confirmed
             # 6/6 against the producing instruction's destination, over source
             # fields 00, 04, 06 and 0a -- byte[5] read 00, 08, 0c and 14.
             # Why it is scaled here and not elsewhere is not established.
-            return ((self.raw[5] // 2, False),)
+            src = [(self.raw[5] // 2, False)]
+            if self.raw[6] < 0x80:
+                # Integer arithmetic in this class accumulates into its
+                # destination: `int a+b` has dest 00, where a was loaded, and
+                # byte[5]/2 = 04, where b was. The float families do not --
+                # floor's source was verified 6/6 as byte[5]/2 alone, and its
+                # destination is a register it only writes. byte[6] separates
+                # them: the float families carry 0x8a, 0x8e, 0x92, 0xac or 0xb0,
+                # the integer ones 0x00 through 0x20.
+                src.append((self.raw[3], False))
+            return tuple(src)
         if self.kind in ("minmax", "unary") and len(self.raw) < 5:
             # A candidate tiling can hand this a short slice; refuse rather
             # than index past the end and report a field that is not there.
