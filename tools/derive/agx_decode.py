@@ -230,6 +230,14 @@ FORM_LEN = {
 # byte[6]=0x10, different byte[4]. Sizing the second at 10 lands the decoder
 # two bytes early, and the tail of the multiply then reads as a class-2
 # instruction whose operands name registers nothing wrote.
+# Consulted before MATH_LEN_B4, keyed (byte[1], byte[2], byte[4], byte[6]).
+# Even byte[4] is not always enough: `1.0/a` is `af 00 56 00 02 00 10 48 20 00`
+# at 10 and the shift chain's `a7 00 54 00 02 00 10 00 f0 13 05 00` is 12, with
+# the same byte[1], byte[4] and byte[6]. byte[2] separates them.
+MATH_LEN_B2 = {
+    (0x00, 0x54, 0x02, 0x10): 12,
+}
+
 MATH_LEN_B4 = {
     (0x00, 0x03, 0x10): 12,
     (0x00, 0x03, 0x18): 12,
@@ -258,6 +266,7 @@ MATH_LEN = {
     (0x10, 0x20): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
     (0x00, 0x18): 12,   # int (a*b)-(c*d): at 10 the decoder lands two bytes early
     (0x41, 0x00): 10,
+    (0x41, 0x38): 10,   # same family: 0x41 with 0x00/0x10/0x20 are all 10
     (0x81, 0x10): 10,   # int ((a+b)+e) + sum -- by whole-stream consistency
     # Solved by a greedy search that maximises how far the decoder gets
     # before giving up -- a gradient where whole-stream tiling gives none,
@@ -485,6 +494,9 @@ def insn_len(text, i):
         # except that one, so it is kept as a fallback: refusing outright where
         # the pair is unseen costs more coverage than it buys, and the fallback
         # is only reached for byte[6] values no measurement has contradicted.
+        k2 = (text[i + 1], text[i + 2], text[i + 4], text[i + 6])
+        if k2 in MATH_LEN_B2:
+            return MATH_LEN_B2[k2]
         k4 = (text[i + 1], text[i + 4], text[i + 6])
         if k4 in MATH_LEN_B4:
             return MATH_LEN_B4[k4]
