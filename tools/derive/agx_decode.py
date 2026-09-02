@@ -143,6 +143,29 @@ WIDTH_OF = {CLASS_ARITH: "f32", CLASS_ARITH_HALF: "f16"}
 # from six builtins, so it should not be assumed complete.
 ARITH_FORMS = (0xC, 0xD, 0xE)
 
+# Lengths measured on shapes whose whole body is a single instruction, so the
+# body length IS the instruction length, cross-checked by requiring the
+# instruction's destination to be the register the store reads. Each entry is
+# an observation; anything absent refuses rather than inheriting a per-class
+# default, because assuming one length per class is what mis-sized these in the
+# first place.
+FORM_LEN = {
+    (0x02, 0x19, 0x20): 10,   # half a[idx] > b[idx] ? (half)1.0 : (half)0.0
+    (0x02, 0x1b, 0x20): 10,   # float a[idx] > b[idx] ? 1.0 : 0.0
+    (0x02, 0x1c, 0x00):  6,   # half min(a[idx], b[idx])
+    (0x02, 0x1d, 0x20): 14,   # int a[idx] > b[idx] ? 1 : 0
+    (0x02, 0x1d, 0x80):  8,   # half select(a[idx], b[idx], a[idx] > c[idx])
+    (0x02, 0x1e, 0x00):  6,   # float min(a[idx], b[idx])
+    (0x02, 0x1f, 0x80):  8,   # float select(a[idx], b[idx], a[idx] > c[idx])
+    (0x03, 0x0e, 0x00): 10,   # float fabs(a[idx])
+    (0x03, 0x0f, 0x00): 10,   # float -fabs(a[idx])
+    (0x03, 0x1e, 0x00): 10,   # int a[idx] ^ b[idx]
+    (0x03, 0x1f, 0x00): 10,   # int a[idx] & b[idx]
+}
+# byte[2] values for the immediate forms, where one operand is a literal
+# rather than a register. Low nibble 4/5 mirrors the fadd/fmul opcodes.
+IMMEDIATE_FORMS = (0x14, 0x15)
+
 OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
 
 
@@ -189,10 +212,21 @@ def insn_len(text, i):
     raises rather than guessing.
     """
     kind, width = classify(text[i])
-    if kind == "minmax":
-        return 6
-    if kind == "unary":
-        return 10
+    if kind in ("minmax", "unary"):
+        # These are families, not single forms: length varies with byte[2].
+        # "minmax" covers min/max at 6, select at 8 and compare/step at 10;
+        # "unary" covers the integer bitwise ops at 10 as well as fabs/negate.
+        # Assuming one length per class silently mis-sized every other member.
+        # byte[2] alone is not enough: class 2's 0x1d is 8 bytes for a half
+        # select and 14 for an int compare. byte[4]'s two extension bits
+        # separate them -- the same byte that discriminates the arithmetic
+        # forms -- so the key carries all three.
+        key = (text[i] & 0x07, text[i + 2], text[i + 4] & 0xA0)
+        if key in FORM_LEN:
+            return FORM_LEN[key]
+        raise UnresolvedLength(
+            f"class {key[0]} at {i} with byte[2]=0x{key[1]:02x} "
+            f"byte[4]&0xa0=0x{key[2]:02x}: length not established")
     if kind == "math":
         # Length is not determined by byte[6..7]: convert is `a7 07 56 00 02 00
         # ac 60` at 8 bytes and half ceil is `2f 00 54 02 02 04 ac 60 04 00` at
@@ -220,6 +254,11 @@ def insn_len(text, i):
         # restricted to results that go straight to the store. Matching 0x19
         # exactly missed every chained occurrence.
         return 4
+    if b2 in IMMEDIATE_FORMS:
+        # a * 2.0 is 09 c1 15 01 80 c0 and a + 2.0 is 09 c1 14 01 80 c0: six
+        # bytes, where byte[4]=0x80 would otherwise predict eight. Verified on
+        # single-instruction bodies at both widths.
+        return 6
     if (b2 & 0x0F) not in ARITH_FORMS:
         # e.g. 0x15, the immediate form: a*2.0f is 09 c1 15 01 80 c0, six bytes,
         # where byte[4]=0x80 would otherwise predict eight. One observation, so
@@ -401,6 +440,27 @@ class Insn:
             # fields 00, 04, 06 and 0a -- byte[5] read 00, 08, 0c and 14.
             # Why it is scaled here and not elsewhere is not established.
             return ((self.raw[5] // 2, False),)
+        if self.kind == "minmax":
+            # Sources sit at byte[1] and byte[3] with the 32-bit tag, the same
+            # as arithmetic: float min(a,b) with a at 02 and b at 04 encodes
+            # 03 and 05, and the int and uint forms behave identically.
+            #
+            # Half does not fit: `12 02 1c 02 11 c0` has byte[3]=02 where the
+            # second operand is register 03, so byte[3] is not a source there.
+            # byte[4] bit 4 marks the half form, and it refuses rather than
+            # reporting the first operand twice.
+            if self.raw[4] & 0x10:
+                return None
+            return tuple((b & 0x7E, bool(b & 0x80))
+                         for b in (self.raw[1], self.raw[3]))
+        if self.kind == "unary":
+            # The binary logic forms (and, or, xor) carry two sources in the
+            # same places; fabs and negate carry one in byte[1], and byte[3]
+            # names a register no load wrote, so it is not a second source.
+            if self.raw[2] in (0x1E, 0x1F):
+                return tuple((b & 0x7E, bool(b & 0x80))
+                             for b in (self.raw[1], self.raw[3]))
+            return ((self.raw[1] & 0x7E, bool(self.raw[1] & 0x80)),)
         if self.kind != "alu":
             return ()
         w = self.width
