@@ -32,20 +32,17 @@ MAX_TILINGS = 3000
 
 
 def _frame(text):
-    """(loads, body_offset, body, store) or None."""
+    """(start_offset, stream) -- everything from the first instruction on.
+
+    Deliberately does NOT assume loads come first. Six corpus streams put a
+    load after an ALU instruction -- every `(a < b) ? c : d` -- and framing them
+    as loads-then-body silently truncates the body, which is how a 10-byte form
+    got recorded as 14.
+    """
     i = 64
     if text[i + 1:i + 4].hex() == "a01006":
         i += 4
-    loads = []
-    while i < len(text) and text[i] == 0x67:
-        loads.append((text[i + 3], text[i + 4]))
-        i += 14
-    j = i
-    while j < len(text) and text[j] != 0xE7:
-        j += 1
-    if j >= len(text):
-        return None
-    return loads, i, text[i:j], text[j:j + 14]
+    return i, text[i:]
 
 
 def _known_len(body, i):
@@ -53,6 +50,9 @@ def _known_len(body, i):
         return agx_decode.insn_len(body, i)
     except Exception:
         return None
+
+
+FIXED = {0x67: ("load", 14), 0xE7: ("store", 14), 0x0E: ("end", 4)}
 
 
 def _tilings(body):
@@ -64,7 +64,15 @@ def _tilings(body):
         if i == len(body):
             out.append(list(acc))
             return
-        kind, _ = agx_decode.classify(body[i])
+        b = body[i]
+        if b in FIXED:
+            kind, n = FIXED[b]
+            if i + n <= len(body):
+                acc.append((i, kind, n))
+                rec(i + n, acc)
+                acc.pop()
+            return
+        kind, _ = agx_decode.classify(b)
         if kind is None:
             return
         n = _known_len(body, i)
@@ -80,12 +88,22 @@ def _tilings(body):
     return out
 
 
-def _consistent(tiling, body, loads, store):
+def _consistent(tiling, body):
     """Does this tiling describe a dataflow the hardware could have produced?"""
-    written = {d for d, _ in loads}
+    written = set()
     insns = []
+    store = None
     for off, kind, n in tiling:
-        ins = agx_decode.Insn(kind, off, body[off:off + n])
+        raw = body[off:off + n]
+        if kind == "load":
+            written.add(raw[3])
+            continue
+        if kind == "store":
+            store = raw
+            continue
+        if kind == "end":
+            continue
+        ins = agx_decode.Insn(kind, off, raw)
         srcs = ins.srcs
         if srcs is None:
             return False
@@ -96,7 +114,7 @@ def _consistent(tiling, body, loads, store):
             return False
         written.add(ins.dest)
         insns.append(ins)
-    if not insns:
+    if not insns or store is None:
         return False
     if insns[-1].dest != store[3]:
         return False
@@ -122,25 +140,21 @@ def main():
                     text = build(corpus.kernel(ty, expr), f"{ty}_{label}", td)
                 except BuildError:
                     continue
-                framed = _frame(text)
-                if not framed:
-                    continue
-                loads, off, body, store = framed
+                off, body = _frame(text)
                 try:
                     list(agx_decode.decode(text))
                     continue        # already decodes; nothing to infer
                 except Exception:
                     pass
                 checked += 1
-                good = [t for t in _tilings(body)
-                        if _consistent(t, body, loads, store)]
+                good = [t for t in _tilings(body) if _consistent(t, body)]
                 if not good:
                     continue
                 usable += 1
                 per = collections.defaultdict(set)
                 for t in good:
                     for o, kind, n in t:
-                        if _known_len(body, o):
+                        if kind in ("load", "store", "end") or _known_len(body, o):
                             continue
                         key = (body[o] & 0x07, body[o + 2], body[o + 4] & 0xA0)
                         per[key].add(n)
