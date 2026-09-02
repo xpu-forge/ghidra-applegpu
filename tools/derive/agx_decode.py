@@ -353,6 +353,11 @@ EXTRA_SRC = {
 # finding the form. Below the bar already applied to byte[1] (74%) and the
 # load-operand idea, so it is not kept.
 
+# Class-2 byte[2] values whose byte[9] holds a register rather than a buffer
+# pointer, measured on whether it names something written: 0x09, 0x0f, 0x24 and
+# 0x9f are 100%, against 22% for 0x07 and 0% for 0x1f.
+CLASS2_BYTE9_SRC = frozenset((0x09, 0x0F, 0x24, 0x9F))
+
 MATH_ACCUMULATES = frozenset(
     (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
 
@@ -774,6 +779,14 @@ class Insn:
             # something written" test.
             t = self.raw[4] if len(self.raw) == 6 else self.raw[6]
             imm1 = len(self.raw) > 7 and bool(self.raw[7] & 0x02)
+            # byte[2] 0x0c and 0x2c -- the half fract family -- put something in
+            # byte[3] that is NOT an operand in the register namespace: it
+            # tracks allocation, coming out at exactly four times the highest
+            # register in use (0x0c, 0x10, 0x14, 0x1c as the expression deepens
+            # from two loads to six). Reporting it as a source named registers
+            # nothing wrote. What it is has not been established.
+            if self.raw[2] in (0x0C, 0x2C):
+                imm1 = True
             out = [((self.raw[1] & 0x7E) | ((t >> 3) & 1), bool(self.raw[1] & 0x80))]
             if not imm1:
                 # byte[3] holds an immediate on the forms that compare against a
@@ -789,6 +802,14 @@ class Insn:
                 # the 8-byte predicated-move forms, where the false value IS the
                 # destination -- 42/42 on register cases.
                 out.append((self.raw[5], False))
+            if len(self.raw) >= 10 and self.raw[2] in CLASS2_BYTE9_SRC \
+                    and not (self.raw[9] & 0x80):
+                # byte[9] is the false value of the select. It is a register on
+                # the forms below -- 100% of the time, 16 instances -- and a
+                # buffer pointer on the address selects, where it scores 22%
+                # (byte[2]=0x07) and 0% (0x1f). Counting it everywhere buys
+                # three consistent streams at the price of 29 wrong operands.
+                out.append((self.raw[9], False))
             # NOT included: byte[5] and byte[9] on the 10-byte address-select
             # forms. They are consistent with naming buffer-pointer registers --
             # even pairs, they shift as more buffers come into play, and they
