@@ -665,7 +665,13 @@ class Insn:
             # byte[4] bit 4 marks the half form, and it refuses rather than
             # reporting the first operand twice.
             if self.raw[4] & 0x10:
-                return None
+                # At f16 this form names ONE register and operates on it and
+                # the next: min(a,b) with a in 02 and b in 03 encodes byte[1]=02
+                # and byte[3]=02, and the compiler always places the pair
+                # adjacently -- 02/03, 04/05, 06/07 under pressure. So the
+                # second operand is byte[1]+1, not a second field. Reading
+                # byte[3] as the second source reported the first one twice.
+                return ((self.raw[1], False), (self.raw[1] + 1, False))
             return tuple((b & 0x7E, bool(b & 0x80))
                          for b in (self.raw[1], self.raw[3]))
         if self.kind == "unary":
