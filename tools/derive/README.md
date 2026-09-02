@@ -410,19 +410,23 @@ and still name the wrong registers.
 
 ### Known gaps, largest first
 
-**Loads take a register operand, and the model does not represent one.** This
-is the biggest single blocker and it is structural rather than a missing form.
-`(a < b) ? c : d` never loads `c` and `d` separately -- the comparison selects
-an *address*, and one load fetches from whichever buffer won:
+**`(a < b) ? c : d` compiles to an address select, not two loads.** The
+comparison picks which buffer to read and a single load fetches from it:
 
     96  minmax  02 83 07 87 22 0c 03 c0 20 10   dest=00
     106 minmax  12 03 1f 07 22 0e 03 00 20 12   dest=02
     116 load    67 00 44 00 00 02 20 00 51 05 00 40 66 00
     130 store   <- 00
 
-Both comparison results feed the load, so with loads modelled as taking no
-operands their destinations look unread and the stream is judged inconsistent
-even though the decode is right. Roughly 50 builds fail this way.
+Both comparison results have to reach that load somehow, so their destinations
+look unread and the stream is judged inconsistent even though the decode is
+plausibly right. Roughly 50 builds fail this way.
+
+**Tested and rejected:** that the load carries the missing operand in `byte[8]`
+or `byte[9]`, the only load bytes that vary. Counting either, both, raw, tagged
+or halved as a load source changes the verified count by zero. Whatever
+connects the comparison to the load, it is not a register named in the load --
+so this remains an open question rather than the diagnosis it looked like.
 
 **`pow`'s family does not halve `byte[5]`.** Its final operation reads register
 8 where the rule gives 4, and 4 is also live, so only the whole-stream check
