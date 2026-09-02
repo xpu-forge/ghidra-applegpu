@@ -971,9 +971,23 @@ class Insn:
             return tuple([(b & m, bool(b & 0x80))
                           for b in (self.raw[1], self.raw[3])
                           if not _immediate(b)] + [(self.dest, False)])
+        extra = []
+        if self.raw[2] == 0x10 and (self.raw[4] & 0x02) and len(self.raw) > 7 \
+                and not _immediate(self.raw[7]):
+            # byte[2] == 0x10 with byte[4]'s bit-1 extension carries a third
+            # source in byte[7]. `half (a*b) + sign(c+d)` closes with
+            # `80 05 10 03 1e 02 81 04 00 20`, and byte[7] is 0x04 -- the
+            # register the preceding min wrote, read by nothing otherwise.
+            # `float sign(a)` isolates the same shape at byte[2] == 0x09
+            # without the extension and needs no third source, which is what
+            # keeps this scoped: byte[7] as a third source on every extended
+            # arithmetic form wins the same stream but costs nine valid
+            # operands, and here it costs none.
+            extra = [self.raw[7]]
         if w == "f32":
             return tuple((b & 0x7E, bool(b & 0x80))
-                         for b in (self.raw[1], self.raw[3]) if not _immediate(b))
+                         for b in (self.raw[1], self.raw[3], *extra)
+                         if not _immediate(b))
         if w == "f16":  # noqa: SIM102
             # At f16 the field IS the register and may be odd, so the f32 mask
             # would corrupt it: 0x03 is register 3, not register 2. The bit-7
@@ -981,7 +995,8 @@ class Insn:
             # far puts a source above 0x7f -- so it is decoded on the same
             # position but should be treated as unconfirmed.
             return tuple((b & 0x7F, bool(b & 0x80))
-                         for b in (self.raw[1], self.raw[3]) if not _immediate(b))
+                         for b in (self.raw[1], self.raw[3], *extra)
+                         if not _immediate(b))
         return None
 
     @property
