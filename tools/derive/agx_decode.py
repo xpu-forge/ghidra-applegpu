@@ -906,6 +906,15 @@ class Insn:
                 # "names a written register".
                 out.append(((self.raw[3] & 0x7E) | ((t >> 4) & 1),
                             bool(self.raw[3] & 0x80)))
+            if len(self.raw) >= 14 and not _immediate(self.raw[9]):
+                # The 14-byte form has a further source in byte[9]. `half
+                # fmod` closes with
+                # `12 06 1d 06 83 06 13 00 80 02 00 00 03 00`, where byte[9]
+                # is 0x02 -- the register the preceding instruction wrote and
+                # then would have had overwritten unread. Reading the form as
+                # 10 + 4 instead loses a tiling, so the length is not the
+                # thing that is wrong here.
+                out.append((self.raw[9] & 0x7F, False))
             if len(self.raw) >= 10 and self.raw[2] not in CLASS2_ADDR_SELECT \
                     and not (self.raw[5] & 0x80):
                 # The same byte[5] value slot as the 8-byte form. Excluded on
