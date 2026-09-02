@@ -166,7 +166,7 @@ FORM_LEN = {
     (0x02, 0x1e, 0x00):  6,   # float min(a[idx], b[idx])
     (0x02, 0x1f, 0x00): 12,   # int (a[idx] * b[idx]) - (c[idx] * d[idx])
     (0x02, 0x1f, 0x80):  8,   # float select(a[idx], b[idx], a[idx] > c[idx])
-    (0x02, 0x9f, 0x00): 14,   # int (a[idx] * b[idx]) * c[idx]
+    (0x02, 0x9f, 0x00): 12,   # corrected: at 14 the decoder walked into the next instruction
     (0x03, 0x0e, 0x00): 10,   # float fabs(a[idx])
     (0x03, 0x0f, 0x00): 10,   # float -fabs(a[idx])
     (0x03, 0x1e, 0x00): 10,   # int a[idx] ^ b[idx]
