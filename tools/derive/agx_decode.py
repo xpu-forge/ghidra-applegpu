@@ -358,6 +358,14 @@ EXTRA_SRC = {
 # 0x9f are 100%, against 22% for 0x07 and 0% for 0x1f.
 CLASS2_BYTE9_SRC = frozenset((0x09, 0x0F, 0x24, 0x9F))
 
+# (byte[1], byte[6]) forms whose byte[5] is a raw register field rather than a
+# halved one.
+# Withdrawn: (0x01, 0x08) read raw. Halved scores 75% there against raw's 100%
+# on "names a written register", which looks decisive -- but adopting it DROPS
+# whole-stream consistency by two streams. Local validity is necessary and not
+# sufficient; it passed pow too. Empty rather than wrong.
+MATH_SRC_RAW = frozenset()
+
 MATH_ACCUMULATES = frozenset(
     (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
 
@@ -736,7 +744,14 @@ class Insn:
             # 6/6 against the producing instruction's destination, over source
             # fields 00, 04, 06 and 0a -- byte[5] read 00, 08, 0c and 14.
             # Why it is scaled here and not elsewhere is not established.
-            src = [(self.raw[5] // 2, False)]
+            # byte[5] is halved on every class-7 form measured except one:
+            # (byte[1], byte[6]) == (0x01, 0x08), from the half conversions,
+            # where halved scores 75% and raw 100%. Every other form is 100%
+            # halved and 0-93% raw, so this is a genuine exception rather than
+            # the rule being wrong.
+            raw5 = self.raw[5] if (self.raw[1], self.raw[6]) in MATH_SRC_RAW \
+                else self.raw[5] // 2
+            src = [(raw5, False)]
             key = (self.raw[1], self.raw[2], self.raw[4], self.raw[6])
             if key in EXTRA_SRC:
                 pos, div = EXTRA_SRC[key]
