@@ -197,6 +197,69 @@ decode at all.** Even the 39% should be read with care — after the first
 undecodable instruction the sweep re-syncs on two-byte boundaries, so
 instructions past that point may be decoded from the wrong offset.
 
+### 3.4 The derivation harness (`tools/derive/`)
+
+This is a **different artifact measured a different way**, and its figures do
+not transfer to the SLEIGH grammar in §3.1–3.3.
+
+The harness derives encodings by minimal-pair differential compilation:
+compile two shaders differing in one semantic element, diff the native
+instruction stream, and attribute the difference.
+
+Because there is no oracle, "correct" cannot be measured directly. What is
+measured instead is **internal consistency against the compiler's own output**:
+
+| | |
+|---|---|
+| corpus | 534 shaders — `float` 142, `half` 142, `int` 125, `uint` 125 |
+| tiles end to end | 534/534 (100%) |
+| fully verified | 534/534 (100%) |
+| sources naming a register something wrote | 3635/3647 (99.67%) |
+| arithmetic instructions with a known mnemonic | 799/1748 (45.7%) |
+
+**Verified** means: the stream divides into instructions with nothing left
+over, *and* something wrote the register the store reads, *and* every
+intermediate destination is read by a later instruction or deliberately
+overwritten. Those are dataflow facts the encoding cannot manufacture — a
+compiler does not emit an instruction whose result nothing consumes.
+
+Three limits on how far that 100% should be read:
+
+1. **It is framing, not naming.** 949 of 1748 arithmetic instructions decode
+   with correct boundaries, destination and sources but no mnemonic. The
+   tables support dataflow reasoning over a shader; they are not a
+   disassembly.
+2. **Tiling alone establishes nothing**, which is why it is reported
+   separately. `classify()` accepts 5 of 8 low-three-bit values, so most bytes
+   look like a valid instruction start. Run once without the semantic filter
+   over 168 streams, the tiler "learned" 97 forms and reported 104 unique
+   tilings, every one unsupported.
+3. **The operand check is necessary, not sufficient.** "Does this field name a
+   register something wrote?" passes for `pow`, whose final operation reads
+   register 8 where the rule gave 4 — and register 4 was also live. Only the
+   whole-stream check caught it. Adding *any* plausible source makes an
+   otherwise-unread destination look read, so coverage improves whether or not
+   the claim is true; `tools/derive/README.md` lists the rules that were
+   rejected after they raised the headline figure.
+
+Two entries in the current tables rest on thin evidence and are marked as such
+in the source: `byte[5]`'s bit 7 as a live-after flag on `byte[2]=0x1f` (two
+witnesses), and `byte[4]`'s bit 7 marking the destination as a source on the
+same `byte[2]`, which the operand test cannot discriminate at all because
+adding a destination as a source can never produce an invalid operand.
+
+Reproduce with:
+
+```bash
+python3 tools/derive/coverage.py --verbose   # the table above
+python3 tools/derive/audit.py                # table entries vs direct evidence
+pytest tests/test_end_to_end.py -v           # pins 534/534; needs the toolchain
+```
+
+The first two need macOS with the Metal toolchain and a real GPU
+(`MTLBinaryArchive` will not serialise without one). On other platforms the
+end-to-end tests skip rather than fail.
+
 ## 4. What is deliberately left undecoded
 
 Withdrawn rather than kept, on the principle that an unverifiable guess in a

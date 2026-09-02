@@ -365,11 +365,79 @@ Whole-stream decoding, both widths, including class-`0xf` builds: **142/142**
 end to end, **142/142** final destinations against the store, **242/242**
 chained destinations read by a later instruction.
 
+**Class 7's length is keyed by an operation family and a sub-opcode.**
+`byte[0]`'s upper five bits are the family and `byte[1]`'s LOW nibble the
+sub-opcode; `byte[1]`'s high nibble carries per-source flags, which is why
+keying on the whole byte split forms that share a length. Keyed
+`(byte[0] & 0xf8, byte[1] & 0x0f)` this is conflict-free across all 788 class-7
+instructions in the corpus, and it replaces three earlier tables that keyed on
+`byte[1]`, `byte[2]`, `byte[4]` and `byte[6]` in combination.
+
+Every entry is fixed by a **single-instruction body** -- the strongest evidence
+available here, since the length is then the byte count between the loads and
+the store, with no length table consulted:
+
+    uint a*b, mulhi(a,b)                    12 bytes   (0x98, 0x0)
+    uint a+b, a*3, a<<1, addsat             10 bytes   (0x98, 0x1)
+    int -a, subsat                          10 bytes   (0x18, 0x1)
+    uint a>>1, a>>2, a/2, extract_bits      12 bytes   (0xa0, 0x0)
+    reverse_bits                             8 bytes   (0xa0, 0x4)
+    clz                                      8 bytes   (0xa0, 0x5)
+    as_type<uint>(float(a))                  8 bytes   (0xa0, 0x7)
+    popcount                                 8 bytes   (0x20, 0x5)
+
+Metal's integer builtins are what made this reachable: `mulhi`, `popcount`,
+`reverse_bits`, `extract_bits`, `addsat`, `subsat` and constant divisors each
+compile to one instruction, isolating a form that otherwise appears only inside
+a long software sequence.
+
+**A 4-byte form exists in classes 1, 2 and 3.** `byte[2]` in `{0x3a, 0x3b,
+0x3c, 0x23}` for class 3, and `0x21`/`0x31` in the arithmetic table. It is
+recognised from `byte[2]` before the key is built, because at 4 bytes `byte[4]`
+already belongs to the next instruction. The earlier 14-byte reading was one of
+these swallowing a following 10-byte class-7 add:
+`8b 13 3a 11 | 9f 11 54 0a 03 14 38 ac 13 05`. An operation count settles it
+independently: `(((a&b)&(c&d)) & ((e&f)&(g&h)))` needs seven ANDs for eight
+inputs, and the 4-byte reading gives exactly seven instructions where the
+14-byte reading gives six.
+
+The 4-byte form with opcode 2 **accumulates into its destination**. In
+`(a*b) + sqrt(c+d)` the closing `09 09 1a 05` writes register 0, where the
+product already is; without the implicit read the product is destroyed and its
+producer looks unread.
+
+**Class 2 carries more operand slots than the 6- and 8-byte forms show.**
+
+    byte[5]   source, at length >= 10 as well as at 8, except on byte[2]
+              0x07 and 0x1f (the address selects, which read pre-offset
+              buffer pointers): 10/10 valid elsewhere, 4/32 on those two
+    byte[9]   source on byte[2] 0x09, 0x0f, 0x1b, 0x1d, 0x24, 0x25, 0x27,
+              0x2f, 0x35, 0x3d -- 100% valid there, against 22% on 0x07,
+              0% on 0x1f, 0x19, 0x29 and 0x2d, and 60% on 0x21
+    byte[4]   bit 1 and bit 0 are length extensions, so a key masking
+              byte[4] & 0xa0 conflates forms of different length
+
+**`byte[2] = 0x10` with `byte[4]`'s bit-1 extension carries a third source in
+`byte[7]`.** `half (a*b) + sign(c+d)` closes with
+`80 05 10 03 1e 02 81 04 00 20`, and `byte[7]` is the register the preceding
+min wrote. `float sign(a)` isolates the same shape at `byte[2] = 0x09` without
+the extension and needs no third source, which is what keeps the rule scoped:
+applied to every extended arithmetic form it wins the same stream and costs
+nine valid operands.
+
+**Integer division and modulo lower to float reciprocal plus Newton-Raphson,
+not to a magic multiply.** A `u2f` conversion, a reciprocal, three to five f32
+`fadd`/`fma` steps, an `f2u` back, then an integer multiply-high and a
+compare-and-correct tail in class 2. The signed form wraps that in an
+`abs`/sign fixup; `%` appends multiply-then-subtract. These are the ~350-byte
+sequences that previously would not tile at all.
+
 ## Measuring coverage
 
-`tools/derive/coverage.py` compiles a corpus of 168 shaders across `float`,
-`half`, `int` and `uint`, decodes each, and groups what fails. The grouped
-failure list is the worklist; the number on its own is not the point.
+`tools/derive/coverage.py` compiles a corpus of 534 shaders across `float`
+(142), `half` (142), `int` (125) and `uint` (125), decodes each, and groups
+what fails. The grouped failure list is the worklist; the number on its own is
+not the point.
 
 A build counts as **verified** only if it decodes end to end AND the last
 instruction's destination is the register the store reads AND every
@@ -379,7 +447,7 @@ facts the encoding cannot manufacture.
 That strictness is not decoration. Tiling alone establishes nothing here:
 `classify()` accepts 5 of the 8 possible low-three-bit values, so most bytes
 look like a valid instruction start, and a tiler with free lengths fits almost
-anything. Tried once without the semantic filter over these 168 streams, it
+anything. Tried once without the semantic filter over 168 of these streams, it
 "learned" 97 forms and reported 104 unique tilings, every one unsupported.
 
 The same weakness shows up one level down. "Does this source name a register
@@ -402,13 +470,28 @@ Against a 534-shader corpus spanning `float`, `half`, `int` and `uint`:
 
 | | |
 |---|---|
-| tiles end to end | **99.3%** |
-| fully verified | **94.6%** |
-| sources naming a register something wrote | **99.5%** |
+| tiles end to end | **534/534 (100%)** |
+| fully verified | **534/534 (100%)** |
+| sources naming a register something wrote | **3635/3647 (99.67%)** |
+| arithmetic instructions carrying a known mnemonic | **799/1748 (45.7%)** |
 
 Verified is the one that matters -- a stream can tile and still name the wrong
 registers -- and the third figure is the sharpest correctness signal available:
 a real source field names a live register essentially always.
+
+**Read the fourth row before the first.** 100% here means every stream in the
+corpus divides into instructions whose boundaries, destinations and sources are
+consistent with the dataflow the shader must perform. It does **not** mean the
+ISA is decoded. For 949 of 1748 arithmetic instructions -- 54.3% -- the
+operation itself is still unnamed, rendered as `math?b1=...,b6=...`,
+`alu4?op=N` or `unary?b2=...`. What has been established is the *framing*:
+where each instruction starts and ends, which register it writes, and which
+registers it reads. What it computes, in most cases, has not.
+
+That distinction is the whole reason this repository quotes measured figures
+rather than a coverage percentage. A decoder that frames every instruction
+correctly and names half of them is genuinely useful for dataflow work and
+genuinely unfinished as a disassembler, and one number cannot say both.
 
 ### Corrections that only surfaced once something disagreed
 
@@ -448,6 +531,11 @@ Several rules were right on every witness until one case separated them:
 | an extra source at `byte[7]` | +8 builds | 83% | no |
 | a load operand at `byte[8]`/`byte[9]` | 0 | — | no |
 | `byte[5]` read raw rather than halved | — | worse on every group | no |
+| `byte[9]` as a source on every class-2 form | +1 stream | 36 wrong operands | no, scoped to 10 `byte[2]` values |
+| `byte[7]` as a source on 8-byte class 2 | +1 stream | 6/13 | no |
+| `byte[7]` as a third source on every extended arithmetic form | +1 stream | 9 wrong operands | no, scoped to `byte[2]=0x10` |
+| the class-2 tie-break bit taken from `t` bit 0 at 16 bit | — | worse at every bit position tried | no |
+| reading the 14-byte class-2 form as 10 + 4 | — | loses a tiling | no |
 
 Adding *any* plausible source makes an otherwise-unread destination look read,
 so coverage improves whether or not the claim is true. Only the third column
@@ -456,17 +544,35 @@ caught it.
 
 ### Known gaps
 
-- **Integer division and modulo, 4 streams.** The only shaders that do not
-  tile. Software sequences ~350 bytes long containing several one-off forms
-  each; no shape isolates one.
-- **`pow`'s family** reads register 8 where halving `byte[5]` gives 4, and 4 is
-  also live. Reported as a gap rather than decoded wrongly.
-- **29 streams tile but are inconsistent**, almost all integer chains whose
-  result reaches a later instruction through a field not yet identified. Length
-  sweeps and per-group scaling alternatives have both been tried and are worse.
+- **Mnemonics, for 949 of 1748 arithmetic instructions.** The largest gap by
+  far. Lengths, destinations and sources are established for these; the
+  operation is not. Class 7 alone accounts for most of it, rendered as
+  `math?b1=...,b6=...`. The family/sub-opcode split below narrows where the
+  name must live -- `byte[0]`'s upper five bits and `byte[1]`'s low nibble --
+  but naming them needs shapes that isolate one operation at a time, and the
+  obvious builtins are exhausted.
+- **Two rules rest on thin evidence, and are marked as such in the source.**
+  `byte[5]`'s bit 7 as a live-after flag on `byte[2]=0x1f` has two witnesses,
+  both uncontradicted, costing no operand validity. And `byte[4]`'s bit 7
+  marking the destination as a source on the same `byte[2]` cannot be checked
+  by the usual operand test at all -- adding a destination as a source can
+  never produce an invalid operand, so the metric would endorse it either way.
+  The argument there is that a modulo's correction step must read the
+  remainder. Both are scoped as narrowly as the evidence allows.
+- **`ctz`, `rotate`, `absdiff` and `int a % 4` do not decode.** New forms
+  outside the corpus: class-3 `byte[2]` `0x2e` and `0x1c`, class-9 `byte[2]`
+  `0xe7`, and byte `0x16`.
 - **The half `fract` family puts something in `byte[3]` that is not a
   register.** It tracks allocation, coming out at four times the highest
   register in use as the expression deepens. Not decoded.
+- **Class-2 `byte[5]` and `byte[9]` on the address-select forms** name
+  buffer-pointer registers set up before offset 64. Nothing in the decoded
+  region writes them, so they cannot be checked by the dataflow test and are
+  deliberately excluded rather than counted.
+
+Resolved since the previous revision: integer division and modulo (4 streams
+that would not tile) and the 29 streams that tiled but were inconsistent. Both
+are covered in the section below.
 
 ## Uniqueness is not correctness
 
@@ -539,6 +645,15 @@ on from there.
 
 ## Not established
 
+**Mnemonics for most of class 7, and for the 4-byte forms.** 949 of 1748
+arithmetic instructions in the corpus decode with correct framing, destination
+and sources but no name. This is the largest open item in the file and the one
+that most limits what the derived tables are good for: they support dataflow
+reasoning over a shader today, not a readable disassembly. The family and
+sub-opcode fields are located (`byte[0] & 0xf8`, `byte[1] & 0x0f`); what is
+missing is a shape that isolates each one, and Metal's builtins are exhausted
+for the cases already named.
+
 **The 8-byte FMA operand layout.** The third operand's position is open. Bytes
 [4] and [5] behave as a source in one build and not another -- `81` masks to a
 real selector, `91` masks to `0x10` and matches no load -- so the decoder
@@ -552,17 +667,16 @@ immediate form (106 bytes, opcode `15`), so it never emits a two-register add.
 
 **`a+(b*c)` contracts to a single 8-byte FMA** rather than two instructions.
 
-**Whether `byte[2] & 7` means anything in the 4-byte form.** Every 4-byte
-instruction observed is a multiply with `byte[2] == 0x19`, or `0x39` when the
-result feeds another ALU -- bit 5 carries the same meaning here as in the
-longer forms, so matching `0x19` exactly missed every chained occurrence and
-reported "form not established" on a form that was. Masked, it is 1, which
-is not one of the three known opcodes -- so the form may well not share the
-6/8-byte layout. Resolving it needs a 4-byte non-multiply, and no shape
-producing one has been found: `(a+b)+(c+d)` reassociates into a three-
-instruction chain with no 4-byte form at all, and the `fabs` shapes that
-appeared to produce one are exactly the untrustworthy builds above. The
-decoder renders these as `alu4?op=N` rather than inventing a mnemonic.
+**What `byte[2] & 7` means in the 4-byte form.** This entry previously read
+that every 4-byte instruction observed was a multiply with `byte[2] == 0x19`
+(or `0x39` when the result feeds another ALU) and that no shape produced a
+4-byte non-multiply. That is no longer true: 4-byte forms are now established
+across classes 1, 2 and 3, at `byte[2]` `0x21`, `0x31`, `0x23`, `0x3a`, `0x3b`
+and `0x3c`, and the opcode-2 form accumulates into its destination. What the
+three-bit opcode *names* in these forms is still open -- masked it is 0, 1 or
+2, and none of those matches a known opcode, so the form may not share the
+6/8-byte layout after all. The decoder renders them as `alu4?op=N` and
+`logic4?b2=...` rather than inventing a mnemonic.
 
 **`byte[7]` in the 8-byte FMA**, which varies over `20`, `28` and `c0`. In the
 *12-byte* form, byte[7] bit 1 is a saturating-output flag: `fabs(a)*b` has

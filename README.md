@@ -46,6 +46,22 @@ one-to-one on mnemonics):
   empty semantics had been added to absorb exactly those bytes. They have been
   withdrawn.
 
+- **Derivation harness, separate from the figures above.** The harness in
+  [`tools/derive/`](tools/derive/README.md) derives encodings by minimal-pair
+  differential compilation — compile two shaders differing in one semantic
+  element, diff the native instruction stream. Over a 534-shader corpus it now frames
+  **534/534 streams (100%)** exactly and dataflow-consistently, with 99.67% of
+  source fields naming a register something wrote.
+
+  **That 100% is not an accuracy figure and does not apply to the SLEIGH module
+  above.** It means every stream divides into instructions whose boundaries,
+  destinations and sources are consistent with the dataflow the shader must
+  perform. It is measured against the compiler's own output, not against a
+  reference decoder or the vendor. And it coexists with a large gap: for
+  **949 of 1748 arithmetic instructions (54.3%) the operation is still
+  unnamed**. The framing is established; what most of these instructions
+  compute is not.
+
 A low UNKNOWN count is not evidence of correct decoding, and this module is a
 worked example of why. See [`docs/VALIDATION.md`](docs/VALIDATION.md) for the
 method, the per-family breakdown, the full list of what is deliberately left
@@ -134,6 +150,11 @@ caveats when interpreting Ghidra output, and read
   are modelled.** Earlier releases carried constructors that claimed to; they
   were opcode assignments chosen by hand, and have been withdrawn.
 - **`docs/opcodes.csv` is stale.**
+- **The derived tables name under half of what they frame.** `tools/derive/`
+  reaches 100% framing on its corpus while 54.3% of the arithmetic
+  instructions it decodes carry no mnemonic. Useful for dataflow reasoning
+  over a shader; not yet a readable disassembly, and not yet folded into the
+  SLEIGH grammar.
 - **Regression coverage.** `tests/test_agx2_corpus.py` drives
   `analyzeHeadless` over the 555-case Mesa corpus and gates the AGX2 grammar
   on base-mnemonic match. The operand-level harness under
@@ -204,6 +225,25 @@ python3 scripts/extract_metal_archive.py kernel.metalarchive test/kernels/
 | `texture_analysis.py` | Texture operation analysis |
 | `register_pressure.py` | GPR/uniform register usage estimate |
 | `analyze_shader.py` | General opcode frequency analysis |
+
+## Derivation harness
+
+`tools/derive/` is a separate line of work from the SLEIGH grammar: it derives
+AGX encodings by minimal-pair differential compilation and records what each
+claim rests on. See
+[`tools/derive/README.md`](tools/derive/README.md) for the method, the
+established fields, the rules that were rejected *after* they improved the
+headline figure, and the open gaps.
+
+| Tool | Description |
+|---|---|
+| `coverage.py` | Corpus decode measurement — tiling, dataflow consistency, operand validity |
+| `harvest.py` | Lengths from single-instruction bodies and stalled tails |
+| `infer.py` | Lengths for forms that occur only mid-stream, by tiling enumeration |
+| `operands.py` | Operand-field derivation |
+| `audit.py` | Fails if any table entry is contradicted by direct single-instruction evidence |
+| `corpus.py` | The 534-shader corpus |
+| `shaderbuild.py` | Cached Metal toolchain build |
 
 ## References
 

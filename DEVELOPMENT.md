@@ -28,6 +28,14 @@ scripts/
   Shell:   compile_test_shaders.sh
   Swift:   generate_binary_archive.swift
 
+tools/derive/               Encoding-derivation harness (see its README)
+  agx_decode.py             The derived decoder: framing, lengths, operand fields
+  corpus.py                 534-shader corpus across float / half / int / uint
+  shaderbuild.py            Cached Metal toolchain build (38s cold, 0.05s warm)
+  coverage.py               Tiling, dataflow consistency and operand validity
+  harvest.py / infer.py     Length derivation; operands.py for operand fields
+  audit.py                  Fails if a table entry contradicts direct evidence
+
 test/metal/                 13 Metal shader source files
 test/kernels/               Pre-compiled GPU binaries (populated by compile_test_shaders.sh)
 ```
@@ -106,7 +114,29 @@ python3 /path/to/applegpu/applegpu.py disassemble test/kernels/slice0___compute.
 python3 scripts/compare_disasm.py /tmp/ghidra.txt /tmp/ref.txt
 ```
 
+## Running the derivation harness
+
+Separate from the SLEIGH workflow above. Needs macOS, the Metal toolchain and a
+real GPU — `MTLBinaryArchive` will not serialise without one. Builds are cached,
+so only the first run pays the compile cost.
+
+```bash
+python3 tools/derive/coverage.py --verbose   # decode measurement + failure worklist
+python3 tools/derive/audit.py                # table entries vs direct evidence; non-zero on conflict
+python3 tools/derive/harvest.py              # lengths from single-instruction bodies
+python3 tools/derive/infer.py                # lengths for mid-stream-only forms
+pytest tests/test_end_to_end.py -v           # pins the corpus at 534/534
+```
+
+`audit.py` exists because an aggregate search twice overwrote a length that had
+direct single-instruction evidence behind it, once silently breaking a form that
+had previously decoded. **Direct evidence outranks an aggregate score**; run it
+after any table change.
+
 ## ISA References
+
+**These are for the SLEIGH grammar only.** The derivation harness in
+`tools/derive/` uses its own method; see its README.
 
 | Source | What to use it for |
 |---|---|

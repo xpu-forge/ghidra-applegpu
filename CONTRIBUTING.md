@@ -89,6 +89,32 @@ how you established it. For example:
 Do not paste material from vendor SDK headers, leaked documentation, or
 decompiled proprietary tools.
 
+### Changes under `tools/derive/`
+
+That harness has its own method: each field is established by minimal-pair
+differential compilation or load correlation, with the evidence recorded. If
+you cannot establish a field that way, leave it undecoded and say so. Say which
+references you have read, and when.
+
+State the evidence class for each claim, strongest first:
+
+1. **single-instruction body** — the body between the loads and the store is
+   one instruction, so its length is its byte count;
+2. **stalled tail** — decoding stalls with a one-instruction remainder,
+   checked against the store;
+3. **whole-stream dataflow consistency** — the stream tiles exactly, something
+   wrote the register the store reads, and every intermediate result is
+   consumed;
+4. **tiling alone** — establishes nothing on its own, and is not sufficient
+   evidence for a table entry.
+
+Two things a change must not do. It must not raise the coverage figure while
+lowering operand validity — adding any plausible source makes an otherwise
+unread destination look read, so coverage improves whether or not the claim is
+true. And it must not overwrite an entry that has direct single-instruction
+evidence behind it; `python3 tools/derive/audit.py` fails the build on that,
+and it exists because it has happened twice.
+
 ## Practical checks
 
 Before opening a pull request:
@@ -96,4 +122,8 @@ Before opening a pull request:
 - every `.slaspec` in `data/languages/` still compiles:
   `$GHIDRA_INSTALL_DIR/support/sleigh -e <file>.slaspec`
 - the repository's CI checks pass (formatting, build, and any decode tests);
-- new encodings come with a test case where a corpus exists.
+- new encodings come with a test case where a corpus exists;
+- for `tools/derive/` changes: `python3 tools/derive/audit.py` reports zero
+  contradictions, `python3 tools/derive/coverage.py` has not regressed, and
+  `pytest tests/` passes (the end-to-end tests skip without a Metal toolchain
+  and a real GPU, so run them on macOS before opening the request).

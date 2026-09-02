@@ -24,6 +24,20 @@ The projects and documents below are listed for the reader's benefit and to ackn
 
 This module is AGPL-3.0-or-later; see LICENSE.
 
+## The derivation harness
+
+`tools/derive/` holds a second line of work. Encodings there are derived by
+minimal-pair differential compilation — compile two shaders differing in one
+semantic element, diff the native instruction stream.
+
+Its provenance discipline is recorded in `tools/derive/README.md`: what each
+claim rests on, which rules were rejected *after* they improved the headline
+figure, and which entries rest on evidence thin enough to be flagged in the
+source. Two currently are.
+
+The derivation was carried out on macOS against a real M4
+Max GPU, and its measurements are reproducible from the harness in the repo.
+
 ## Validation status
 
 Apple publishes no GPU disassembler, so this module cannot be checked against
@@ -32,6 +46,12 @@ recorded in full in [`docs/VALIDATION.md`](docs/VALIDATION.md): the short form
 is 18.8% exact operand-level agreement for G13 against the two community
 models of the ISA, and no validation whatsoever for G15/G16, whose encoding is
 not publicly modelled.
+
+Separately, and not to be conflated with that figure: the derivation harness
+frames 534/534 of its shader corpus consistently (`docs/VALIDATION.md` §3.4).
+That is internal consistency against the compiler's own output, not agreement
+with a reference, and it coexists with 54.3% of the arithmetic instructions it
+decodes carrying no mnemonic at all.
 
 Constructors that were opcode assignments chosen by hand rather than derived
 from an encoding have been withdrawn rather than left in place behind an
