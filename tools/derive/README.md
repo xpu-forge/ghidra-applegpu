@@ -396,6 +396,58 @@ of directness:
 | `harvest.py` tails | decoding stalls with a remainder that is one instruction, checked against the store | forms that never occur alone |
 | `infer.py` | enumerate tilings, keep only the semantically consistent ones, report a length only if it is the single survivor | forms that occur only mid-stream |
 
+## Where it stands
+
+Against the 462-shader corpus:
+
+| | |
+|---|---|
+| tiles end to end | **95.2%** |
+| fully verified | **80.5%** |
+
+Verified is the stricter of the two and the one that matters: a stream can tile
+and still name the wrong registers.
+
+### Known gaps, largest first
+
+**Loads take a register operand, and the model does not represent one.** This
+is the biggest single blocker and it is structural rather than a missing form.
+`(a < b) ? c : d` never loads `c` and `d` separately -- the comparison selects
+an *address*, and one load fetches from whichever buffer won:
+
+    96  minmax  02 83 07 87 22 0c 03 c0 20 10   dest=00
+    106 minmax  12 03 1f 07 22 0e 03 00 20 12   dest=02
+    116 load    67 00 44 00 00 02 20 00 51 05 00 40 66 00
+    130 store   <- 00
+
+Both comparison results feed the load, so with loads modelled as taking no
+operands their destinations look unread and the stream is judged inconsistent
+even though the decode is right. Roughly 50 builds fail this way.
+
+**`pow`'s family does not halve `byte[5]`.** Its final operation reads register
+8 where the rule gives 4, and 4 is also live, so only the whole-stream check
+catches it. `byte[1]=0x04` is excluded and reported as a gap rather than
+decoded wrongly.
+
+**Around 22 builds do not tile**, needing form lengths that neither the
+single-instruction, tail nor dataflow method has determined -- mostly integer
+division and the deeper multiply chains.
+
+### What automated inference reached, and where it stopped
+
+Length inference converged: the dataflow filter determines a length whenever a
+stream admits one consistent tiling, and the remaining non-tiling streams admit
+none.
+
+Operand inference did **not** converge, and the reason is worth recording.
+Searching source positions jointly over the unverified forms in each stream,
+50 of 114 inconsistent streams admit a consistent assignment -- but grouping
+the survivors by the operands they actually produce leaves 30-odd distinct
+behaviours for the most common form. Too many encodings agree on the evidence
+available, mostly because the byte they read is 0 in every witness, where raw,
+halved and tagged cannot be told apart. Operand layouts need per-form
+experiments of the kind that established the arithmetic classes, not search.
+
 ## Uniqueness is not correctness
 
 Two failure modes, one level apart, and the second is the one that bites.
