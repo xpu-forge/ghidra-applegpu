@@ -124,53 +124,71 @@ be confident lower to one instruction — `min`/`max` rather than `/`.
 
 ## Facts established so far
 
-Each was observed on an M4 Max by minimal-pair or load-correlation.
+Each was observed on an M4 Max by minimal-pair or load correlation, and every
+figure below has been reproduced through the harness rather than only by a
+side checker.
 
 **Instruction framing.** The stream tiles exactly, with nothing left over,
-across eight builds at three lengths (120, 140, 156 bytes):
+across eight builds at three lengths:
 
-    0x67  load    14 bytes
-    0x09  ALU      6 bytes  (8 for FMA)
-    0xe7  store   14 bytes
-    0x0e  end      4 bytes
+    0x67 / 0xe7   load / store   14 bytes
+    0x09 / 0x29   ALU             6 bytes, or 8 when (byte[2] & 0x0f) == 0x0e
+    0x0e          end             4 bytes
 
-This is a description of the shapes tested, not a general framing rule. One
-build carries `29` in ALU byte[0] rather than `09`, and the 6-vs-8 length rule
-is a heuristic that did not survive it.
+This describes the shapes tested, not the ISA. byte[0] also takes 0x02, which
+has its own layout, and at least one further form exists -- `(a+b)*(c+d)` fails
+on an unrecognised 0x54.
 
-**Opcode is ALU byte[2]** -- `1c` fadd, `1d` fmul, `1e` fma -- and it is
-*instruction-relative*. An earlier note here recorded it as "byte 98", which
-was only where a single-ALU shader happened to place it; the same `1c`/`1d`
-single-bit difference sits at byte 118 in the longer chain builds.
+**Source operands.** `selector = src & 0x7e`; bit 0 is a register tag and
+**bit 7 marks an operand still live after the instruction**. The bit follows
+the variable that gets reused, not a fixed slot: holding the expression shape
+constant and varying only which input is read again later moves it, and the
+loads swap with it.
+
+**A source selector equals the destination field of the load that produced it,
+with bit 0 set.** Exact in every build -- destinations `00 04 06 08 0a`,
+sources `01 05 07 09 0b`. This is what lets an operand be traced to a named
+variable without ever asking the compiler to reallocate.
+
+**ALU byte[2] is an opcode plus three flags**, not an opcode alone:
+
+    & 0x07   opcode -- 4 fadd, 5 fmul, 6 fma
+    bit 3    source 0 is its last use
+    bit 4    source 1 is its last use
+    bit 5    result feeds another ALU rather than the store
+
+This subsumes an earlier entry here. fadd and fmul do differ by one bit, but
+the fact is that the opcode is `byte[2] & 7` and they are 4 and 5; "one bit"
+was the symptom. It also accounts for every value seen -- `1c 2c 3c 34` all
+decode to opcode 4, `1d 3d` to 5, `1e` to 6 -- where reading the whole byte as
+an opcode would have made them four different instructions.
 
 **Subtraction is not an opcode.** `a-b` and `a+(-b)` are byte-identical over
-all 120 bytes; the opcode stays `1c`.
+all 120 bytes.
 
-**Negate is a general source modifier**, ALU byte[5] bit 3 -- not specific to
-subtraction. It appears on multiply too, in `a*(-b)` and `(-a)*b`.
+**Negate is a general source modifier**, ALU byte[5] bit 3, appearing on
+multiply as well as add.
 
-**Source registers: ALU source field == load destination field with bit 0
-set.** Exact in every build. Destinations observed `00 04 06 08 0a`, sources
-`01 05 07 09 0b`. This replaces an earlier model that read `01` and `05` as two
-encodings of one register -- they are simply the registers `a` and `b` were
-loaded into. Every ALU source across eight builds now resolves to a named
-variable with nothing unresolved.
+**min/max are a different instruction class.** They begin 0x02, not 0x09/0x29,
+and their selector is **byte[4]** -- byte[2] is a constant `1e` across all four
+forms, so reading it as an opcode under the rule above would wrongly report
+`fma`. Within byte[4]: bit 0 min(1)/max(0), bit 1 signed(1)/unsigned(0), bit 2
+constant. An earlier entry gave this as "byte 100", which was only where a
+single-instruction shader placed it -- the same absolute-offset error this file
+already had to correct once for fmul.
 
-**`min`/`max`**: byte 100 bit 1 is signedness, bit 0 separates min from max --
-signed min `07`, unsigned min `05`, signed max `06`, unsigned max `04`.
-
-**The load's argument-table slot is a dense index in ascending binding order,
-not the raw buffer index.** Binding to `buffer(3)`/`buffer(4)` still yields
-slots `01` and `02`; binding `a` to `buffer(2)` and `b` to `buffer(1)` yields
-`02` and `01`. Worth knowing before anyone reads that byte as a binding number.
+**The load's argument-table slot is a dense index in ascending binding order**,
+not the raw buffer index. `buffer(3)`/`buffer(4)` still yield slots `01`/`02`;
+binding `a` to `buffer(2)` and `b` to `buffer(1)` yields `02`/`01`.
 
 ## Not established
 
-**The ALU destination field.** The obvious hypothesis was byte[4], and a probe
-built to confirm it -- keeping a value live past the first add so the temporary
-cannot reuse its register -- refuted it instead. In `((a+b)*c)+a` the first ALU
-reads `29 05 2c 81 00 c0`: byte[4] is still `00` with `a` live, and byte[3] is
-`81`, whose bit 7 does not fit the source encoding.
+**The ALU destination field.** Refuted twice. byte[4] does not track it: in
+`(a+b)*c` the temporary lands in selector `00` and byte[4] is `00`, but in
+`((a+b)*c)+a` the temporary lands in selector `04` while byte[4] is still `00`.
+An inference pass that appeared to find it was itself wrong -- it masked
+sources with `~1` instead of `0x7e`, so it was reporting source fields carrying
+the liveness bit as destinations.
 
 **`a+a` is not usable as a probe.** The compiler strength-reduces it to an
 immediate form (106 bytes, opcode `15`), so it never emits a two-register add.

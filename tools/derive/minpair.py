@@ -223,7 +223,18 @@ def cmd_report(args) -> int:
         print(f"  [{r['kind']}] {r['fact']}")
         for res in r["evidence"].get("results", [])[:4]:
             b = res.get("bits_changed")
-            print(f"      {res['variant']:<26} {('bits ' + str(b)) if b else 'length/other'}")
+            # An identical result has bits_changed == [], which is falsy, so a
+            # truthiness test rendered it the same as a length change (None).
+            # For fsub_form, "identical" IS the finding -- a+(-b) matching a-b
+            # byte for byte is what shows subtraction is not its own opcode --
+            # so conflating the two hides the result.
+            if res.get("identical"):
+                shown = "identical"
+            elif b is None:
+                shown = f"length {res.get('region_len_a')} -> {res.get('region_len_b')}"
+            else:
+                shown = f"{len(b)} bit(s) {b}"
+            print(f"      {res['variant']:<26} {shown}")
     return 0
 
 
