@@ -273,9 +273,8 @@ ARITH_FORM_LEN = {
     0x35:  6,   # float fmod(a, b)
     0x24: 14,   # float ((a*b)*e) under pressure -- by dataflow
     0x59: 14,   # float ((a*b)*e) under pressure -- by dataflow
-    # Greedy search, as for the tables above: scored by how far the decoder
-    # gets, because these streams have several unknowns each.
-    0x09: 12,
+    # Greedy search scored on CONSISTENCY first, then decoder progress.
+    0x09:  8,
     0x10: 14,
     0x12: 16,
     0x16: 10,
@@ -287,6 +286,8 @@ ARITH_FORM_LEN = {
     0x30: 14,
     0x36:  8,
     0x69:  6,
+    # Greedy search, as for the tables above: scored by how far the decoder
+    # gets, because these streams have several unknowns each.
 }
 # byte[2] values for the immediate forms, where one operand is a literal
 # rather than a register. Low nibble 4/5 mirrors the fadd/fmul opcodes.
