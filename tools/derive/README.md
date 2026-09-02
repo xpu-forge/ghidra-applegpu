@@ -124,22 +124,56 @@ be confident lower to one instruction — `min`/`max` rather than `/`.
 
 ## Facts established so far
 
-Pending confirmation through the fixed harness; each was first observed with an
-independent checker on an M4 Max.
+Each was observed on an M4 Max by minimal-pair or load-correlation.
 
-- **`fmul` against `fadd` is one bit**: byte 98, bit 0 (`1c` -> `1d`). Seen in
-  three separate builds, including as the base of an unrelated probe.
-- **Subtraction is add-with-negated-source.** `a-b` and `a+(-b)` are
-  byte-identical over all 120 bytes; the opcode stays `1c`.
-- **Negate is a general source modifier**, byte 101 bit 3 (`c0` -> `c8`), not
-  something specific to subtraction — it appears on multiply as well, in
-  `a*(-b)` and `(-a)*b`.
-- **`min`/`max` signedness is byte 100 bit 1**, and **bit 0 separates min from
-  max**: signed min `07`, unsigned min `05`, signed max `06`, unsigned max `04`.
+**Instruction framing.** The stream tiles exactly, with nothing left over,
+across eight builds at three lengths (120, 140, 156 bytes):
 
-Held as a model rather than a fact: bytes 97 and 99 look like the two source
-register slots, with the negate applying to whatever occupies byte 99. It is
-self-consistent across every form measured, but identifying *which* register
-each value sits in is an inference from slot consistency rather than something
-observed, and it needs the load-correlation step above before it belongs in the
-trail.
+    0x67  load    14 bytes
+    0x09  ALU      6 bytes  (8 for FMA)
+    0xe7  store   14 bytes
+    0x0e  end      4 bytes
+
+This is a description of the shapes tested, not a general framing rule. One
+build carries `29` in ALU byte[0] rather than `09`, and the 6-vs-8 length rule
+is a heuristic that did not survive it.
+
+**Opcode is ALU byte[2]** -- `1c` fadd, `1d` fmul, `1e` fma -- and it is
+*instruction-relative*. An earlier note here recorded it as "byte 98", which
+was only where a single-ALU shader happened to place it; the same `1c`/`1d`
+single-bit difference sits at byte 118 in the longer chain builds.
+
+**Subtraction is not an opcode.** `a-b` and `a+(-b)` are byte-identical over
+all 120 bytes; the opcode stays `1c`.
+
+**Negate is a general source modifier**, ALU byte[5] bit 3 -- not specific to
+subtraction. It appears on multiply too, in `a*(-b)` and `(-a)*b`.
+
+**Source registers: ALU source field == load destination field with bit 0
+set.** Exact in every build. Destinations observed `00 04 06 08 0a`, sources
+`01 05 07 09 0b`. This replaces an earlier model that read `01` and `05` as two
+encodings of one register -- they are simply the registers `a` and `b` were
+loaded into. Every ALU source across eight builds now resolves to a named
+variable with nothing unresolved.
+
+**`min`/`max`**: byte 100 bit 1 is signedness, bit 0 separates min from max --
+signed min `07`, unsigned min `05`, signed max `06`, unsigned max `04`.
+
+**The load's argument-table slot is a dense index in ascending binding order,
+not the raw buffer index.** Binding to `buffer(3)`/`buffer(4)` still yields
+slots `01` and `02`; binding `a` to `buffer(2)` and `b` to `buffer(1)` yields
+`02` and `01`. Worth knowing before anyone reads that byte as a binding number.
+
+## Not established
+
+**The ALU destination field.** The obvious hypothesis was byte[4], and a probe
+built to confirm it -- keeping a value live past the first add so the temporary
+cannot reuse its register -- refuted it instead. In `((a+b)*c)+a` the first ALU
+reads `29 05 2c 81 00 c0`: byte[4] is still `00` with `a` live, and byte[3] is
+`81`, whose bit 7 does not fit the source encoding.
+
+**`a+a` is not usable as a probe.** The compiler strength-reduces it to an
+immediate form (106 bytes, opcode `15`), so it never emits a two-register add.
+
+**`a+(b*c)` contracts to a single 8-byte FMA** rather than two instructions.
+That is a finding in itself and needs its own probe.

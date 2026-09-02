@@ -45,11 +45,17 @@ def _sections(buf: bytes, off: int = 0):
     for _ in range(ncmds):
         cmd, cmdsize = struct.unpack_from("<II", buf, p)
         if cmd == LC_SEGMENT_64:
-            segname = buf[p + 8:p + 24].rstrip(b"\0").decode("ascii", "replace")
             nsects, = struct.unpack_from("<I", buf, p + 64)
             q = p + 72
             for _ in range(nsects):
+                # segname comes from the SECTION header (+16), not the segment
+                # command. This nested object has a single LC_SEGMENT_64 whose
+                # command segname is the empty string, with the real names
+                # ("__TEXT", "__GPU_METADATA", ...) carried per section -- so
+                # reading it from the command yields '' for all six and the
+                # __TEXT test never matches.
                 sectname = buf[q:q + 16].rstrip(b"\0").decode("ascii", "replace")
+                segname = buf[q + 16:q + 32].rstrip(b"\0").decode("ascii", "replace")
                 # section_64: addr u64 @32, size u64 @40, offset u32 @48,
                 # align u32 @52, reloff @56, nreloc @60, flags @64. Reading the
                 # size as a u32 pair at +48 yields offset and *align*, which
