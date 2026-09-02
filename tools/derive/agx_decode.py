@@ -549,6 +549,21 @@ def insn_len(text, i):
     return n
 
 
+def _immediate(field):
+    """Whether a source field holds a literal rather than a register.
+
+    Registers reach 0x14 across the corpus, so a field masks to at most 0x14.
+    A field with bits 7 AND 6 both set masks to 0x40 or above, which no
+    register reaches -- it is the compact float immediate, as in `a * 2.0`
+    (`09 c1 15 01 80 c0`) where byte[1] is 2.0 and byte[3] is the register.
+    Reading those as registers reported register 0x40 and made the stream
+    inconsistent.
+
+    Bit 7 alone cannot be the marker: it is the live-after flag on a register.
+    """
+    return (field & 0xC0) == 0xC0
+
+
 class Insn:
     def __init__(self, kind, off, raw):
         self.kind, self.off, self.raw = kind, off, raw
@@ -595,7 +610,7 @@ class Insn:
         if f is None:
             return None
         w = self.width
-        if w == "f16":
+        if w == "f16":  # noqa: SIM102
             return f
         if self.kind == "minmax":
             # byte[2] bit 1 marks 32-bit operands -- float min is 0x1e against
@@ -797,14 +812,16 @@ class Insn:
         if len(self.raw) < 4:
             return None
         if w == "f32":
-            return tuple((b & 0x7E, bool(b & 0x80)) for b in (self.raw[1], self.raw[3]))
-        if w == "f16":
+            return tuple((b & 0x7E, bool(b & 0x80))
+                         for b in (self.raw[1], self.raw[3]) if not _immediate(b))
+        if w == "f16":  # noqa: SIM102
             # At f16 the field IS the register and may be odd, so the f32 mask
             # would corrupt it: 0x03 is register 3, not register 2. The bit-7
             # live flag has NOT been observed at this width -- no half build so
             # far puts a source above 0x7f -- so it is decoded on the same
             # position but should be treated as unconfirmed.
-            return tuple((b & 0x7F, bool(b & 0x80)) for b in (self.raw[1], self.raw[3]))
+            return tuple((b & 0x7F, bool(b & 0x80))
+                         for b in (self.raw[1], self.raw[3]) if not _immediate(b))
         return None
 
     @property
