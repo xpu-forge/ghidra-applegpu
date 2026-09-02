@@ -212,6 +212,9 @@ MATH_LEN = {
     (0x07, 0xac):  8,   # int(float(a)) -- a7 07 56 00 02 00 ac 60
     (0x10, 0x10): 12,   # int (a*b)*c -- second multiply, established by dataflow
     (0x10, 0x20): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
+    (0x00, 0x20): 12,   # int (a + (b*c)) + d -- at 12 the rest of the body is
+                        # one class-7 form then the store; at 10 the decoder
+                        # lands inside the store
     (0x20, 0x10): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
     # Added from the widened corpus; same method, more witnesses.
     (0x10, 0x00): 12,
