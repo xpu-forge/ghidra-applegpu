@@ -53,7 +53,17 @@ def measure(types=corpus.TYPES, verbose=False):
                 ops = [i for i in insns if i.kind in
                        ("alu", "minmax", "unary", "math", "cvt")]
                 store = next((i for i in insns if i.kind == "store"), None)
+                # A form whose operand layout is not established cannot be
+                # checked; that is a gap, not a wrong decode, and conflating
+                # the two hides which of the remaining work is which.
+                unestablished = any(o.dest is None or o.srcs is None
+                                    for o in ops)
                 consistent = True
+                if unestablished:
+                    fails["decodes, operand layout not established"] += 1
+                    examples.setdefault("decodes, operand layout not established",
+                                        (ty, label, expr))
+                    continue
                 if ops and store is not None:
                     if ops[-1].dest is None or ops[-1].dest != store.raw[3]:
                         consistent = False

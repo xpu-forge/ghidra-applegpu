@@ -167,6 +167,16 @@ FORM_LEN = {
     (0x03, 0x0f, 0x00): 10,   # float -fabs(a[idx])
     (0x03, 0x1e, 0x00): 10,   # int a[idx] ^ b[idx]
     (0x03, 0x1f, 0x00): 10,   # int a[idx] & b[idx]
+    # Established by dataflow rather than from a single-instruction body or a
+    # tail: these occur only mid-stream, and the length is the one under which
+    # every operand names a register something earlier wrote and the final
+    # destination is what the store reads. See infer.py.
+    (0x02, 0x07, 0x20): 10,   # int (a < b) ? c : d
+    (0x02, 0x1f, 0x20): 14,   # int (a < b) ? c : d
+    (0x02, 0x21, 0x20): 10,   # float (a*b) + sign(c+d)
+    (0x02, 0x29, 0xa0):  8,   # float (a*b) + sign(c+d)
+    (0x03, 0x20, 0x20):  8,   # float (a < b) ? c : d
+    (0x03, 0x9f, 0x00): 12,   # float float(int(a) + 1)
 }
 
 MATH_LEN = {
@@ -187,6 +197,7 @@ MATH_LEN = {
     (0x04, 0x20): 12,   # float pow(a[idx], b[idx])
     (0x05, 0x5c):  8,   # int popcount(a[idx])
     (0x07, 0xac):  8,   # int(float(a)) -- a7 07 56 00 02 00 ac 60
+    (0x10, 0x10): 12,   # int (a*b)*c -- second multiply, established by dataflow
 }
 
 
@@ -200,6 +211,18 @@ ARITH_FORM_LEN = {
 # byte[2] values for the immediate forms, where one operand is a literal
 # rather than a register. Low nibble 4/5 mirrors the fadd/fmul opcodes.
 IMMEDIATE_FORMS = (0x14, 0x15)
+
+# Class-7's single source is byte[5] halved. Measured 6/6 against the producing
+# instruction's destination on the rounding, rsqrt/sqrt and exp2/log2 families,
+# and across every other family it at least names a register something earlier
+# wrote -- so it is applied generally.
+#
+# It is NOT universal. pow's final operation is `2f 04 54 00 02 08 20 00 ...`
+# and reads register 8, where halving byte[5] gives 4. That register is also
+# live, so "names a written register" does not catch it; only the whole-stream
+# dataflow check does. byte[1]=0x04 is therefore excluded rather than reported
+# wrongly, and the gap is visible in coverage instead of hidden in a pass.
+MATH_SRC_UNKNOWN = (0x04,)
 
 OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
 
@@ -488,7 +511,14 @@ class Insn:
         rather than a best effort.
         """
         if self.kind == "math":
-            if len(self.raw) < 6:
+            if len(self.raw) < 7:
+                return None
+            if self.raw[1] in MATH_SRC_UNKNOWN:
+                # The doubling rule was measured on the rounding, rsqrt, exp2
+                # and sqrt families. It is NOT universal: pow's final operation
+                # is `2f 04 54 00 02 08 ...` and reads register 8, where
+                # halving byte[5] gives 4. Refuse rather than name the wrong
+                # register -- a plausible wrong operand is worse than a gap.
                 return None
             # Class 0xf holds its single source in byte[5], DOUBLED. Confirmed
             # 6/6 against the producing instruction's destination, over source
