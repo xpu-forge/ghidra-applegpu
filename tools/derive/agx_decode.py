@@ -164,7 +164,7 @@ FORM_LEN = {
     (0x02, 0x1d, 0x20): 14,   # int a[idx] > b[idx] ? 1 : 0
     (0x02, 0x1d, 0x80):  8,   # half select(a[idx], b[idx], a[idx] > c[idx])
     (0x02, 0x1e, 0x00):  6,   # float min(a[idx], b[idx])
-    (0x02, 0x1f, 0x00): 14,   # int (a[idx] * b[idx]) - (c[idx] * d[idx])
+    (0x02, 0x1f, 0x00): 12,   # int (a[idx] * b[idx]) - (c[idx] * d[idx])
     (0x02, 0x1f, 0x80):  8,   # float select(a[idx], b[idx], a[idx] > c[idx])
     (0x02, 0x9f, 0x00): 14,   # int (a[idx] * b[idx]) * c[idx]
     (0x03, 0x0e, 0x00): 10,   # float fabs(a[idx])
@@ -213,14 +213,14 @@ FORM_LEN = {
     (0x03, 0x2f, 0x00): 10,   # int a << (b & 7) -- at 10 the rest of the body is
                               # exactly one class-7 form; at any other length it
                               # does not tile
-    (0x02, 0x3c, 0x00): 12,
+    (0x02, 0x3c, 0x00): 6,
     (0x03, 0xa7, 0x00): 10,
 }
 
 MATH_LEN = {
     (0x00, 0x00): 12,   # int a[idx] * b[idx]
     (0x00, 0x0c): 12,   # uint a[idx] >> 3
-    (0x00, 0x10): 10,   # float 1.0 / a[idx]
+    (0x00, 0x10): 12,   # float 1.0 / a[idx]
     (0x00, 0xac): 10,   # half floor(a[idx])
     (0x00, 0xb0): 10,   # float floor(a[idx])
     (0x01, 0x00): 10,   # int a[idx] + b[idx]
@@ -245,13 +245,13 @@ MATH_LEN = {
     # a single stream becoming dataflow-consistent; kept because they
     # cost nothing in operand validity (checked) and unblock the rest.
     (0x05, 0x4e):  8,
-    (0x10, 0x18): 10,
+    (0x10, 0x18): 12,
     (0x20, 0x28): 10,
     (0x40, 0x00): 12,
-    (0x41, 0x10): 16,
-    (0x41, 0x20): 16,
+    (0x41, 0x10): 10,
+    (0x41, 0x20): 10,
     (0x41, 0x28): 10,
-    (0x80, 0x18): 10,
+    (0x80, 0x18): 12,
     (0x81, 0x00): 10,
     (0x81, 0x18): 10,
     (0x00, 0x20): 12,   # int (a + (b*c)) + d -- at 12 the rest of the body is
