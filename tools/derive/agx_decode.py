@@ -217,10 +217,16 @@ FORM_LEN = {
     (0x03, 0xa7, 0x00): 10,
 }
 
+# Entries marked PINNED were established by a single-instruction body or a
+# stalled tail, where the length is the byte count and the destination is
+# checked against the store. Aggregate searches must not overwrite them: one
+# such search raised whole-corpus consistency by 4 streams while silently
+# breaking `1.0 / a`, which is directly verified. Direct evidence outranks an
+# aggregate score.
 MATH_LEN = {
     (0x00, 0x00): 12,   # int a[idx] * b[idx]
     (0x00, 0x0c): 12,   # uint a[idx] >> 3
-    (0x00, 0x10): 12,   # float 1.0 / a[idx]
+    (0x00, 0x10): 10,   # float/half 1.0/a -- PINNED by a single-instruction body,
     (0x00, 0xac): 10,   # half floor(a[idx])
     (0x00, 0xb0): 10,   # float floor(a[idx])
     (0x01, 0x00): 10,   # int a[idx] + b[idx]

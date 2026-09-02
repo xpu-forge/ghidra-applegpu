@@ -66,3 +66,27 @@ def test_subtraction_is_add_with_negated_source(workdir):
     """
     assert _build("float", "a[idx] - b[idx]", workdir) == \
            _build("float", "a[idx] + (-b[idx])", workdir)
+
+
+@pytest.mark.parametrize("ty,expr", [
+    ("float", "1.0 / a[idx]"),
+    ("half",  "(half)1.0 / a[idx]"),
+    ("float", "rsqrt(a[idx])"),
+    ("float", "trunc(a[idx])"),
+    ("int",   "a[idx] & b[idx]"),
+    ("int",   "popcount(a[idx])"),
+])
+def test_still_decodes(ty, expr, workdir):
+    """Forms whose length is pinned by direct evidence.
+
+    A length search that optimises a whole-corpus score can improve it while
+    breaking one of these -- it did, for `1.0 / a`, by four streams' worth. The
+    point of these is to make that fail loudly.
+    """
+    text = _build(ty, expr, workdir)
+    ops = _ops(text)
+    store = next(i for i in agx_decode.decode(text) if i.kind == "store")
+    assert ops, f"{expr} produced no decodable operations"
+    writers = [i.raw[3] for i in agx_decode.decode(text) if i.kind == "load"]
+    writers += [o.dest for o in ops if o.dest is not None]
+    assert store.raw[3] in writers
