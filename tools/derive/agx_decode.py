@@ -382,6 +382,9 @@ CLASS2_BYTE9_SRC = frozenset((0x09, 0x0F, 0x24, 0x9F))
 # operand there names registers nothing wrote.
 CLASS3_TWO_SRC = frozenset((0x1E, 0x1F, 0x3A, 0x3B, 0x3C, 0x3E, 0x3F))
 
+# Class-3 byte[2] values that do NOT carry the class-7 slot@50 source.
+CLASS3_NO_SLOT50 = frozenset((0x3A, 0x3B, 0x3C))
+
 MATH_ACCUMULATES = frozenset(
     (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
 
@@ -846,9 +849,19 @@ class Insn:
             # the time on 0x1e, 0x1f, 0x3a, 0x3b, 0x3c, 0x3e and 0x3f (80
             # instances) and 0% on 0x0e, 0x0f and 0x2f (8 instances).
             if self.raw[2] in CLASS3_TWO_SRC:
-                return tuple((b & 0x7E, bool(b & 0x80))
-                             for b in (self.raw[1], self.raw[3]))
-            return ((self.raw[1] & 0x7E, bool(self.raw[1] & 0x80)),)
+                out = [(b & 0x7E, bool(b & 0x80))
+                       for b in (self.raw[1], self.raw[3])]
+                if len(self.raw) >= 10 and self.raw[2] not in CLASS3_NO_SLOT50:
+                    out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
+                return tuple(out)
+            out = [(self.raw[1] & 0x7E, bool(self.raw[1] & 0x80))]
+            if len(self.raw) >= 10 and self.raw[2] not in CLASS3_NO_SLOT50:
+                # Class 3 carries a source in the same slot@50 as class 7:
+                # (byte[6] >> 2) | ((byte[7] & 1) << 6). Measured 100% valid on
+                # 0x0e, 0x0f, 0x1e, 0x1f, 0x27, 0x2f, 0x3e, 0x3f and 0x9f, and
+                # 0% on 0x3a, 0x3b and 0x3c, which put something else there.
+                out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
+            return tuple(out)
         if self.kind != "alu":
             return ()
         w = self.width
