@@ -422,7 +422,22 @@ Both comparison results have to reach that load somehow, so their destinations
 look unread and the stream is judged inconsistent even though the decode is
 plausibly right. Roughly 50 builds fail this way.
 
-**Tested and rejected:** that the load carries the missing operand in `byte[8]`
+**Class 7's second source is not found.** Integer arithmetic here reads two
+registers -- `int (a-b)-c` must read `a` at `00` and `b` at `04` -- and only one
+explicit source field is known (`byte[5]`, halved). The missing operand is the
+largest single cause of inconsistent streams.
+
+*Tested and rejected:* that `byte[1]` carries it. It looks compelling on one
+instruction (`byte[1]=0x01`, halved, is exactly the missing `0x00`) and adding
+it raises the verified count by 8 builds. But across all 426 class-7
+instructions `byte[1]//2` names a register something wrote only **72%** of the
+time, where a real source field would be ~100%; `&0x7e` manages 45% and raw
+16%. The gain is partly an artifact -- adding any plausible source makes an
+otherwise-unread destination look read -- so it was not adopted. `byte[1]` is
+more likely a form selector, which is consistent with it keying the length
+table.
+
+*Tested and rejected:* that the load carries the missing operand in `byte[8]`
 or `byte[9]`, the only load bytes that vary. Counting either, both, raw, tagged
 or halved as a load source changes the verified count by zero. Whatever
 connects the comparison to the load, it is not a register named in the load --
