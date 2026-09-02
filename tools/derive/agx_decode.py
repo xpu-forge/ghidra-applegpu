@@ -145,8 +145,6 @@ WIDTH_OF = {CLASS_ARITH: "f32", CLASS_ARITH_HALF: "f16"}
 # whose lengths are established; 5 is an immediate form seen once and NOT
 # established. The alphabet has grown from three classes to five in one round,
 # from six builtins, so it should not be assumed complete.
-ARITH_FORMS = (0xC, 0xD, 0xE)
-
 # Lengths measured on shapes whose whole body is a single instruction, so the
 # body length IS the instruction length, cross-checked by requiring the
 # instruction's destination to be the register the store reads. Each entry is
@@ -290,23 +288,23 @@ MATH_LEN = {
 # Arithmetic byte[2] values outside the register and immediate forms, with
 # lengths established the same way. Kept separate because arithmetic length is
 # normally a function of byte[4] rather than a table lookup.
+# Only forms the ordinary rule does NOT cover. Entries for byte[2] values whose
+# opcode is 4, 5 or 6 were removed once the gate was corrected from byte[2]'s
+# low nibble to the three-bit opcode: they had been search-derived lengths for
+# instructions the ordinary rule handles, and dropping them gained three
+# tilings and two verified streams.
 ARITH_FORM_LEN = {
     0x20: 4,   # float (a < b) ? c : d          -- f16 class
-    0x35:  6,   # float fmod(a, b)
-    0x24: 14,   # float ((a*b)*e) under pressure -- by dataflow
     0x59: 14,   # float ((a*b)*e) under pressure -- by dataflow
     # Greedy search scored on CONSISTENCY first, then decoder progress.
     0x09:  8,
     0x10: 10,
     0x12: 16,
-    0x16: 14,
     0x17:  4,
     0x1a:  16,
     0x21: 16,
-    0x25:  6,
     0x2b: 12,
     0x30: 14,
-    0x36:  14,
     0x69:  10,
     # Greedy search, as for the tables above: scored by how far the decoder
     # gets, because these streams have several unknowns each.
@@ -434,6 +432,20 @@ def insn_len(text, i):
         key = (text[i] & 0x07, text[i + 2], text[i + 4] & 0xA0)
         if key in FORM_LEN:
             return FORM_LEN[key]
+        if kind == "minmax":
+            # Class 2 follows the same extension structure as arithmetic:
+            # 6 + 2*(byte[4] bit 0) + 4*(byte[4] bit 1). The exception is the
+            # min/max/fract family, byte[2] & 7 in {4, 6}, where byte[4] is the
+            # operand-type field rather than extension flags and the form is
+            # always 6.
+            #
+            # Used only where the measured table has no entry: as a wholesale
+            # replacement it costs two tilings, so measurements stay
+            # authoritative and this fills the gaps.
+            b2, b4 = text[i + 2], text[i + 4]
+            if (b2 & 0x07) in (4, 6):
+                return 6
+            return 6 + 2 * (b4 & 1) + 4 * ((b4 >> 1) & 1)
         raise UnresolvedLength(
             f"class {key[0]} at {i} with byte[2]=0x{key[1]:02x} "
             f"byte[4]&0xa0=0x{key[2]:02x}: length not established")
@@ -473,8 +485,8 @@ def insn_len(text, i):
         raise UnresolvedLength(
             f"unknown instruction class 0x{text[i] & 0x07:x} at {i}")
     b2 = text[i + 2]
-    if (b2 & ~0x21) == 0x18:
-        # The 4-byte form is byte[2] 0x18, 0x19, 0x38 or 0x39 -- bit 5 is the
+    if (b2 & 0xDC) == 0x18:
+        # The 4-byte form is byte[2] 0x18-0x1b and 0x38-0x3b -- bit 5 is the
         # feeds-ALU flag and bit 0 the opcode's low bit, and neither changes the
         # length. Matching 0x19 exactly missed every chained occurrence; adding
         # only 0x39 then missed 0x38, which the high-register-pressure shapes
@@ -487,7 +499,11 @@ def insn_len(text, i):
         # bytes, where byte[4]=0x80 would otherwise predict eight. Verified on
         # single-instruction bodies at both widths.
         return 6
-    if (b2 & 0x0F) not in ARITH_FORMS:
+    if (b2 & 0x07) not in (4, 5, 6):
+        # The gate is the three-bit OPCODE, not byte[2]'s low nibble. Keying on
+        # the nibble treated 0x24 -- an ordinary fadd with neither last-use bit
+        # set -- as an unestablished form, and ARITH_FORM_LEN then carried a
+        # measured-by-search length for something the ordinary rule handles.
         # e.g. 0x15, the immediate form: a*2.0f is 09 c1 15 01 80 c0, six bytes,
         # where byte[4]=0x80 would otherwise predict eight. One observation, so
         # the form is recorded rather than decoded.
