@@ -50,7 +50,12 @@ def _sections(buf: bytes, off: int = 0):
             q = p + 72
             for _ in range(nsects):
                 sectname = buf[q:q + 16].rstrip(b"\0").decode("ascii", "replace")
-                soff, ssize = struct.unpack_from("<II", buf, q + 48)
+                # section_64: addr u64 @32, size u64 @40, offset u32 @48,
+                # align u32 @52, reloff @56, nreloc @60, flags @64. Reading the
+                # size as a u32 pair at +48 yields offset and *align*, which
+                # truncated __TEXT,__compute from 1696 bytes to 4.
+                ssize, = struct.unpack_from("<Q", buf, q + 40)
+                soff, = struct.unpack_from("<I", buf, q + 48)
                 flags, = struct.unpack_from("<I", buf, q + 64)
                 yield segname, sectname, flags, buf[off + soff: off + soff + ssize]
                 q += 80

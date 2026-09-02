@@ -1,23 +1,27 @@
 name: type_signedness
 claim: >
-  Which bit distinguishes a signed from an unsigned integer operation.
-# int and uint are the same width, so the loads and stores are identical bit
-# movements and only the operation's signedness differs. This isolates one bit
-# in a way the float/half comparison cannot, because that changes the width of
-# the load, the operation and the store together.
+  Which bit distinguishes a signed from an unsigned integer operation, and
+  which bit separates min from max.
+# The first design used division, on the reasoning that two's-complement add is
+# sign-agnostic so the compiler may emit one instruction for both. The
+# reasoning was right and the choice was still wrong: there is no hardware
+# integer divide, so int and uint both expand into software sequences that
+# differ structurally -- 340 bytes against 120 for the arithmetic probes, and a
+# length change rather than a bit delta. Shift fails the same way.
 #
-# Division is used rather than addition because two's-complement add is
-# sign-agnostic and the compiler may emit the same instruction for both.
-placeholder: "SCALAR"
-base_substitute: "int"
+# min and max are single instructions, so they isolate signedness in one bit,
+# and comparing min against max isolates a second bit from the same field.
+placeholder: "EXPR"
+base_substitute: "min(a[i], b[i])"
 base: |
   #include <metal_stdlib>
   using namespace metal;
-  kernel void probe(device SCALAR* out [[buffer(0)]],
-                    const device SCALAR* a [[buffer(1)]],
-                    const device SCALAR* b [[buffer(2)]],
+  kernel void probe(device int* out [[buffer(0)]],
+                    const device int* a [[buffer(1)]],
+                    const device int* b [[buffer(2)]],
                     uint i [[thread_position_in_grid]]) {
-      out[i] = a[i] / b[i];
+      out[i] = EXPR;
   }
 variants:
-  - {name: unsigned_div, substitute: "uint"}
+  - {name: max_signed,   substitute: "max(a[i], b[i])"}
+  - {name: ternary_min,  substitute: "a[i] < b[i] ? a[i] : b[i]"}

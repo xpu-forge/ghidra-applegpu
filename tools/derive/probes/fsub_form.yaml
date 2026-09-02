@@ -1,12 +1,17 @@
 name: fsub_form
 claim: >
-  Whether subtraction is a distinct opcode or an add with a negated source,
-  and whether the two source operands swap position.
-# The reference decode of a-b showed bytes 0 and 2 of the region exchanging
-# values against a+b, plus one further bit moving. That is the signature of
-# operand order plus a source modifier rather than a separate opcode, so this
-# probe separates the two: b-a against a-b isolates operand order alone, and
-# a+(-b) against a-b isolates the negate.
+  Whether subtraction is a distinct opcode or an add with a negated source.
+# a-b against a+b moves three bits, which looked like operand order plus a
+# source modifier. Separating the two showed something better: a-b and a+(-b)
+# are byte-identical over the whole kernel, so subtraction is not a distinct
+# opcode at all.
+#
+# swapped_operands does NOT measure an operand-order field, and the name is
+# kept only so the probe history reads straight. The arithmetic instruction for
+# b-a is byte-identical to a-b; what changes is which register each value is
+# loaded into, two instructions earlier. The compiler answers b-a by swapping
+# the loads and emitting the same subtract, so this variant measures register
+# allocation. Read it that way.
 placeholder: "EXPR"
 base_substitute: "a[i] - b[i]"
 base: |

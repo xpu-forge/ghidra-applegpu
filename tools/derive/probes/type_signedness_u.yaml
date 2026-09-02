@@ -1,0 +1,17 @@
+name: type_signedness_u
+claim: >
+  The unsigned counterpart of type_signedness -- same expressions over uint,
+  so the pair of probes differs only in the signedness of the operands.
+placeholder: "EXPR"
+base_substitute: "min(a[i], b[i])"
+base: |
+  #include <metal_stdlib>
+  using namespace metal;
+  kernel void probe(device uint* out [[buffer(0)]],
+                    const device uint* a [[buffer(1)]],
+                    const device uint* b [[buffer(2)]],
+                    uint i [[thread_position_in_grid]]) {
+      out[i] = EXPR;
+  }
+variants:
+  - {name: max_unsigned, substitute: "max(a[i], b[i])"}

@@ -180,7 +180,8 @@ def cmd_probe(args) -> int:
         raise SystemExit(
             f"{args.probe}: spec needs a 'base_substitute' -- the value to put in "
             f"place of '{spec['placeholder']}' to make the reference shader")
-    base_src = spec["base"].replace(spec["placeholder"], ref)
+    template = spec["base"]
+    base_src = template.replace(spec["placeholder"], ref)
     results = []
     with tempfile.TemporaryDirectory() as td:
         wd = Path(td)
@@ -190,7 +191,11 @@ def cmd_probe(args) -> int:
             return 2
         print(f"  base [{spec['placeholder']} -> {ref}]: {len(base.text)} bytes native")
         for v in spec["variants"]:
-            src = base_src.replace(spec["placeholder"], v["substitute"])
+            # Substitute from the ORIGINAL template. base_src has already had
+            # the placeholder replaced, so substituting from it is a no-op and
+            # every variant compiles byte-identical to the base -- which reports
+            # IDENTICAL for everything and looks like a real measurement.
+            src = template.replace(spec["placeholder"], v["substitute"])
             b = compile_shader(src, v["name"], wd, args.arch)
             if not b.ok:
                 print(f"  {v['name']:<28} FAILED  {b.error[:80]}")

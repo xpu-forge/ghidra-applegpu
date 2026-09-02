@@ -104,3 +104,42 @@ record in that file is not established, and should not appear in the grammar.
 
 Agreement with dougallj/applegpu and Mesa's AGX model is measured as a separate
 step and published as a *result*. Say which references you have read, and when.
+
+## What the method can and cannot reach
+
+It measures well when one semantic change forces one encoding change. An
+operation selector, a source modifier, an operand width: the compiler has no
+choice but to emit the difference, so the difference is the encoding.
+
+It does not reach register fields. Asking for a different register asks the
+compiler to re-solve allocation, and it is free to answer by moving other
+things — measured, one such variant moved 16 bits across 57 bytes and reordered
+its tail, another changed the program length. `probes/README_src_reg.md`
+records both withdrawn attempts and the reason.
+
+It also does not reach anything without a hardware instruction behind it.
+Integer division and shift both expand into software sequences, so a probe
+built on them reports a length change and no field. Prefer operations you can
+be confident lower to one instruction — `min`/`max` rather than `/`.
+
+## Facts established so far
+
+Pending confirmation through the fixed harness; each was first observed with an
+independent checker on an M4 Max.
+
+- **`fmul` against `fadd` is one bit**: byte 98, bit 0 (`1c` -> `1d`). Seen in
+  three separate builds, including as the base of an unrelated probe.
+- **Subtraction is add-with-negated-source.** `a-b` and `a+(-b)` are
+  byte-identical over all 120 bytes; the opcode stays `1c`.
+- **Negate is a general source modifier**, byte 101 bit 3 (`c0` -> `c8`), not
+  something specific to subtraction — it appears on multiply as well, in
+  `a*(-b)` and `(-a)*b`.
+- **`min`/`max` signedness is byte 100 bit 1**, and **bit 0 separates min from
+  max**: signed min `07`, unsigned min `05`, signed max `06`, unsigned max `04`.
+
+Held as a model rather than a fact: bytes 97 and 99 look like the two source
+register slots, with the negate applying to whatever occupies byte 99. It is
+self-consistent across every form measured, but identifying *which* register
+each value sits in is an inference from slot consistency rather than something
+observed, and it needs the load-correlation step above before it belongs in the
+trail.
