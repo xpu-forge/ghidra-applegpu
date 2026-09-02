@@ -366,6 +366,11 @@ CLASS2_BYTE9_SRC = frozenset((0x09, 0x0F, 0x24, 0x9F))
 # sufficient; it passed pow too. Empty rather than wrong.
 MATH_SRC_RAW = frozenset()
 
+# Class-3 byte[2] values that carry a SECOND source in byte[3]. The rest --
+# fabs, negate, and the variable shift -- carry one, and reading byte[3] as an
+# operand there names registers nothing wrote.
+CLASS3_TWO_SRC = frozenset((0x1E, 0x1F, 0x3A, 0x3B, 0x3C, 0x3E, 0x3F))
+
 MATH_ACCUMULATES = frozenset(
     (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
 
@@ -835,10 +840,12 @@ class Insn:
             # model rather than an error in the encoding.
             return tuple(out)
         if self.kind == "unary":
-            # The binary logic forms (and, or, xor) carry two sources in the
-            # same places; fabs and negate carry one in byte[1], and byte[3]
-            # names a register no load wrote, so it is not a second source.
-            if self.raw[2] in (0x1E, 0x1F):
+            # The binary logic forms carry a second source in byte[3]; fabs,
+            # negate and the shift do not, and byte[3] there names a register
+            # nothing wrote. Measured: byte[3] is a written register 100% of
+            # the time on 0x1e, 0x1f, 0x3a, 0x3b, 0x3c, 0x3e and 0x3f (80
+            # instances) and 0% on 0x0e, 0x0f and 0x2f (8 instances).
+            if self.raw[2] in CLASS3_TWO_SRC:
                 return tuple((b & 0x7E, bool(b & 0x80))
                              for b in (self.raw[1], self.raw[3]))
             return ((self.raw[1] & 0x7E, bool(self.raw[1] & 0x80)),)
