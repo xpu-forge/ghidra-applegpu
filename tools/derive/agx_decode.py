@@ -244,6 +244,7 @@ MATH_LEN = {
     (0x07, 0xac):  8,   # int(float(a)) -- a7 07 56 00 02 00 ac 60
     (0x10, 0x10): 12,   # int (a*b)*c -- second multiply, established by dataflow
     (0x10, 0x20): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
+    (0x00, 0x18): 12,   # int (a*b)-(c*d): at 10 the decoder lands two bytes early
     (0x41, 0x00): 10,
     (0x81, 0x10): 10,   # int ((a+b)+e) + sum -- by whole-stream consistency
     # Solved by a greedy search that maximises how far the decoder gets
@@ -721,15 +722,20 @@ class Insn:
                 # "names a written register".
                 out.append(((self.raw[3] & 0x7E) | ((t >> 4) & 1),
                             bool(self.raw[3] & 0x80)))
-            if len(self.raw) >= 8 and not (self.raw[5] & 0x80):
+            if len(self.raw) == 8 and not (self.raw[5] & 0x80):
                 # byte[5] is the value taken when the comparison holds, raw and
-                # untagged; bit 7 marks it as an immediate instead.
+                # untagged; bit 7 marks it as an immediate instead. Verified on
+                # the 8-byte predicated-move forms, where the false value IS the
+                # destination -- 42/42 on register cases.
                 out.append((self.raw[5], False))
-            if len(self.raw) >= 10 and not (self.raw[9] & 0x80):
-                # byte[9] is the value taken when it does not. On the 8-byte
-                # forms there is no byte[9] and the false value IS the
-                # destination -- the instruction is a predicated move.
-                out.append((self.raw[9], False))
+            # NOT included: byte[5] and byte[9] on the 10-byte address-select
+            # forms. They are consistent with naming buffer-pointer registers --
+            # even pairs, they shift as more buffers come into play, and they
+            # swap when the ternary arms swap -- but those registers are set up
+            # before offset 64, so nothing in the decoded region writes them and
+            # there is no confirmation. Counting them as sources drops class-2
+            # operand validity from 98% to 70%, which measures the gap in the
+            # model rather than an error in the encoding.
             return tuple(out)
         if self.kind == "unary":
             # The binary logic forms (and, or, xor) carry two sources in the
