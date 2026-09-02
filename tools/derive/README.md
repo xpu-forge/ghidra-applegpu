@@ -135,10 +135,22 @@ across eight builds at three lengths:
     xxxx1001      ALU             6 bytes, or 8 when (byte[2] & 0x0f) == 0x0e
     0x0e          end             4 bytes
 
-**byte[0] = (destination << 4) | class.** The low nibble is the instruction
-class, the high nibble doubled is the destination, and that holds across
-classes rather than only arithmetic -- confirmed against the store's source
-field, which is independent of anything in the ALU encoding.
+> **Scope: everything below was derived from `float` builds.** Half precision
+> uses a different register encoding (see the width entry), so the field model
+> is narrower than its wording used to imply. Nothing recorded is believed
+> wrong; its scope is `f32` unless stated otherwise.
+
+**byte[0] = (destination << 4) | low nibble.** The high nibble doubled is the
+destination, confirmed against the store's source field -- which is independent
+of anything in the ALU encoding -- and it holds across every form seen,
+including half.
+
+**The low nibble is not simply an operation class.** The *same* operation at
+half precision carries `0x0` where float carries `0x9`, with the opcode staying
+in byte[2] either way. So for arithmetic it is width-bearing, and "class 9"
+meant float all along. What `0x2`, `0x7`, `0xb` and `0xf` encode under that
+reading is not established -- min/max at `0x2` covers both int and float,
+distinguished inside byte[4], so the nibble is not purely width either.
 
     class 0x9   arithmetic
     class 0x2   min/max
@@ -197,10 +209,19 @@ the variable that gets reused, not a fixed slot: holding the expression shape
 constant and varying only which input is read again later moves it, and the
 loads swap with it.
 
-**A source selector equals the destination field of the load that produced it,
-with bit 0 set.** Exact in every build -- destinations `00 04 06 08 0a`,
-sources `01 05 07 09 0b`. This is what lets an operand be traced to a named
-variable without ever asking the compiler to reallocate.
+**At f32, a source selector equals the destination field of the load that
+produced it, with bit 0 set.** Destinations `00 04 06 08 0a`, sources
+`01 05 07 09 0b`. This is what lets an operand be traced to a named variable
+without ever asking the compiler to reallocate.
+
+**At f16 it does not.** Half sources are the load's destination field
+*unchanged* (`02 -> 02`, `03 -> 03`), and load destinations are spaced
+consecutively (`02 03 04`) rather than by two. So the bit 0 being read as a
+register tag is width-related, and `& 0x7e` is a float-only rule.
+
+This is a hazard rather than a gap, which is why `srcs` returns `None` at any
+other width instead of a best effort: applied to half code the float rule
+yields register names that are **plausible, wrong, and raise nothing**.
 
 **ALU byte[2] is an opcode plus three flags**, not an opcode alone:
 
@@ -295,6 +316,15 @@ every byte is consumed by an already-established form.** Three of 78 builds in
 one sweep fail it. Excluding them is what separated 132 trustworthy
 instructions from the wrong answer above.
 
+**Prefer closing hazards over closing gaps.** A gap is a form that fails to
+decode: you know you cannot read it. A hazard is a form that decodes into
+something sensible-looking and wrong, and it raises nothing. Three have turned
+up here -- the nested Mach-O whose metadata diffed like restructured code, the
+10-byte arithmetic form that made a 4-byte add appear, and half precision's
+register encoding -- and each was worth more than the gap competing with it for
+attention. The alphabet also grows about as fast as it is probed (five classes
+from six builtins), so the guard is load-bearing rather than a formality.
+
 ## A limit of the method
 
 Compiler-differential RE can establish **where a field is**, because one
@@ -345,7 +375,12 @@ instruction chain with no 4-byte form at all, and the `fabs` shapes that
 appeared to produce one are exactly the untrustworthy builds above. The
 decoder renders these as `alu4?op=N` rather than inventing a mnemonic.
 
-**`byte[7]` of the 8-byte form**, which varies over `20`, `28` and `c0`.
+**`byte[7]` in the 8-byte FMA**, which varies over `20`, `28` and `c0`. In the
+*12-byte* form, byte[7] bit 1 is a saturating-output flag: `fabs(a)*b` has
+`80`, `saturate(fabs(a)*b)` has `82`, and `clamp(x,0,1)` lowers to the same
+encoding as saturate -- a second confirmation rather than a separate fact.
+Whether the same bit does the same job in the FMA form is unchecked, so it is
+recorded scoped to where it was measured.
 
 **The 10-vs-12 length discriminator.** With `byte[4]` bit 1 set, an add is 10
 bytes but a multiply and an FMA are both 12, differing only in byte[2]. So
@@ -353,13 +388,20 @@ byte[4] alone does not separate them, exactly as byte[2] alone did not separate
 6 from 8.
 
 There is a specific alternative worth testing before accepting an
-opcode-dependent length, which would be an odd thing for an ISA to do: **every
-12-byte instance observed ends in `00 00`**, so it may be a 10-byte instruction
-plus two bytes of padding. Alignment is ruled out -- the 10-byte cases leave the
-next instruction at offset 106, which is not 4-aligned, so padding-to-alignment
-would have padded both. The concrete test is a build where those trailing bytes
-are non-zero; a wider or lower-precision type is the obvious place to look,
-since a field that is zero for `float` may not be for `half`.
+opcode-dependent length, which would be an odd thing for an ISA to do: **all
+ten 12-byte instances observed end in `00 00`**, so it may be a 10-byte
+instruction plus two bytes of padding. Those ten span two operand counts, an
+immediate form and a saturating form.
+
+Two explanations are ruled out. Alignment: the 10-byte cases leave the next
+instruction at 106, which is not 4-aligned, so padding-to-alignment would have
+padded both. And offsets in the chained case (instructions at 96 and 108) are
+consistent with either reading, so position cannot separate them.
+
+**Half cannot settle it.** Half never emits the 12-byte form at all -- `fmul`
+with modifiers is 10 bytes there where float is 12 -- so that avenue is closed
+rather than negative. The test remains a build where those trailing bytes are
+non-zero.
 
 **The class-9 immediate form.** `a*2.0f` is `09 c1 15 01 80 c0` -- six bytes,
 where `byte[4] == 0x80` would otherwise predict eight. One observation, so the

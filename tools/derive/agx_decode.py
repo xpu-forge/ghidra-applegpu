@@ -74,13 +74,22 @@ LOAD, STORE, END = 0x67, 0xe7, 0x0e
 # It is class 2 with destination 0; 0x12 is the same instruction writing
 # destination 2. Confirmed against the store's source field, which is
 # independent of anything in the ALU encoding.
-CLASS_ARITH = 0x9
+CLASS_ARITH = 0x9       # 32-bit float arithmetic
+CLASS_ARITH_HALF = 0x0  # the SAME operations at half precision
 CLASS_MINMAX = 0x2
 CLASS_UNARY = 0xB
 CLASS_CVT = 0x7      # integer-to-float conversion
 CLASS_MATH = 0xF     # floor / ceil / trunc / rint / exp2 / log2 / rsqrt
-CLASS_NAMES = {CLASS_ARITH: "alu", CLASS_MINMAX: "minmax", CLASS_UNARY: "unary",
-               CLASS_CVT: "cvt", CLASS_MATH: "math"}
+CLASS_NAMES = {CLASS_ARITH: "alu", CLASS_ARITH_HALF: "alu", CLASS_MINMAX: "minmax",
+               CLASS_UNARY: "unary", CLASS_CVT: "cvt", CLASS_MATH: "math"}
+
+# byte[0]'s low nibble is NOT simply an operation class. The same operation at
+# half precision carries 0x0 where float carries 0x9 -- opcode stays in byte[2]
+# either way -- so for arithmetic it is width-bearing, and "class 9" meant
+# float all along. What 0x2, 0x7, 0xb and 0xf encode in that scheme is not
+# established; min/max at 0x2 covers both int and float, distinguished inside
+# byte[4], so the nibble is not purely width either.
+WIDTH_OF = {CLASS_ARITH: "f32", CLASS_ARITH_HALF: "f16"}
 
 # byte[2]'s low nibble on class-9 arithmetic. c/d/e are the register forms
 # whose lengths are established; 5 is an immediate form seen once and NOT
@@ -140,7 +149,7 @@ def insn_len(text, i):
         return 10
     if cls == CLASS_CVT:
         return 8
-    if cls != CLASS_ARITH:
+    if cls not in (CLASS_ARITH, CLASS_ARITH_HALF):
         raise UnresolvedLength(f"unknown instruction class 0x{cls:x} at {i}")
     b2 = text[i + 2]
     if b2 == 0x19:
@@ -163,9 +172,14 @@ def insn_len(text, i):
     # plus two bytes of padding -- alignment is ruled out (10-byte cases leave
     # the next instruction at 106, which is not 4-aligned). The concrete test
     # is a build where those trailing bytes are non-zero.
+    # Half never emits the 12-byte form: fmul with modifiers is 10 bytes there
+    # where float is 12. So the 12-vs-10 question is float-only, and half
+    # cannot settle it -- that avenue is closed rather than negative.
+    if cls == CLASS_ARITH_HALF:
+        return 10
     if (b2 & 0x07) != 4:
         raise UnresolvedLength(
-            f"class 9 non-add at {i} with byte[4]=0x{b4:02x}: observed at 12 "
+            f"float non-add at {i} with byte[4]=0x{b4:02x}: observed at 12 "
             f"bytes where an add is 10; discriminator not established")
     return 10
 
@@ -220,16 +234,31 @@ class Insn:
         return OPCODE.get(self.opcode, f"op{self.opcode}?")
 
     @property
+    def width(self):
+        """Operand width from byte[0]'s low nibble, or None if not established."""
+        return WIDTH_OF.get(self.raw[0] & 0x0F) if self.kind == "alu" else None
+
+    @property
     def srcs(self):
         """((selector, live_after), ...) -- selector matches a load's dest.
 
-        Only the two 6-byte-form sources. An 8-byte FMA has a third operand
-        whose position is not established, so it is deliberately not reported
-        rather than guessed at: reading bytes [4]/[5] as a source is correct in
-        one observed build and wrong in another.
+        FLOAT ONLY, and it refuses rather than guessing at any other width.
+
+        At f32 a source field is the producing load's destination field with
+        bit 0 set (00 -> 01, 04 -> 05). At f16 it is the destination field
+        UNCHANGED (02 -> 02, 03 -> 03), and load destinations are spaced
+        consecutively (02, 03, 04) rather than by two (00, 04, 06, 08, 0a). So
+        `& 0x7e` is a float rule, and applying it to half code yields register
+        names that are plausible and wrong -- without raising.
+
+        That is the same hazard class as the nested Mach-O and the 10-byte
+        fabs form: it decodes, it looks right, it is not. Hence returning None
+        rather than a best effort.
         """
         if self.kind != "alu":
             return ()
+        if self.width != "f32":
+            return None
         return tuple((b & 0x7E, bool(b & 0x80)) for b in (self.raw[1], self.raw[3]))
 
     @property
@@ -279,6 +308,18 @@ class Insn:
         return ("min" if t & 0x01 else "max",
                 "signed" if t & 0x02 else "unsigned",
                 "int" if t & 0x04 else "float")
+
+    @property
+    def saturates(self):
+        """byte[7] bit 1 -- saturating output. Scoped to the 12-byte form.
+
+        Minimal pair: fabs(a)*b has byte[7]=0x80, saturate(fabs(a)*b) has 0x82,
+        and clamp(x,0,1) lowers to the same encoding as saturate. Not checked
+        in the 8-byte FMA, where byte[7] takes 20/28/c0.
+        """
+        if self.kind != "alu" or len(self.raw) != 12:
+            return None
+        return bool(self.raw[7] & 0x02)
 
     @property
     def src_modifier_mask(self):
