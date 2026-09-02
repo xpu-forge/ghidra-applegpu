@@ -224,6 +224,19 @@ FORM_LEN = {
 # such search raised whole-corpus consistency by 4 streams while silently
 # breaking `1.0 / a`, which is directly verified. Direct evidence outranks an
 # aggregate score.
+# Consulted BEFORE MATH_LEN, keyed (byte[1], byte[4], byte[6]).
+#
+# (byte[1], byte[6]) is not always enough. `1.0/a` is `af 00 56 00 02 00 10 48
+# 20 00` at 10 bytes and the integer multiply in `a*(b*c)` is
+# `9f 00 56 04 03 0c 10 00 d0 26 0a 00` at 12 -- same byte[1]=0x00 and
+# byte[6]=0x10, different byte[4]. Sizing the second at 10 lands the decoder
+# two bytes early, and the tail of the multiply then reads as a class-2
+# instruction whose operands name registers nothing wrote.
+MATH_LEN_B4 = {
+    (0x00, 0x03, 0x10): 12,
+    (0x00, 0x03, 0x18): 12,
+}
+
 MATH_LEN = {
     (0x00, 0x00): 12,   # int a[idx] * b[idx]
     (0x00, 0x0c): 12,   # uint a[idx] >> 3
@@ -442,6 +455,9 @@ def insn_len(text, i):
         # except that one, so it is kept as a fallback: refusing outright where
         # the pair is unseen costs more coverage than it buys, and the fallback
         # is only reached for byte[6] values no measurement has contradicted.
+        k4 = (text[i + 1], text[i + 4], text[i + 6])
+        if k4 in MATH_LEN_B4:
+            return MATH_LEN_B4[k4]
         key = (text[i + 1], text[i + 6])
         if key in MATH_LEN:
             return MATH_LEN[key]
