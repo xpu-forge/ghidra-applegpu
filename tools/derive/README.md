@@ -140,8 +140,20 @@ this file listed 0x09 and 0x29 as the two ALU starts, which is why the decoder
 failed under register pressure: byte[0] walks 09, 29, 39, 49, 59, 69, and that
 progression is the destination register climbing rather than an unknown form.
 
-Two forms remain outside this: the 0x02 class (min/max), and an unidentified
-0x54 seen at offset 142 in `(a+b)*(c+d)` and 148 in a longer shape.
+There is also a **4-byte ALU form**, used when both sources are temporaries --
+no modifiers to encode, so the flag bytes are dropped.
+
+**The "unidentified 0x54 form" does not exist.** It was this decoder sizing
+every ALU at 6 or 8 bytes, so on a 4-byte instruction it swallowed the
+following store's `0xe7` and landed in the store's interior. 0x54 is a byte
+inside a store. The only class still outside the framing is 0x02 (min/max).
+
+**Length is not determined by byte[2].** Its low nibble predicts length across
+a 39-build sweep -- `_9`->4, `_d`->6, `_e`->8, `_c`->6 -- with one measured
+exception: `49 07 3c 09 01 08 02 80` is a `3c` at length 8, in the only valid
+tiling of its stream. The real length field is not established, so `_c` is
+treated as ambiguous rather than assumed. This bears directly on the SLEIGH
+module: a linear disassembler keyed on byte[2] will mis-tile that case.
 
 **Source operands.** `selector = src & 0x7e`; bit 0 is a register tag and
 **bit 7 marks an operand still live after the instruction**. The bit follows
@@ -186,11 +198,37 @@ not the raw buffer index. `buffer(3)`/`buffer(4)` still yield slots `01`/`02`;
 binding `a` to `buffer(2)` and `b` to `buffer(1)` yields `02`/`01`.
 
 **ALU destination is `(byte[0] >> 4) * 2`**, with the low nibble identifying
-the ALU class. Confirmed for destinations `00` and `04` against two independent
-sources of truth -- the store's source field for a final ALU, and a consumer's
-source selector for a chained one. Higher values follow the same rule through a
-monotonic register-pressure series but have **not** been measured directly, and
-the rule is recorded with that boundary rather than as general.
+the ALU class. Measured for `00` (13 builds), `04` (22), `06` (8) and `08`,
+counting a value as confirmed only when a later instruction actually reads the
+register the rule predicts, and only over uniquely-tiled builds. `0a` and above
+remain extrapolated from the monotonic pressure series.
+
+`08` is worth a note, because it distinguishes two different reasons a value
+can sit unconfirmed. It was invisible until the FMA third operand was
+established, because the instruction that reads it reads it through `byte[5]`.
+That was a specific missing fact, not the labelling boundary below. `0a` is the
+boundary: it appears as a destination, but every shape that pushes allocation
+that high gets reassociated before anything reads it.
+
+**In the 8-byte FMA, `byte[5]` is the third source**, carrying the raw register
+field with no bit-0 tag -- 12/12 across the sweep, naming a register a load or
+an earlier ALU actually wrote. **`byte[4]` bit 4 negates it**: `(a*b)+c` has
+`81`, `(a*b)-c` has `91`, and the same bit separates `(a*b)+(c-d)` from
+`(a*b)-(c-d)`. `byte[7]` varies over `20`, `28`, `c0` and is not established.
+
+## Tiling ambiguity is a first-class risk
+
+Two 4-byte ALU instructions span exactly the bytes one 8-byte ALU does, so a
+greedy or backtracking decoder silently picks one and presents it as a decode.
+Across a 39-build systematic sweep every stream tiled uniquely -- but
+`((a+b)*(c+d)) * ((a-b)*(c-d))` admits **five** valid tilings, and an earlier
+reading of that build was one arbitrary choice reported as fact. What was read
+off it has been discarded.
+
+`decode_unique` therefore raises `AmbiguousTiling` rather than returning the
+first success, and `tilings()` enumerates. A self-consistent listing of an
+unverified ISA is indistinguishable from a correct one, which is exactly why
+the decoder must not choose.
 
 ## A limit of the method
 

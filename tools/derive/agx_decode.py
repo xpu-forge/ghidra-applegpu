@@ -9,13 +9,20 @@ known is consumed exactly, with no leftover bytes, across eight builds at three
 lengths.
 
     0x67 / 0xe7   load / store    14 bytes
-    xxxx1001      ALU              6 bytes, or 8 when (byte[2] & 0x0f) == 0x0e
+    xxxx1001      ALU              4, 6 or 8 bytes (see _alu_lengths)
     0x0e          end              4 bytes
 
 An ALU instruction is any byte whose LOW NIBBLE is 9; the high nibble is the
 destination register. Treating 0x09 and 0x29 as the only two ALU starts is what
 made this decoder fail under register pressure -- byte[0] walks 09, 29, 39, 49,
 59, 69, and that progression is the destination climbing, not an unknown form.
+
+There is also a 4-byte ALU form, used when both sources are temporaries: there
+are no modifiers to encode, so the flag bytes are dropped. An earlier version
+of this decoder sized every ALU at 6 or 8, so on a 4-byte instruction it
+swallowed the following store's 0xe7 and landed in its interior -- which is
+where the "unidentified 0x54 form" came from. There was no such form; 0x54 is a
+byte inside a store.
 
 This covers the shapes tested, not the ISA. byte[0] is also seen as 0x02
 (min/max, which has its own layout and puts its selector in byte[4]), and at
@@ -43,9 +50,11 @@ independent sources of truth -- the store's source field for a final ALU, and a
 consumer's source selector for a chained one. Higher values are extrapolated
 from a monotonic register-pressure series and have NOT been measured directly.
 
-The 8-byte FMA operand layout is NOT established. bytes [4] and [5] behave as a
-source in one build and not another (81 masks to a real selector, 91 masks to
-0x10 and matches no load), so the third operand's position is open.
+In the 8-byte FMA, byte[5] is the third source and carries the RAW register
+field with no bit-0 tag; byte[4] bit 4 negates it. An earlier note here read
+byte[4] itself as a source, which is why 81 looked like a selector and 91 did
+not -- 91 is 81 with the negate bit set. byte[7] varies over 20, 28 and c0 and
+is not established.
 
 A source selector equals the destination field of the load that produced it,
 with bit 0 set -- which is what makes an operand traceable back to a named
@@ -58,6 +67,38 @@ by a probe built to confirm it.
 LOAD, STORE, END = 0x67, 0xe7, 0x0e
 ALU_LOW_NIBBLE = 0x09
 OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
+
+
+class AmbiguousTiling(ValueError):
+    """More than one valid instruction tiling of the same bytes.
+
+    Two 4-byte ALU instructions span exactly what one 8-byte ALU does, so a
+    greedy decoder silently picks one and presents it as fact. Raising instead
+    is deliberate: an arbitrary choice rendered as a listing is precisely the
+    confident-and-wrong output this work exists to avoid.
+    """
+
+
+def _alu_lengths(b2):
+    """Candidate lengths for an ALU whose byte[2] is b2.
+
+    byte[2]'s low nibble predicts length across a 39-build sweep --
+    _9 -> 4, _d -> 6, _e -> 8, _c -> 6 -- with one measured exception:
+    `49 07 3c 09 01 08 02 80` is a 3c at length 8, in the only valid tiling of
+    its stream. So byte[2] does NOT determine length on its own, the real
+    length field is not established, and 0x_c has to be treated as ambiguous
+    rather than assumed to be 6.
+    """
+    n = b2 & 0x0F
+    if n == 0x9:
+        return (4,)
+    if n == 0xD:
+        return (6,)
+    if n == 0xE:
+        return (8,)
+    if n == 0xC:
+        return (6, 8)
+    return (4, 6, 8)
 
 
 class Insn:
@@ -79,9 +120,19 @@ class Insn:
 
     @property
     def mnemonic(self):
+        """Mnemonic, or a marked-unknown form.
+
+        The opcode rule (byte[2] & 7) is established for the 6- and 8-byte
+        forms. The 4-byte form carries byte[2] == 0x19 in every occurrence
+        observed, which masks to 1 and is not one of the three known opcodes --
+        so its byte[2] layout is probably NOT the same, and its mnemonic is
+        reported as unknown rather than invented.
+        """
         if self.kind != "alu":
             return self.kind
-        return OPCODE.get(self.opcode, f"op{self.opcode}")
+        if len(self.raw) == 4:
+            return f"alu4?op={self.opcode}"
+        return OPCODE.get(self.opcode, f"op{self.opcode}?")
 
     @property
     def srcs(self):
@@ -107,6 +158,25 @@ class Insn:
         return bool(self.raw[2] & 0x20) if self.kind == "alu" else False
 
     @property
+    def third_src(self):
+        """Third source of an 8-byte FMA, or None.
+
+        byte[5] carries the RAW register field -- no bit-0 tag, unlike the two
+        6-byte-form sources. Established 12/12 across a systematic sweep, in
+        every case naming a register a load or an earlier ALU actually wrote.
+        """
+        return self.raw[5] if self.kind == "alu" and len(self.raw) == 8 else None
+
+    @property
+    def negate_third(self):
+        """byte[4] bit 4 negates the third operand (8-byte form).
+
+        Clean minimal pair: (a*b)+c has byte[4]=81, (a*b)-c has 91, and the
+        same single bit separates (a*b)+(c-d) from (a*b)-(c-d).
+        """
+        return bool(self.raw[4] & 0x10) if self.kind == "alu" and len(self.raw) == 8 else None
+
+    @property
     def negate_src1(self):
         return bool(self.raw[5] & 0x08) if self.kind == "alu" and len(self.raw) == 6 else False
 
@@ -115,31 +185,72 @@ class Insn:
         return f"<{self.mnemonic}@{self.off}{d} {self.raw.hex(' ')}>"
 
 
-def decode(text, start=64):
-    """Yield Insn over the instruction stream. Raises on an unknown byte.
+def _tile(text, i, acc, out, limit):
+    """Depth-first enumeration of complete tilings from offset i."""
+    if len(out) >= limit:
+        return
+    if i == len(text):
+        out.append(list(acc))
+        return
+    if i > len(text):
+        return
+    b = text[i]
+    if b == LOAD:
+        cands = ((14, "load"),)
+    elif b == STORE:
+        cands = ((14, "store"),)
+    elif b == END:
+        cands = ((4, "end"),)
+    elif (b & 0x0F) == ALU_LOW_NIBBLE:
+        if i + 2 >= len(text):
+            return
+        cands = tuple((n, "alu") for n in _alu_lengths(text[i + 2]))
+    else:
+        return                      # unrecognised byte: this branch is not a tiling
+    for n, k in cands:
+        if i + n > len(text):
+            continue
+        acc.append(Insn(k, i, text[i:i + n]))
+        _tile(text, i + n, acc, out, limit)
+        acc.pop()
 
-    Raising rather than skipping is deliberate: a decoder that guesses past a
-    form it does not know produces a plausible listing of an unknown ISA, which
-    is the failure this whole exercise exists to avoid.
+
+def tilings(text, start=64, limit=16):
+    """Every valid complete tiling of the stream, up to `limit`.
+
+    A deeply nested expression can admit several: two 4-byte ALUs span exactly
+    what one 8-byte ALU does. In a 39-build systematic sweep every stream tiled
+    uniquely, but `((a+b)*(c+d)) * ((a-b)*(c-d))` admits five.
     """
     i = start
+    pre = []
     if text[i:i + 4].hex() == "1ca01006":       # fixed 4-byte preamble
-        yield Insn("preamble", i, text[i:i + 4])
+        pre.append(Insn("preamble", i, text[i:i + 4]))
         i += 4
-    while i < len(text):
-        b = text[i]
-        if b == LOAD:
-            n, k = 14, "load"
-        elif b == STORE:
-            n, k = 14, "store"
-        elif b == END:
-            n, k = 4, "end"
-        elif (b & 0x0F) == ALU_LOW_NIBBLE:
-            n, k = (8 if (text[i + 2] & 0x0F) == 0x0E else 6), "alu"
-        else:
-            raise ValueError(f"unrecognised instruction byte 0x{b:02x} at {i}")
-        yield Insn(k, i, text[i:i + n])
-        i += n
+    out = []
+    _tile(text, i, [], out, limit)
+    return [pre + t for t in out]
+
+
+def decode_unique(text, start=64):
+    """The single valid tiling, or raise.
+
+    Raises AmbiguousTiling when more than one exists rather than returning the
+    first. A backtracking decoder that returns its first success presents an
+    arbitrary choice as a decode, and a listing of an unverified ISA that
+    happens to be self-consistent is indistinguishable from a correct one.
+    """
+    ts = tilings(text, start)
+    if not ts:
+        raise ValueError("no valid tiling of the instruction stream")
+    if len(ts) > 1:
+        raise AmbiguousTiling(f"{len(ts)} valid tilings; stream is ambiguous")
+    return ts[0]
+
+
+def decode(text, start=64):
+    """Yield Insn over the unique tiling. See decode_unique."""
+    yield from decode_unique(text, start)
 
 
 def load_map(insns):
