@@ -182,6 +182,10 @@ FORM_LEN = {
     (0x03, 0x20, 0x20):  8,   # float (a < b) ? c : d
     (0x03, 0x9f, 0x00): 12,   # float float(int(a) + 1)
     # Added from the widened corpus; same method, more witnesses.
+    (0x02, 0x3e, 0x00):  6,   # float min(max(a,b), c) -- 4 streams, by dataflow
+    (0x03, 0x2f, 0x00): 10,   # int a << (b & 7) -- at 10 the rest of the body is
+                              # exactly one class-7 form; at any other length it
+                              # does not tile
     (0x02, 0x3c, 0x00): 12,
     (0x03, 0xa7, 0x00): 10,
 }
@@ -205,6 +209,8 @@ MATH_LEN = {
     (0x05, 0x5c):  8,   # int popcount(a[idx])
     (0x07, 0xac):  8,   # int(float(a)) -- a7 07 56 00 02 00 ac 60
     (0x10, 0x10): 12,   # int (a*b)*c -- second multiply, established by dataflow
+    (0x10, 0x20): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
+    (0x20, 0x10): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
     # Added from the widened corpus; same method, more witnesses.
     (0x10, 0x00): 12,
     (0x20, 0x00): 12,
