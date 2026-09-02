@@ -292,10 +292,14 @@ class Insn:
             # minmax and unary are 32-bit in every build measured; their fields
             # are even or odd-with-tag accordingly.
             return f & ~1
-        # Classes 0x7 (convert) and 0xf (floor/exp2/...) put their destination
-        # somewhere else: float floor(a) is 2f 00 56 00 02 00 b0 40 02 00 and
-        # stores from register 0, but (0x2f >> 3) & ~1 is 4. byte[3] is 00 in
-        # both that and exp2, which is a lead, not a result.
+        if self.kind == "math":
+            # Class 0xf carries its destination in byte[3], as a raw field in
+            # the same convention a load uses -- NOT in byte[0]. Confirmed 6/6
+            # against the store's source field for a final instruction and
+            # against a consumer's operand for a chained one, over destinations
+            # 00, 04, 08 and 0a.
+            return self.raw[3]
+        # Class 0x7 (convert) is not established.
         return None
 
     @property
@@ -314,6 +318,22 @@ class Insn:
             if not (t & 0x04):
                 return f"f{base}"
             return f"{base}.{'s' if t & 0x02 else 'u'}32"
+        if self.kind == "math":
+            # Operation family from byte[0] bit 7 and byte[1]; within the
+            # rounding family byte[8] selects the mode. Each name below is the
+            # Metal builtin that produced it, so they are observations rather
+            # than invented mnemonics.
+            fam = (bool(self.raw[0] & 0x80), self.raw[1])
+            if self.raw[6:8] != b"\xb0\x40":
+                # 1.0f/a is af 00 56 00 02 00 10 48 20 00 -- byte[6..7] differ,
+                # so it is a different sub-form and is not named here.
+                return f"math?b1={self.raw[1]:#04x},b6={self.raw[6]:#04x}"
+            if fam == (False, 0x00):
+                return {0x00: "rint", 0x02: "floor",
+                        0x04: "ceil", 0x06: "trunc"}.get(
+                            self.raw[8], f"round?sel={self.raw[8]:#04x}")
+            return {(True, 0x01): "rsqrt", (True, 0x02): "exp2",
+                    (False, 0x02): "log2"}.get(fam, f"math?b1={self.raw[1]:#04x}")
         if self.kind == "unary":
             # byte[2] varies 0e/0f and byte[5] carries bits that do not yet fit
             # one model; recorded as class and length only.
@@ -353,6 +373,12 @@ class Insn:
         fabs form: it decodes, it looks right, it is not. Hence returning None
         rather than a best effort.
         """
+        if self.kind == "math":
+            # Class 0xf holds its single source in byte[5], DOUBLED. Confirmed
+            # 6/6 against the producing instruction's destination, over source
+            # fields 00, 04, 06 and 0a -- byte[5] read 00, 08, 0c and 14.
+            # Why it is scaled here and not elsewhere is not established.
+            return ((self.raw[5] // 2, False),)
         if self.kind != "alu":
             return ()
         w = self.width

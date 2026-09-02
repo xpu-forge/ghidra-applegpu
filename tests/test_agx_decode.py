@@ -129,3 +129,43 @@ class TestModifierBlock:
         assert agx_decode.insn_len(bytes.fromhex("09051c0100c0"), 0) == 6
         assert agx_decode.insn_len(bytes.fromhex("09051d0100c0"), 0) == 6
         assert agx_decode.insn_len(bytes.fromhex("09051e01810802c0"), 0) == 8
+
+
+class TestMathClass:
+    """Class 0xf -- floor/ceil/trunc/rint/exp2/log2/rsqrt.
+
+    This class does NOT follow byte[0] = (dest << 3) | class: its destination
+    is in byte[3] and its single source in byte[5], doubled. Assuming the
+    arithmetic layout here would have reported register 4 for float floor(a),
+    which stores from register 0.
+    """
+
+    def math(self, hexstr):
+        return agx_decode.Insn("math", 0, bytes.fromhex(hexstr.replace(" ", "")))
+
+    def test_destination_is_byte_three(self):
+        assert self.math("2f 00 56 00 02 00 b0 40 02 00").dest == 0x00
+        assert self.math("2f 00 54 08 03 0c b0 40 02 00").dest == 0x08
+
+    def test_source_is_byte_five_halved(self):
+        """byte[5] read 00, 08, 0c and 14 for source fields 00, 04, 06 and 0a."""
+        assert [s for s, _ in self.math("2f 00 54 08 03 0c b0 40 02 00").srcs] == [0x06]
+        assert [s for s, _ in self.math("2f 00 56 00 02 00 b0 40 02 00").srcs] == [0x00]
+
+    def test_rounding_mode_selector(self):
+        for sel, name in ((0x00, "rint"), (0x02, "floor"),
+                          (0x04, "ceil"), (0x06, "trunc")):
+            i = self.math(f"2f 00 56 00 02 00 b0 40 {sel:02x} 00")
+            assert i.mnemonic == name, f"selector {sel:#04x}"
+
+    def test_operation_family(self):
+        assert self.math("af 01 56 00 02 00 b0 40 00 00").mnemonic == "rsqrt"
+        assert self.math("af 02 56 00 02 00 b0 40 00 00").mnemonic == "exp2"
+        assert self.math("2f 02 56 00 02 00 b0 40 00 00").mnemonic == "log2"
+
+    def test_reciprocal_subform_is_not_named(self):
+        """1.0f/a has different byte[6..7], so it is a different sub-form.
+
+        Naming it from the rounding family's table would be an invention.
+        """
+        assert self.math("af 00 56 00 02 00 10 48 20 00").mnemonic.startswith("math?")

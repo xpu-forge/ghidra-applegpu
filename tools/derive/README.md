@@ -340,6 +340,31 @@ Still open, but no longer blocking: whether multiply's two extra bytes are
 padding or a field that is always zero. The four-byte block is identical in all
 three forms, which favours padding.
 
+**Class `0xf` (floor / ceil / trunc / rint / exp2 / log2 / rsqrt) has its own
+layout.** It does *not* follow `byte[0] = (dest << 3) | class`:
+
+    byte[3]   destination field, raw, same convention as a load
+    byte[5]   the single source field, DOUBLED
+    byte[8]   rounding mode: 00 rint, 02 floor, 04 ceil, 06 trunc
+    byte[0] bit 7 + byte[1]   operation family
+
+Destination confirmed 6/6 against the store's source field or a consumer's
+operand, over `00`, `04`, `08` and `0a`. Source confirmed 6/6 against the
+producing instruction's destination -- `byte[5]` read `00`, `08`, `0c` and `14`
+for source fields `00`, `04`, `06` and `0a`. Why the source is scaled here and
+nowhere else is not established.
+
+Assuming the arithmetic layout for this class would report register 4 for float
+`floor(a)`, which stores from register 0 -- the same hazard shape as reading a
+float rule at half precision.
+
+`1.0f/a` has different `byte[6..7]` (`10 48` against `b0 40`), so it is a
+distinct sub-form and is not named.
+
+Whole-stream decoding, both widths, including class-`0xf` builds: **142/142**
+end to end, **142/142** final destinations against the store, **242/242**
+chained destinations read by a later instruction.
+
 ## Uniqueness is not correctness
 
 Two failure modes, one level apart, and the second is the one that bites.
