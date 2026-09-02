@@ -65,8 +65,30 @@ by a probe built to confirm it.
 """
 
 LOAD, STORE, END = 0x67, 0xe7, 0x0e
-ALU_LOW_NIBBLE = 0x09
+
+# byte[0] = (destination << 4) | class. The low nibble is the instruction
+# class; the high nibble, doubled, is the destination register -- and that
+# holds across classes, not just arithmetic.
+#
+# An earlier model treated 0x02 as an opcode identifying a "min/max class".
+# It is class 2 with destination 0; 0x12 is the same instruction writing
+# destination 2. Confirmed against the store's source field, which is
+# independent of anything in the ALU encoding.
+CLASS_ARITH = 0x9
+CLASS_MINMAX = 0x2
+CLASS_UNARY = 0xB
+CLASS_NAMES = {CLASS_ARITH: "alu", CLASS_MINMAX: "minmax", CLASS_UNARY: "unary"}
+
 OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
+
+
+class UnresolvedLength(ValueError):
+    """A form whose length is known not to be determined by the bytes we read.
+
+    Raised rather than guessed. The last two times a length looked determined
+    by one byte it was determined by another, and a wrong length mis-tiles
+    everything downstream while still producing a listing.
+    """
 
 
 class AmbiguousTiling(ValueError):
@@ -79,26 +101,46 @@ class AmbiguousTiling(ValueError):
     """
 
 
-def alu_len(text, i):
-    """Length of the ALU instruction at offset i. Deterministic.
+def insn_len(text, i):
+    """Length of the class-bearing instruction at offset i.
 
-        byte[2] == 0x19       -> 4
-        else byte[4] == 0x00  -> 6
-        else                  -> 8
+        class 0x2 (min/max)  -> 6
+        class 0xb (unary)    -> 10
+        class 0x9 (arith):
+            byte[2] == 0x19      -> 4
+            byte[4] == 0x00      -> 6
+            byte[4] & 0x02 == 0  -> 8
+            byte[4] & 0x02       -> 10, EXCEPT for multiply (see below)
 
-    Zero exceptions over 132 ALU instructions. Both bytes consulted lie inside
-    the instruction and are read in order, so this is an ordinary
-    variable-length scheme rather than lookahead.
+    Measured over a 55-build sweep decoding end to end, with no exceptions
+    inside it: 6 x len4, 93 x len6, 17 x len8, 10 x len10, 3 x min/max.
 
-    An earlier model read length out of byte[2]'s low nibble and recorded one
-    "measured exception" (`49 07 3c 09 01 08 02 80`, a 3c at length 8). This
-    rule dissolves it rather than accommodating it: that instruction has
-    byte[4] == 0x01, so it is 8 bytes. byte[2] never encoded length at all --
-    the correlation held only in a corpus where byte[4] happened to be 0x00.
+    An earlier model read length from byte[2]'s low nibble with one recorded
+    "exception". byte[2] never encoded length -- that correlation held only in
+    a corpus where byte[4] happened to be 0x00.
+
+    Unresolved: byte[4] == 0x02 gives 10 bytes for an add and 12 for a
+    multiply, differing only in byte[2]. So byte[4] alone does not separate 10
+    from 12, exactly as byte[2] alone did not separate 6 from 8. That case
+    raises rather than guessing.
     """
+    cls = text[i] & 0x0F
+    if cls == CLASS_MINMAX:
+        return 6
+    if cls == CLASS_UNARY:
+        return 10
     if text[i + 2] == 0x19:
         return 4
-    return 6 if text[i + 4] == 0x00 else 8
+    b4 = text[i + 4]
+    if b4 == 0x00:
+        return 6
+    if not (b4 & 0x02):
+        return 8
+    if (text[i + 2] & 0x07) == 5:          # multiply with a modifier: 12, not 10
+        raise UnresolvedLength(
+            f"class 9 multiply at {i} with byte[4]=0x{b4:02x}: observed at 12 "
+            f"bytes where an add is 10; the discriminator is not established")
+    return 10
 
 
 class Insn:
@@ -110,13 +152,19 @@ class Insn:
         return self.raw[2] & 0x07 if self.kind == "alu" else None
 
     @property
+    def insn_class(self):
+        return self.raw[0] & 0x0F if self.kind in CLASS_NAMES.values() else None
+
+    @property
     def dest(self):
         """Destination register field, or None.
 
-        Measured for 00 and 04; higher values follow the same rule in a
-        monotonic pressure series but were not confirmed against ground truth.
+        (byte[0] >> 4) * 2, and this holds across classes rather than only
+        arithmetic -- confirmed against the store's source field, which is
+        independent of anything in the ALU encoding. Measured for 00, 04, 06
+        and 08; 0a and above extrapolated.
         """
-        return (self.raw[0] >> 4) * 2 if self.kind == "alu" else None
+        return (self.raw[0] >> 4) * 2 if self.kind in CLASS_NAMES.values() else None
 
     @property
     def mnemonic(self):
@@ -128,6 +176,16 @@ class Insn:
         so its byte[2] layout is probably NOT the same, and its mnemonic is
         reported as unknown rather than invented.
         """
+        if self.kind == "minmax":
+            t = self.raw[4]
+            base = "min" if t & 0x01 else "max"
+            if not (t & 0x04):
+                return f"f{base}"
+            return f"{base}.{'s' if t & 0x02 else 'u'}32"
+        if self.kind == "unary":
+            # byte[2] varies 0e/0f and byte[5] carries bits that do not yet fit
+            # one model; recorded as class and length only.
+            return f"unary?b2={self.raw[2]:#04x}"
         if self.kind != "alu":
             return self.kind
         if len(self.raw) == 4:
@@ -177,8 +235,35 @@ class Insn:
         return bool(self.raw[4] & 0x10) if self.kind == "alu" and len(self.raw) == 8 else None
 
     @property
+    def minmax_type(self):
+        """(op, signedness, domain) for a min/max, read from byte[4].
+
+            bit 0  min (1) / max (0)
+            bit 1  signed (1) / unsigned (0)
+            bit 2  integer (1) / float (0)
+
+        Six builds, three types, two operations, fully consistent. Bit 2 is why
+        the float pair looked unlike the int pair under an earlier two-bit
+        reading of this byte.
+        """
+        if self.kind != "minmax":
+            return None
+        t = self.raw[4]
+        return ("min" if t & 0x01 else "max",
+                "signed" if t & 0x02 else "unsigned",
+                "int" if t & 0x04 else "float")
+
+    @property
     def negate_src1(self):
-        return bool(self.raw[5] & 0x08) if self.kind == "alu" and len(self.raw) == 6 else False
+        """byte[5] bit 3 negates a source, in the 6- and 10-byte forms.
+
+        Same bit position in both, so it generalises rather than being specific
+        to the short form. NOT applicable to the 8-byte FMA, where byte[5] is
+        the third source itself and byte[4] bit 4 carries its negate.
+        """
+        if self.kind != "alu" or len(self.raw) not in (6, 10):
+            return None
+        return bool(self.raw[5] & 0x08)
 
     def __repr__(self):
         d = "" if self.dest is None else f" ->{self.dest:02x}"
@@ -201,10 +286,13 @@ def _tile(text, i, acc, out, limit):
         cands = ((14, "store"),)
     elif b == END:
         cands = ((4, "end"),)
-    elif (b & 0x0F) == ALU_LOW_NIBBLE:
+    elif (b & 0x0F) in CLASS_NAMES:
         if i + 4 >= len(text):
             return
-        cands = ((alu_len(text, i), "alu"),)
+        try:
+            cands = ((insn_len(text, i), CLASS_NAMES[b & 0x0F]),)
+        except UnresolvedLength:
+            return
     else:
         return                      # unrecognised byte: this branch is not a tiling
     for n, k in cands:
@@ -252,8 +340,8 @@ def decode(text, start=64):
             n, k = 14, "store"
         elif b == END:
             n, k = 4, "end"
-        elif (b & 0x0F) == ALU_LOW_NIBBLE:
-            n, k = alu_len(text, i), "alu"
+        elif (b & 0x0F) in CLASS_NAMES:
+            n, k = insn_len(text, i), CLASS_NAMES[b & 0x0F]
         else:
             raise ValueError(f"unrecognised instruction byte 0x{b:02x} at {i}")
         yield Insn(k, i, text[i:i + n])
@@ -278,7 +366,7 @@ def fully_decodable(text, start=64):
     try:
         list(decode(text, start))
         return True
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, UnresolvedLength):
         return False
 
 

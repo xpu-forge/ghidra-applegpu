@@ -135,26 +135,41 @@ across eight builds at three lengths:
     xxxx1001      ALU             6 bytes, or 8 when (byte[2] & 0x0f) == 0x0e
     0x0e          end             4 bytes
 
-An ALU instruction is any byte whose **low nibble is 9**. An earlier version of
-this file listed 0x09 and 0x29 as the two ALU starts, which is why the decoder
-failed under register pressure: byte[0] walks 09, 29, 39, 49, 59, 69, and that
-progression is the destination register climbing rather than an unknown form.
+**byte[0] = (destination << 4) | class.** The low nibble is the instruction
+class, the high nibble doubled is the destination, and that holds across
+classes rather than only arithmetic -- confirmed against the store's source
+field, which is independent of anything in the ALU encoding.
 
-There is also a **4-byte ALU form**, used when both sources are temporaries --
-no modifiers to encode, so the flag bytes are dropped.
+    class 0x9   arithmetic
+    class 0x2   min/max
+    class 0xb   unary
+
+This supersedes two earlier entries. "An ALU is any byte with low nibble 9" was
+right but partial, and "min/max are a separate class beginning 0x02" was wrong:
+`0x02` is class 2 at destination 0, and `0x12` is the same instruction writing
+destination 2. Reading `byte[0]` as an opcode is what made them look unrelated.
+
+There is a **4-byte** arithmetic form, used when both sources are temporaries --
+no modifiers to encode, so the flag bytes are dropped -- and a **10-byte** form
+carrying source modifiers, which is what `fabs(a)+b` compiles to as a *single*
+instruction.
 
 **The "unidentified 0x54 form" does not exist.** It was this decoder sizing
 every ALU at 6 or 8 bytes, so on a 4-byte instruction it swallowed the
-following store's `0xe7` and landed in the store's interior. 0x54 is a byte
-inside a store. The only class still outside the framing is 0x02 (min/max).
+following store's `0xe7` and landed in the store's interior.
 
-**ALU length**, with zero exceptions over 132 instructions:
+**Instruction length**, over a 55-build sweep decoding end to end:
 
-    byte[2] == 0x19        ->  4 bytes
-    else byte[4] == 0x00   ->  6 bytes
-    else                   ->  8 bytes
+    class 0x2 (min/max)   ->  6
+    class 0xb (unary)     -> 10
+    class 0x9 (arith):
+        byte[2] == 0x19       ->  4
+        byte[4] == 0x00       ->  6
+        byte[4] & 0x02 == 0   ->  8
+        byte[4] & 0x02        -> 10   (except multiply -- see below)
 
-Both bytes lie inside the instruction and are read in order, so this is an
+Counts: 6 x len4, 93 x len6, 17 x len8, 10 x len10, 3 x min/max. Every byte
+consulted lies inside the instruction and is read in order, so this is an
 ordinary variable-length scheme, not lookahead.
 
 This replaces an earlier entry claiming length came from byte[2]'s low nibble
@@ -194,16 +209,25 @@ an opcode would have made them four different instructions.
 **Subtraction is not an opcode.** `a-b` and `a+(-b)` are byte-identical over
 all 120 bytes.
 
-**Negate is a general source modifier**, ALU byte[5] bit 3, appearing on
-multiply as well as add.
+**Negate is a general source modifier**, byte[5] bit 3 -- the same bit position
+in the 6-byte and 10-byte forms, so it generalises across lengths rather than
+being specific to the short one, and it appears on multiply as well as add. It
+does not apply to the 8-byte FMA, where byte[5] is the third source itself and
+byte[4] bit 4 carries that operand's negate.
 
-**min/max are a different instruction class.** They begin 0x02, not 0x09/0x29,
-and their selector is **byte[4]** -- byte[2] is a constant `1e` across all four
-forms, so reading it as an opcode under the rule above would wrongly report
-`fma`. Within byte[4]: bit 0 min(1)/max(0), bit 1 signed(1)/unsigned(0), bit 2
-constant. An earlier entry gave this as "byte 100", which was only where a
-single-instruction shader placed it -- the same absolute-offset error this file
-already had to correct once for fmul.
+**min/max carry their operand type in byte[4]**, three bits, all measured over
+six builds covering three types and two operations:
+
+    bit 0   min (1) / max (0)
+    bit 1   signed (1) / unsigned (0)
+    bit 2   integer (1) / float (0)
+
+    float min 01   float max 00
+    int   min 07   int   max 06
+    uint  min 05   uint  max 04
+
+Bit 2 is why the float pair looked unlike the int pair under an earlier
+two-bit reading of this byte.
 
 **The load's argument-table slot is a dense index in ascending binding order**,
 not the raw buffer index. `buffer(3)`/`buffer(4)` still yield slots `01`/`02`;
@@ -247,13 +271,15 @@ looking unique -- forcing an unknown form into a known one deforms the
 surrounding tiling to fit. This is the same failure as a backtracking decoder
 returning its first hit, one level up.
 
-It has already produced a wrong answer here. A build using `fabs` appeared to
-show a 4-byte add at `byte[2] == 0x1c`, against the multiply's `0x19` -- a
-clean two-point result answering an open question. It was wrong. That build
-contains an unidentified form (`02 00 00 00 03 00`), and the apparent 4-byte
-instruction was the first four bytes of a real 6-byte one, whose prefix is
-byte-identical. Nothing in bytes 0..3 distinguishes them, which is not how a
-decodable length field behaves.
+It has already produced a wrong answer here, and the resolution shows the guard
+was pointing at the right thing. A build using `fabs` appeared to show a 4-byte
+add at `byte[2] == 0x1c` against the multiply's `0x19` -- a clean two-point
+result answering an open question. It was wrong. The missing form was the
+10-byte arithmetic instruction: `fabs(a)+b` is a *single* instruction, not a
+4-byte add followed by something else. So the 4-byte add never existed, and
+both independent tells -- the prefix collision, and the length rule
+disagreeing -- were pointing at the same absent form rather than at two
+separate problems.
 
 `fully_decodable()` is the guard: **a build is fit for deriving fields only if
 every byte is consumed by an already-established form.** Three of 78 builds in
@@ -312,7 +338,14 @@ decoder renders these as `alu4?op=N` rather than inventing a mnemonic.
 
 **`byte[7]` of the 8-byte form**, which varies over `20`, `28` and `c0`.
 
-**The 0x02 class** (min/max). This now blocks more than itself: `fabs`, `sqrt`
-and `min` all route through forms that cannot yet be decoded, so any build
-using a math builtin is *untrustworthy for derivation* rather than merely
-undecodable -- the more dangerous of the two states.
+**The 10-vs-12 length discriminator.** `byte[4] == 0x02` gives 10 bytes for an
+add and 12 for a multiply, differing only in byte[2]. So byte[4] alone does not
+separate them, exactly as byte[2] alone did not separate 6 from 8. `insn_len`
+raises rather than guessing: the last two times a length looked determined by
+one byte, it was determined by another.
+
+**The unary class's modifier encoding.** `-fabs(a)` has byte[2] `0f` where
+`fabs(a)` has `0e`, and gains byte[5] bit 3 -- so byte[2] bit 0 looks like an
+absolute-value flag, except plain `fabs(a)` does not set it. Both `fabs(a)` and
+`-a` carry byte[5] bit 1, so that is not abs either. Three observations that do
+not fit one model, so the class is recorded as length and class only.
