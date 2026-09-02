@@ -269,23 +269,23 @@ MATH_LEN = {
 # lengths established the same way. Kept separate because arithmetic length is
 # normally a function of byte[4] rather than a table lookup.
 ARITH_FORM_LEN = {
-    0x20: 10,   # float (a < b) ? c : d          -- f16 class
+    0x20: 4,   # float (a < b) ? c : d          -- f16 class
     0x35:  6,   # float fmod(a, b)
     0x24: 14,   # float ((a*b)*e) under pressure -- by dataflow
     0x59: 14,   # float ((a*b)*e) under pressure -- by dataflow
     # Greedy search scored on CONSISTENCY first, then decoder progress.
     0x09:  8,
-    0x10: 14,
+    0x10: 10,
     0x12: 16,
-    0x16: 10,
+    0x16: 14,
     0x17:  4,
-    0x1a:  8,
+    0x1a:  16,
     0x21: 16,
-    0x25:  6,
-    0x2b: 12,
+    0x25:  16,
+    0x2b: 4,
     0x30: 14,
-    0x36:  8,
-    0x69:  6,
+    0x36:  14,
+    0x69:  10,
     # Greedy search, as for the tables above: scored by how far the decoder
     # gets, because these streams have several unknowns each.
 }
