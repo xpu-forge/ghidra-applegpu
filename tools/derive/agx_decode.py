@@ -181,6 +181,16 @@ FORM_LEN = {
     (0x02, 0x29, 0xa0):  8,   # float (a*b) + sign(c+d)
     (0x03, 0x20, 0x20):  8,   # float (a < b) ? c : d
     (0x03, 0x9f, 0x00): 12,   # float float(int(a) + 1)
+    # Solved by trying each candidate length and keeping the one under which
+    # the whole stream becomes dataflow-consistent, not merely tileable.
+    (0x02, 0x2c, 0x00):  6,
+    (0x02, 0x24, 0x00): 16,
+    (0x02, 0x26, 0x00): 16,
+    (0x03, 0x3a, 0x00): 14,
+    (0x03, 0x3b, 0x00): 14,
+    (0x03, 0x3c, 0x00): 14,
+    (0x03, 0x39, 0x20):  8,
+    (0x01, 0x3b, 0x20):  4,
     # Added from the widened corpus; same method, more witnesses.
     (0x02, 0x3e, 0x00):  6,   # float min(max(a,b), c) -- 4 streams, by dataflow
     (0x03, 0x3e, 0x00): 10,   # int (a ^ b) ^ c   -- 0x1e with the feeds-ALU bit
@@ -212,6 +222,7 @@ MATH_LEN = {
     (0x07, 0xac):  8,   # int(float(a)) -- a7 07 56 00 02 00 ac 60
     (0x10, 0x10): 12,   # int (a*b)*c -- second multiply, established by dataflow
     (0x10, 0x20): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
+    (0x41, 0x00): 10,   # int ((a+b)+e) + sum -- by whole-stream consistency
     (0x00, 0x20): 12,   # int (a + (b*c)) + d -- at 12 the rest of the body is
                         # one class-7 form then the store; at 10 the decoder
                         # lands inside the store
