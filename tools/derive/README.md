@@ -143,6 +143,8 @@ field, which is independent of anything in the ALU encoding.
     class 0x9   arithmetic
     class 0x2   min/max
     class 0xb   unary
+    class 0x7   integer-to-float conversion        (8 bytes)
+    class 0xf   floor/ceil/trunc/rint/exp2/log2/rsqrt  (10 bytes)
 
 This supersedes two earlier entries. "An ALU is any byte with low nibble 9" was
 right but partial, and "min/max are a separate class beginning 0x02" was wrong:
@@ -158,19 +160,26 @@ instruction.
 every ALU at 6 or 8 bytes, so on a 4-byte instruction it swallowed the
 following store's `0xe7` and landed in the store's interior.
 
-**Instruction length**, over a 55-build sweep decoding end to end:
+**Instruction length:**
 
-    class 0x2 (min/max)   ->  6
-    class 0xb (unary)     -> 10
+    class 0x2 (min/max)             ->  6
+    class 0xb (unary), 0xf (math)   -> 10
+    class 0x7 (convert)             ->  8
     class 0x9 (arith):
-        byte[2] == 0x19       ->  4
-        byte[4] == 0x00       ->  6
-        byte[4] & 0x02 == 0   ->  8
-        byte[4] & 0x02        -> 10   (except multiply -- see below)
+        byte[2] == 0x19                     ->  4
+        byte[2] low nibble not in {c,d,e}   ->  not established
+        byte[4] == 0x00                     ->  6
+        byte[4] & 0x02 == 0                 ->  8
+        byte[4] & 0x02, opcode == fadd      -> 10
+        byte[4] & 0x02, otherwise           ->  not established
 
-Counts: 6 x len4, 93 x len6, 17 x len8, 10 x len10, 3 x min/max. Every byte
-consulted lies inside the instruction and is read in order, so this is an
-ordinary variable-length scheme, not lookahead.
+Every byte consulted lies inside the instruction and is read in order, so this
+is an ordinary variable-length scheme, not lookahead.
+
+**byte[8] is a per-operand modifier mask** -- one bit per source, set when that
+source carries a modifier. `fabs(a)+b` gives `02`, `b+fabs(a)` gives `01`, and
+`fabs(a)+fabs(b)` gives `03`. The conjunction is what makes it a measurement
+rather than an inference.
 
 This replaces an earlier entry claiming length came from byte[2]'s low nibble
 with one "measured exception". The rule above dissolves that exception rather
@@ -338,14 +347,36 @@ decoder renders these as `alu4?op=N` rather than inventing a mnemonic.
 
 **`byte[7]` of the 8-byte form**, which varies over `20`, `28` and `c0`.
 
-**The 10-vs-12 length discriminator.** `byte[4] == 0x02` gives 10 bytes for an
-add and 12 for a multiply, differing only in byte[2]. So byte[4] alone does not
-separate them, exactly as byte[2] alone did not separate 6 from 8. `insn_len`
-raises rather than guessing: the last two times a length looked determined by
-one byte, it was determined by another.
+**The 10-vs-12 length discriminator.** With `byte[4]` bit 1 set, an add is 10
+bytes but a multiply and an FMA are both 12, differing only in byte[2]. So
+byte[4] alone does not separate them, exactly as byte[2] alone did not separate
+6 from 8.
+
+There is a specific alternative worth testing before accepting an
+opcode-dependent length, which would be an odd thing for an ISA to do: **every
+12-byte instance observed ends in `00 00`**, so it may be a 10-byte instruction
+plus two bytes of padding. Alignment is ruled out -- the 10-byte cases leave the
+next instruction at offset 106, which is not 4-aligned, so padding-to-alignment
+would have padded both. The concrete test is a build where those trailing bytes
+are non-zero; a wider or lower-precision type is the obvious place to look,
+since a field that is zero for `float` may not be for `half`.
+
+**The class-9 immediate form.** `a*2.0f` is `09 c1 15 01 80 c0` -- six bytes,
+where `byte[4] == 0x80` would otherwise predict eight. One observation, so the
+form is recorded and declined rather than decoded. It does retroactively
+explain the `a+a` strength-reduction noted several rounds ago as "unusable".
 
 **The unary class's modifier encoding.** `-fabs(a)` has byte[2] `0f` where
 `fabs(a)` has `0e`, and gains byte[5] bit 3 -- so byte[2] bit 0 looks like an
 absolute-value flag, except plain `fabs(a)` does not set it. Both `fabs(a)` and
-`-a` carry byte[5] bit 1, so that is not abs either. Three observations that do
-not fit one model, so the class is recorded as length and class only.
+`-a` carry byte[5] bit 1, so that is not abs either.
+
+One reading fits all three: abs and negate live in different bytes, and byte[5]
+bit 1 means something else that both happen to carry. It is consistent with
+every observation and **unfalsified rather than confirmed**, because settling it
+needs a class-b instruction carrying neither modifier and no operation has been
+found that lowers to one. Recorded here as an open hypothesis, not as a field.
+
+**Class 0xf's operation selector.** floor/ceil/trunc/rint appear to be chosen
+by the last byte (`02`/`04`/`06`/`00`), but that comes from a survey rather than
+a verified decode. A lead, not a field.

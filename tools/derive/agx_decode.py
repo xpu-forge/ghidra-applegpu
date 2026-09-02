@@ -77,7 +77,16 @@ LOAD, STORE, END = 0x67, 0xe7, 0x0e
 CLASS_ARITH = 0x9
 CLASS_MINMAX = 0x2
 CLASS_UNARY = 0xB
-CLASS_NAMES = {CLASS_ARITH: "alu", CLASS_MINMAX: "minmax", CLASS_UNARY: "unary"}
+CLASS_CVT = 0x7      # integer-to-float conversion
+CLASS_MATH = 0xF     # floor / ceil / trunc / rint / exp2 / log2 / rsqrt
+CLASS_NAMES = {CLASS_ARITH: "alu", CLASS_MINMAX: "minmax", CLASS_UNARY: "unary",
+               CLASS_CVT: "cvt", CLASS_MATH: "math"}
+
+# byte[2]'s low nibble on class-9 arithmetic. c/d/e are the register forms
+# whose lengths are established; 5 is an immediate form seen once and NOT
+# established. The alphabet has grown from three classes to five in one round,
+# from six builtins, so it should not be assumed complete.
+ARITH_FORMS = (0xC, 0xD, 0xE)
 
 OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
 
@@ -127,19 +136,37 @@ def insn_len(text, i):
     cls = text[i] & 0x0F
     if cls == CLASS_MINMAX:
         return 6
-    if cls == CLASS_UNARY:
+    if cls in (CLASS_UNARY, CLASS_MATH):
         return 10
-    if text[i + 2] == 0x19:
+    if cls == CLASS_CVT:
+        return 8
+    if cls != CLASS_ARITH:
+        raise UnresolvedLength(f"unknown instruction class 0x{cls:x} at {i}")
+    b2 = text[i + 2]
+    if b2 == 0x19:
         return 4
+    if (b2 & 0x0F) not in ARITH_FORMS:
+        # e.g. 0x15, the immediate form: a*2.0f is 09 c1 15 01 80 c0, six bytes,
+        # where byte[4]=0x80 would otherwise predict eight. One observation, so
+        # the form is recorded rather than decoded.
+        raise UnresolvedLength(
+            f"class 9 arithmetic at {i} with byte[2]=0x{b2:02x}: form not established")
     b4 = text[i + 4]
     if b4 == 0x00:
         return 6
     if not (b4 & 0x02):
         return 8
-    if (text[i + 2] & 0x07) == 5:          # multiply with a modifier: 12, not 10
+    # With byte[4] bit 1 set: fadd is 10, but fmul and fma are both 12,
+    # differing from fadd only in byte[2]. So byte[4] does not determine length
+    # on its own, exactly as byte[2] did not separate 6 from 8. Every 12-byte
+    # instance observed ends in 00 00, so this may be a 10-byte instruction
+    # plus two bytes of padding -- alignment is ruled out (10-byte cases leave
+    # the next instruction at 106, which is not 4-aligned). The concrete test
+    # is a build where those trailing bytes are non-zero.
+    if (b2 & 0x07) != 4:
         raise UnresolvedLength(
-            f"class 9 multiply at {i} with byte[4]=0x{b4:02x}: observed at 12 "
-            f"bytes where an add is 10; the discriminator is not established")
+            f"class 9 non-add at {i} with byte[4]=0x{b4:02x}: observed at 12 "
+            f"bytes where an add is 10; discriminator not established")
     return 10
 
 
@@ -252,6 +279,22 @@ class Insn:
         return ("min" if t & 0x01 else "max",
                 "signed" if t & 0x02 else "unsigned",
                 "int" if t & 0x04 else "float")
+
+    @property
+    def src_modifier_mask(self):
+        """byte[8]: one bit per source, set when that source carries a modifier.
+
+            fabs(a) + b        byte[8] = 02
+            b + fabs(a)        byte[8] = 01
+            fabs(a) + fabs(b)  byte[8] = 03
+            fabs(a) * fabs(b)  byte[8] = 03
+
+        The conjunction case is what makes this a measurement rather than an
+        inference: 03 appears exactly when both operands are modified.
+        """
+        if self.kind != "alu" or len(self.raw) < 10:
+            return None
+        return self.raw[8]
 
     @property
     def negate_src1(self):
