@@ -842,7 +842,14 @@ class Insn:
         6-byte-form sources. Established 12/12 across a systematic sweep, in
         every case naming a register a load or an earlier ALU actually wrote.
         """
-        return self.raw[5] if self.kind == "alu" and len(self.raw) == 8 else None
+        # Any fma, not only the 8-byte one. Once the base length was corrected
+        # to 6 the short fmas stopped reporting a third operand, and the
+        # instruction feeding them looked as though nothing read its result.
+        if self.kind != "alu" or len(self.raw) < 6:
+            return None
+        if (self.raw[2] & 0x07) != 6:
+            return None
+        return None if _immediate(self.raw[5]) else self.raw[5]
 
     @property
     def negate_third(self):
