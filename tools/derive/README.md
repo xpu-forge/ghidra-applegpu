@@ -402,9 +402,9 @@ Against a 534-shader corpus spanning `float`, `half`, `int` and `uint`:
 
 | | |
 |---|---|
-| tiles end to end | **98.3%** |
-| fully verified | **93.8%** |
-| sources naming a register something wrote | **99.4%** |
+| tiles end to end | **99.3%** |
+| fully verified | **94.6%** |
+| sources naming a register something wrote | **99.5%** |
 
 Verified is the one that matters -- a stream can tile and still name the wrong
 registers -- and the third figure is the sharpest correctness signal available:
@@ -456,13 +456,17 @@ caught it.
 
 ### Known gaps
 
-- **Integer division and modulo, 4 streams.** Software sequences ~350 bytes
-  long containing several one-off forms each; no shape isolates one.
+- **Integer division and modulo, 4 streams.** The only shaders that do not
+  tile. Software sequences ~350 bytes long containing several one-off forms
+  each; no shape isolates one.
 - **`pow`'s family** reads register 8 where halving `byte[5]` gives 4, and 4 is
   also live. Reported as a gap rather than decoded wrongly.
-- **~33 streams tile but are inconsistent**, mostly integer chains whose result
-  reaches a later instruction through a field not yet identified. Length sweeps
-  and per-group scaling alternatives have both been tried and are worse.
+- **29 streams tile but are inconsistent**, almost all integer chains whose
+  result reaches a later instruction through a field not yet identified. Length
+  sweeps and per-group scaling alternatives have both been tried and are worse.
+- **The half `fract` family puts something in `byte[3]` that is not a
+  register.** It tracks allocation, coming out at four times the highest
+  register in use as the expression deepens. Not decoded.
 
 ## Uniqueness is not correctness
 
