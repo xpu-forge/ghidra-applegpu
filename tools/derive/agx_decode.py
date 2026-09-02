@@ -266,6 +266,7 @@ MATH_LEN = {
     (0x10, 0x20): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
     (0x00, 0x18): 12,   # int (a*b)-(c*d): at 10 the decoder lands two bytes early
     (0x41, 0x00): 10,
+    (0x41, 0x30): 10,   # exposed once the 4-byte class-3 form was read correctly
     (0x41, 0x38): 10,   # same family: 0x41 with 0x00/0x10/0x20 are all 10
     (0x81, 0x20): 10,   # shift chain under pressure
     (0x81, 0x10): 10,   # int ((a+b)+e) + sum -- by whole-stream consistency
@@ -385,6 +386,9 @@ CLASS3_TWO_SRC = frozenset((0x1E, 0x1F, 0x3A, 0x3B, 0x3C, 0x3E, 0x3F))
 # Class-3 byte[2] values that do NOT carry the class-7 slot@50 source.
 CLASS3_NO_SLOT50 = frozenset((0x3A, 0x3B, 0x3C))
 
+# Class-3 byte[2] values whose form is 4 bytes.
+CLASS3_FOUR_BYTE = frozenset((0x3A, 0x3B, 0x3C))
+
 MATH_ACCUMULATES = frozenset(
     (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
 
@@ -452,6 +456,17 @@ def insn_len(text, i):
     raises rather than guessing.
     """
     kind, width = classify(text[i])
+    if kind == "unary" and text[i + 2] in CLASS3_FOUR_BYTE:
+        # Recognised from byte[2] alone, BEFORE the key is built: for a 4-byte
+        # form byte[4] is the next instruction's byte[0], so keying on it makes
+        # the same form key differently depending on what follows.
+        #
+        # Settled by an operation count rather than a dataflow score:
+        # (((a&b)&(c&d)) & ((e&f)&(g&h))) needs seven ANDs for eight inputs, and
+        # reading these as 4 bytes gives exactly seven instructions where
+        # reading them as 14 gives six -- and swallows a whole 10-byte math
+        # instruction, whose destination then looks unread.
+        return 4
     if kind in ("minmax", "unary"):
         # These are families, not single forms: length varies with byte[2].
         # "minmax" covers min/max at 6, select at 8 and compare/step at 10;
@@ -681,6 +696,10 @@ class Insn:
         so its byte[2] layout is probably NOT the same, and its mnemonic is
         reported as unknown rather than invented.
         """
+        if self.kind == "unary" and len(self.raw) == 4 \
+                and self.raw[2] in CLASS3_FOUR_BYTE:
+            # The genuine 4-byte class-3 form, not a short slice.
+            return f"logic4?b2={self.raw[2]:#04x}"
         if self.kind in ("minmax", "unary") and len(self.raw) < 5:
             # A candidate tiling can hand this a short slice; refuse rather
             # than index past the end and report a field that is not there.
