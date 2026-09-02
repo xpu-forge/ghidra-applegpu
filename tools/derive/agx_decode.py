@@ -240,6 +240,7 @@ MATH_LEN_B2 = {
 
 MATH_LEN_B4 = {
     (0x00, 0x03, 0x10): 12,
+    (0x00, 0x03, 0x48): 12,
     (0x00, 0x03, 0x18): 12,
     (0x07, 0x03, 0xac): 10,
 }
@@ -267,6 +268,7 @@ MATH_LEN = {
     (0x00, 0x18): 12,   # int (a*b)-(c*d): at 10 the decoder lands two bytes early
     (0x41, 0x00): 10,
     (0x41, 0x38): 10,   # same family: 0x41 with 0x00/0x10/0x20 are all 10
+    (0x81, 0x20): 10,   # shift chain under pressure
     (0x81, 0x10): 10,   # int ((a+b)+e) + sum -- by whole-stream consistency
     # Solved by a greedy search that maximises how far the decoder gets
     # before giving up -- a gradient where whole-stream tiling gives none,
