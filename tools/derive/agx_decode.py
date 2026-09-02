@@ -235,6 +235,7 @@ FORM_LEN = {
 MATH_LEN_B4 = {
     (0x00, 0x03, 0x10): 12,
     (0x00, 0x03, 0x18): 12,
+    (0x07, 0x03, 0xac): 10,
 }
 
 MATH_LEN = {
@@ -283,7 +284,6 @@ MATH_LEN = {
     # Added from the widened corpus; same method, more witnesses.
     (0x10, 0x00): 12,
     (0x20, 0x00): 12,
-    (0x20, 0x10): 12,
 }
 
 
