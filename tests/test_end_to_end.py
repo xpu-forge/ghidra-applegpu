@@ -90,3 +90,18 @@ def test_still_decodes(ty, expr, workdir):
     writers = [i.raw[3] for i in agx_decode.decode(text) if i.kind == "load"]
     writers += [o.dest for o in ops if o.dest is not None]
     assert store.raw[3] in writers
+
+
+def test_no_length_contradicts_direct_evidence():
+    """No table entry may disagree with a single-instruction body.
+
+    Where the body between the loads and the store IS one instruction, its
+    length is its byte count and its destination must be the register the store
+    reads. A whole-corpus search has twice raised its score by overwriting such
+    an entry; this makes that a failure rather than a surprise.
+    """
+    audit = pytest.importorskip("audit")
+    bad = audit.contradictions()
+    assert not bad, "\n".join(
+        f"{k[0]} {','.join(hex(x) for x in k[1:])}: table {cur}, direct {want}"
+        for k, cur, want, _ in bad)

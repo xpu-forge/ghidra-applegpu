@@ -213,7 +213,7 @@ FORM_LEN = {
     (0x03, 0x2f, 0x00): 10,   # int a << (b & 7) -- at 10 the rest of the body is
                               # exactly one class-7 form; at any other length it
                               # does not tile
-    (0x02, 0x3c, 0x00): 6,
+    (0x02, 0x3c, 0x00): 12,   # PINNED by a single-instruction body
     (0x03, 0xa7, 0x00): 10,
 }
 
