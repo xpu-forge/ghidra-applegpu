@@ -191,6 +191,20 @@ FORM_LEN = {
     (0x03, 0x3c, 0x00): 14,
     (0x03, 0x39, 0x20):  8,
     (0x01, 0x3b, 0x20):  4,
+    # Solved by a greedy search that maximises how far the decoder gets
+    # before giving up -- a gradient where whole-stream tiling gives none,
+    # because these streams are each blocked by three or more unknown
+    # forms. Weaker evidence than the entries above, which were fixed by
+    # a single stream becoming dataflow-consistent; kept because they
+    # cost nothing in operand validity (checked) and unblock the rest.
+    (0x02, 0x0f, 0x20): 10,
+    (0x02, 0x27, 0x80): 10,
+    (0x02, 0x5b, 0x20): 12,
+    (0x02, 0xaf, 0x00): 12,
+    (0x03, 0x27, 0x00): 10,
+    (0x03, 0x3a, 0x80): 14,
+    (0x03, 0x3b, 0x80): 14,
+    (0x03, 0x3c, 0x80): 14,
     # Added from the widened corpus; same method, more witnesses.
     (0x02, 0x3e, 0x00):  6,   # float min(max(a,b), c) -- 4 streams, by dataflow
     (0x03, 0x3e, 0x00): 10,   # int (a ^ b) ^ c   -- 0x1e with the feeds-ALU bit
@@ -223,6 +237,22 @@ MATH_LEN = {
     (0x10, 0x10): 12,   # int (a*b)*c -- second multiply, established by dataflow
     (0x10, 0x20): 12,   # int ((a+b)*c)*d -- 6 streams, by dataflow
     (0x41, 0x00): 10,   # int ((a+b)+e) + sum -- by whole-stream consistency
+    # Solved by a greedy search that maximises how far the decoder gets
+    # before giving up -- a gradient where whole-stream tiling gives none,
+    # because these streams are each blocked by three or more unknown
+    # forms. Weaker evidence than the entries above, which were fixed by
+    # a single stream becoming dataflow-consistent; kept because they
+    # cost nothing in operand validity (checked) and unblock the rest.
+    (0x05, 0x4e):  8,
+    (0x10, 0x18): 10,
+    (0x20, 0x28): 10,
+    (0x40, 0x00): 12,
+    (0x41, 0x10): 16,
+    (0x41, 0x20): 16,
+    (0x41, 0x28): 10,
+    (0x80, 0x18): 10,
+    (0x81, 0x00): 10,
+    (0x81, 0x18): 10,
     (0x00, 0x20): 12,   # int (a + (b*c)) + d -- at 12 the rest of the body is
                         # one class-7 form then the store; at 10 the decoder
                         # lands inside the store
