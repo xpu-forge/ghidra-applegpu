@@ -30,3 +30,7 @@ test/kernels/*.air
 
 __pycache__/
 *.pyc
+
+# Local tool files -- never publish
+.claude/
+CLAUDE.md

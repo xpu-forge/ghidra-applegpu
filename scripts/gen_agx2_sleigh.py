@@ -133,28 +133,30 @@ def build():
             # the right number of words gets consumed.
             if ins.length_spec is not None and len(ins.length) > 1:
                 lb = ins.length_bit
-                eff_mask |= (1 << lb)
+                eff_mask |= 1 << lb
                 if idx:
-                    eff_val |= (1 << lb)
+                    eff_val |= 1 << lb
                 else:
                     eff_val &= ~(1 << lb)
 
             # Decompose mask into per-word field runs.
             constraints = {}  # word -> list of (local_start, local_len, value)
-            for (s, n) in mask_runs(eff_mask):
-                for (w, ls, ln) in split_run_by_word(s, n):
+            for s, n in mask_runs(eff_mask):
+                for w, ls, ln in split_run_by_word(s, n):
                     word_fields[w].add((ls, ln))
                     gbit = w * WORD_BITS + ls
                     v = (eff_val >> gbit) & ((1 << ln) - 1)
                     constraints.setdefault(w, []).append((ls, ln, v))
 
-            per_instr.append({
-                "display": ins.display.strip(),
-                "length": length,
-                "constraints": constraints,
-                "popcount": bin(eff_mask).count("1"),
-                "order": order,
-            })
+            per_instr.append(
+                {
+                    "display": ins.display.strip(),
+                    "length": length,
+                    "constraints": constraints,
+                    "popcount": bin(eff_mask).count("1"),
+                    "order": order,
+                }
+            )
             if len(ins.length) <= 1:
                 break
 
@@ -179,7 +181,7 @@ def build():
         b0 = w * 2
         field_lines.append(f"# bytes {b0}..{b0 + 1}")
         field_lines.append(f"define token w{w} ({WORD_BITS})")
-        for (ls, n) in sorted(word_fields[w]):
+        for ls, n in sorted(word_fields[w]):
             field_lines.append(f"    {field_name(w, ls, n)} = ({ls},{ls + n - 1})")
         field_lines.append(";")
         field_lines.append("")
@@ -190,7 +192,7 @@ def build():
         word_pats = []
         for w in range(words_used):
             terms = []
-            for (ls, n, v) in sorted(d["constraints"].get(w, [])):
+            for ls, n, v in sorted(d["constraints"].get(w, [])):
                 terms.append(f"{field_name(w, ls, n)}=0x{v:x}")
             if terms:
                 word_pats.append(" & ".join(terms))
@@ -228,12 +230,11 @@ def build():
     return "\n".join(field_lines), "\n".join(ctor_lines)
 
 
-
 def _cons_list(d):
     """Flatten a constructor's constraints to [(word, lsb, n, value)]."""
     out = []
     for w, terms in d["constraints"].items():
-        for (ls, n, v) in terms:
+        for ls, n, v in terms:
             out.append((w, ls, n, v))
     return sorted(out)
 
@@ -241,12 +242,12 @@ def _cons_list(d):
 def _bits(d):
     """(mask, value) over the whole instruction, as big integers."""
     mask = val = 0
-    for (w, ls, n, v) in _cons_list(d):
+    for w, ls, n, v in _cons_list(d):
         base = w * WORD_BITS + ls
         m = ((1 << n) - 1) << base
         mask |= m
         val |= (v << base) & m
-    for (w, ls, n, v, neg) in d.get("extra", []):
+    for w, ls, n, v, neg in d.get("extra", []):
         if not neg:
             base = w * WORD_BITS + ls
             m = ((1 << n) - 1) << base
@@ -262,9 +263,9 @@ def render_pat(d):
     word_pats = []
     for w in range(words_used):
         terms = []
-        for (ls, n, v) in sorted(d["constraints"].get(w, [])):
+        for ls, n, v in sorted(d["constraints"].get(w, [])):
             terms.append(f"{field_name(w, ls, n)}=0x{v:x}")
-        for (ew, ls, n, v, neg) in extra:
+        for ew, ls, n, v, neg in extra:
             if ew != w:
                 continue
             op = "!=" if neg else "="
@@ -274,7 +275,6 @@ def render_pat(d):
         else:
             word_pats.append(field_name(w, 0, WORD_BITS))
     return " ; ".join(word_pats)
-
 
 
 def _satisfiable(d):
@@ -288,7 +288,7 @@ def _satisfiable(d):
     false"), and it would cover nothing anyway, so drop it here.
     """
     mask = val = 0
-    for (w, ls, n, v) in _cons_list(d):
+    for w, ls, n, v in _cons_list(d):
         base = w * WORD_BITS + ls
         fm = ((1 << n) - 1) << base
         if (mask & fm) and ((val ^ (v << base)) & mask & fm):
@@ -296,7 +296,7 @@ def _satisfiable(d):
         mask |= fm
         val = (val & ~fm) | ((v << base) & fm)
     negs = []
-    for (w, ls, n, v, is_neg) in d.get("extra", []):
+    for w, ls, n, v, is_neg in d.get("extra", []):
         base = w * WORD_BITS + ls
         fm = ((1 << n) - 1) << base
         if is_neg:
@@ -306,7 +306,7 @@ def _satisfiable(d):
             return False
         mask |= fm
         val = (val & ~fm) | ((v << base) & fm)
-    for (base, fm, v) in negs:
+    for base, fm, v in negs:
         # A "not this value" term is impossible when the positives already pin
         # every bit of the field to exactly that value.
         if (mask & fm) == fm and ((val & fm) >> base) == v:
@@ -317,7 +317,7 @@ def _satisfiable(d):
 def _excludes(x, y):
     """Does x carry a `field != value` term that y's fixed bits contradict?"""
     my, vy = _bits(y)
-    for (w, ls, n, v, is_neg) in x.get("extra", []):
+    for w, ls, n, v, is_neg in x.get("extra", []):
         if not is_neg:
             continue
         base = w * WORD_BITS + ls
@@ -334,7 +334,6 @@ def _disjoint(a, b):
     if (va ^ vb) & ma & mb:
         return True
     return _excludes(a, b) or _excludes(b, a)
-
 
 
 def disambiguate(chosen, rounds=400):
@@ -374,7 +373,7 @@ def disambiguate(chosen, rounds=400):
                     continue
                 ma, mb = _bits(a)[0], _bits(b)[0]
                 if (ma & mb) == mb or (ma & mb) == ma:
-                    continue                      # one strictly refines the other
+                    continue  # one strictly refines the other
                 pair = (i, j)
                 break
             if pair:
@@ -389,12 +388,12 @@ def disambiguate(chosen, rounds=400):
         ma = _bits(a)[0]
         # The constraints of B that A does not already pin every bit of.
         add = []
-        for (w, ls, n, v) in _cons_list(b):
+        for w, ls, n, v in _cons_list(b):
             base = w * WORD_BITS + ls
             fm = ((1 << n) - 1) << base
             if (ma & fm) != fm:
                 add.append((w, ls, n, v))
-        for (w, ls, n, v, is_neg) in b.get("extra", []):
+        for w, ls, n, v, is_neg in b.get("extra", []):
             if is_neg:
                 continue
             base = w * WORD_BITS + ls
@@ -404,20 +403,21 @@ def disambiguate(chosen, rounds=400):
         replacements = []
         if add:
             sup = dict(a)
-            sup["extra"] = list(a.get("extra", [])) + [(w, ls, n, v, False)
-                                                       for (w, ls, n, v) in add]
+            sup["extra"] = list(a.get("extra", [])) + [
+                (w, ls, n, v, False) for (w, ls, n, v) in add
+            ]
             if _satisfiable(sup):
                 replacements.append(sup)
             for k, (w, ls, n, v) in enumerate(add):
                 na = dict(a)
                 na["extra"] = list(a.get("extra", []))
-                for (pw, pls, pn, pv) in add[:k]:
+                for pw, pls, pn, pv in add[:k]:
                     na["extra"].append((pw, pls, pn, pv, False))
                 na["extra"].append((w, ls, n, v, True))
                 if _satisfiable(na):
                     replacements.append(na)
         if replacements:
-            work[i:i + 1] = replacements
+            work[i : i + 1] = replacements
         else:
             # A pins nothing B does not: A is wholly inside B and Mesa's order
             # gives every shared encoding to A anyway. Drop B.
@@ -519,7 +519,12 @@ def main():
     text = HEADER + fields + "\n\n" + ctors + "\n"
     if out_path:
         with open(out_path, "w") as f:
-            f.write(text)
+            # Exactly one trailing newline. `ctors` is a "\n".join, so today
+            # the text already ends that way and the rstrip is a no-op -- it is
+            # here so it stays a no-op. A generator that emits a trailing blank
+            # line disagrees permanently with end-of-file-fixer, and every
+            # regeneration then re-breaks CI.
+            f.write(text.rstrip("\n") + "\n")
         n = ctors.count("\n") + 1
         sys.stderr.write(f"wrote {out_path}: {n} constructors\n")
     else:

@@ -1,25 +1,44 @@
+# Hook versions are pinned, and CI runs exactly this file through
+# pre-commit/action. That makes this the single source of truth for linting and
+# formatting: there is deliberately no second, separately-pinned linter in the
+# workflow for it to drift against.
+#
+# ruff stays at 0.15.12 on purpose. 0.16.x flags roughly forty additional
+# issues, so bumping it silently changes what the gate means; do that as its own
+# change, with the findings reviewed, rather than as a version bump.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.6.0
+    rev: v6.0.0
     hooks:
+      # data/languages/ is excluded from both mutating hooks. A whitespace or
+      # newline edit to a .sinc or .slaspec is a change to grammar files where
+      # a one-character difference changes what decodes, and it must not ride
+      # along with a lint pass. Those files are corrected in their own commit,
+      # with every slaspec recompiled at `sleigh -l -e` before and after.
       - id: trailing-whitespace
+        exclude: ^data/languages/
       - id: end-of-file-fixer
+        exclude: ^data/languages/
       - id: check-yaml
       - id: check-xml
+        # Ghidra's XML carries its own extensions, so the default filter
+        # skipped every one of them: .cspec, .ldefs, .pspec and .opinion are
+        # all XML. This hook only parses, it does not rewrite, so pointing it
+        # at data/languages/ is safe where the mutating hooks are not.
+        # `files` alone is not enough: it intersects with the hook's default
+        # `types: [xml]`, which these extensions do not match, so every file
+        # was filtered out and the hook reported "no files to check" while
+        # appearing to pass.
+        types: [file]
+        files: \.(xml|cspec|ldefs|pspec|opinion)$
       - id: check-json
       - id: check-added-large-files
         args: ['--maxkb=500']
       - id: check-merge-conflict
 
-  - repo: https://github.com/pre-commit/mirrors-prettier
-    rev: v3.1.0
-    hooks:
-      - id: prettier
-        types_or: [json, yaml]
-
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.4.0
+    rev: v0.15.12
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix]
       - id: ruff-format
