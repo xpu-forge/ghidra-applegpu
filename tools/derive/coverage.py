@@ -20,7 +20,7 @@ from shaderbuild import BuildError, build  # noqa: E402
 
 
 def measure(types=corpus.TYPES, verbose=False):
-    built = decoded = 0
+    built = decoded = tiled = 0
     fails = collections.Counter()
     examples = {}
     unresolved = collections.Counter()
@@ -50,6 +50,7 @@ def measure(types=corpus.TYPES, verbose=False):
                 # store reads, and every intermediate destination is read by a
                 # later instruction. Both are ground truth the decoder cannot
                 # manufacture.
+                tiled += 1
                 ops = [i for i in insns if i.kind in
                        ("alu", "minmax", "unary", "math", "cvt")]
                 store = next((i for i in insns if i.kind == "store"), None)
@@ -94,7 +95,7 @@ def measure(types=corpus.TYPES, verbose=False):
                         m = ins.mnemonic
                         if "?" in m:
                             unresolved[f"mnemonic {m}"] += 1
-    return built, decoded, fails, examples, unresolved
+    return built, decoded, tiled, fails, examples, unresolved
 
 
 def main():
@@ -102,9 +103,11 @@ def main():
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--types", nargs="*", default=list(corpus.TYPES))
     a = ap.parse_args()
-    built, decoded, fails, examples, unresolved = measure(a.types, a.verbose)
+    built, decoded, tiled, fails, examples, unresolved = measure(a.types, a.verbose)
     pct = 100.0 * decoded / built if built else 0.0
-    print(f"  verified {decoded}/{built} builds  ({pct:.1f}%)")
+    tpct = 100.0 * tiled / built if built else 0.0
+    print(f"  tiles end to end : {tiled}/{built}  ({tpct:.1f}%)")
+    print(f"  fully verified   : {decoded}/{built}  ({pct:.1f}%)")
     print("  verified = tiles end to end AND the final destination is what the")
     print("  store reads AND every intermediate destination is read later.")
     if fails:
