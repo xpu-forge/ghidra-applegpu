@@ -148,12 +148,24 @@ every ALU at 6 or 8 bytes, so on a 4-byte instruction it swallowed the
 following store's `0xe7` and landed in the store's interior. 0x54 is a byte
 inside a store. The only class still outside the framing is 0x02 (min/max).
 
-**Length is not determined by byte[2].** Its low nibble predicts length across
-a 39-build sweep -- `_9`->4, `_d`->6, `_e`->8, `_c`->6 -- with one measured
-exception: `49 07 3c 09 01 08 02 80` is a `3c` at length 8, in the only valid
-tiling of its stream. The real length field is not established, so `_c` is
-treated as ambiguous rather than assumed. This bears directly on the SLEIGH
-module: a linear disassembler keyed on byte[2] will mis-tile that case.
+**ALU length**, with zero exceptions over 132 instructions:
+
+    byte[2] == 0x19        ->  4 bytes
+    else byte[4] == 0x00   ->  6 bytes
+    else                   ->  8 bytes
+
+Both bytes lie inside the instruction and are read in order, so this is an
+ordinary variable-length scheme, not lookahead.
+
+This replaces an earlier entry claiming length came from byte[2]'s low nibble
+with one "measured exception". The rule above dissolves that exception rather
+than accommodating it: `49 07 3c 09 01 08 02 80` has `byte[4] == 0x01`, so it
+is 8 bytes. byte[2] never encoded length -- the correlation held only in a
+corpus where byte[4] happened to be `0x00`.
+
+**byte[0]'s high nibble is the destination and nothing else.** Checked
+explicitly for double duty against length, and ruled out: three of the four
+observed high nibbles appear at more than one instruction length.
 
 **Source operands.** `selector = src & 0x7e`; bit 0 is a register tag and
 **bit 7 marks an operand still live after the instruction**. The bit follows
@@ -216,19 +228,37 @@ an earlier ALU actually wrote. **`byte[4]` bit 4 negates it**: `(a*b)+c` has
 `81`, `(a*b)-c` has `91`, and the same bit separates `(a*b)+(c-d)` from
 `(a*b)-(c-d)`. `byte[7]` varies over `20`, `28`, `c0` and is not established.
 
-## Tiling ambiguity is a first-class risk
+## Uniqueness is not correctness
 
-Two 4-byte ALU instructions span exactly the bytes one 8-byte ALU does, so a
-greedy or backtracking decoder silently picks one and presents it as a decode.
-Across a 39-build systematic sweep every stream tiled uniquely -- but
-`((a+b)*(c+d)) * ((a-b)*(c-d))` admits **five** valid tilings, and an earlier
-reading of that build was one arbitrary choice reported as fact. What was read
-off it has been discarded.
+Two failure modes, one level apart, and the second is the one that bites.
 
-`decode_unique` therefore raises `AmbiguousTiling` rather than returning the
-first success, and `tilings()` enumerates. A self-consistent listing of an
-unverified ISA is indistinguishable from a correct one, which is exactly why
-the decoder must not choose.
+**Ambiguity within a known alphabet.** Two 4-byte ALU instructions span exactly
+the bytes one 8-byte ALU does, so a greedy or backtracking decoder picks one
+and presents it as a decode. A 39-build sweep tiled uniquely throughout, but
+`((a+b)*(c+d)) * ((a-b)*(c-d))` admitted **five** valid tilings, and a reading
+taken off that build was one arbitrary choice reported as fact. It was
+discarded. The length rule above now makes decoding deterministic, so this is
+resolved -- `tilings()` is kept only as an independent cross-check.
+
+**An incomplete alphabet, which enumeration does not protect against at all.**
+A stream containing an unidentified instruction form can still admit exactly
+one tiling under the forms you *do* know, and that tiling will be wrong while
+looking unique -- forcing an unknown form into a known one deforms the
+surrounding tiling to fit. This is the same failure as a backtracking decoder
+returning its first hit, one level up.
+
+It has already produced a wrong answer here. A build using `fabs` appeared to
+show a 4-byte add at `byte[2] == 0x1c`, against the multiply's `0x19` -- a
+clean two-point result answering an open question. It was wrong. That build
+contains an unidentified form (`02 00 00 00 03 00`), and the apparent 4-byte
+instruction was the first four bytes of a real 6-byte one, whose prefix is
+byte-identical. Nothing in bytes 0..3 distinguishes them, which is not how a
+decodable length field behaves.
+
+`fully_decodable()` is the guard: **a build is fit for deriving fields only if
+every byte is consumed by an already-established form.** Three of 78 builds in
+one sweep fail it. Excluding them is what separated 132 trustworthy
+instructions from the wrong answer above.
 
 ## A limit of the method
 
@@ -270,4 +300,19 @@ test.
 immediate form (106 bytes, opcode `15`), so it never emits a two-register add.
 
 **`a+(b*c)` contracts to a single 8-byte FMA** rather than two instructions.
-That is a finding in itself and needs its own probe.
+
+**Whether `byte[2] & 7` means anything in the 4-byte form.** Every 4-byte
+instruction observed is a multiply with `byte[2] == 0x19`, which masks to 1 and
+is not one of the three known opcodes -- so the form may well not share the
+6/8-byte layout. Resolving it needs a 4-byte non-multiply, and no shape
+producing one has been found: `(a+b)+(c+d)` reassociates into a three-
+instruction chain with no 4-byte form at all, and the `fabs` shapes that
+appeared to produce one are exactly the untrustworthy builds above. The
+decoder renders these as `alu4?op=N` rather than inventing a mnemonic.
+
+**`byte[7]` of the 8-byte form**, which varies over `20`, `28` and `c0`.
+
+**The 0x02 class** (min/max). This now blocks more than itself: `fabs`, `sqrt`
+and `min` all route through forms that cannot yet be decoded, so any build
+using a math builtin is *untrustworthy for derivation* rather than merely
+undecodable -- the more dangerous of the two states.

@@ -79,26 +79,26 @@ class AmbiguousTiling(ValueError):
     """
 
 
-def _alu_lengths(b2):
-    """Candidate lengths for an ALU whose byte[2] is b2.
+def alu_len(text, i):
+    """Length of the ALU instruction at offset i. Deterministic.
 
-    byte[2]'s low nibble predicts length across a 39-build sweep --
-    _9 -> 4, _d -> 6, _e -> 8, _c -> 6 -- with one measured exception:
-    `49 07 3c 09 01 08 02 80` is a 3c at length 8, in the only valid tiling of
-    its stream. So byte[2] does NOT determine length on its own, the real
-    length field is not established, and 0x_c has to be treated as ambiguous
-    rather than assumed to be 6.
+        byte[2] == 0x19       -> 4
+        else byte[4] == 0x00  -> 6
+        else                  -> 8
+
+    Zero exceptions over 132 ALU instructions. Both bytes consulted lie inside
+    the instruction and are read in order, so this is an ordinary
+    variable-length scheme rather than lookahead.
+
+    An earlier model read length out of byte[2]'s low nibble and recorded one
+    "measured exception" (`49 07 3c 09 01 08 02 80`, a 3c at length 8). This
+    rule dissolves it rather than accommodating it: that instruction has
+    byte[4] == 0x01, so it is 8 bytes. byte[2] never encoded length at all --
+    the correlation held only in a corpus where byte[4] happened to be 0x00.
     """
-    n = b2 & 0x0F
-    if n == 0x9:
-        return (4,)
-    if n == 0xD:
-        return (6,)
-    if n == 0xE:
-        return (8,)
-    if n == 0xC:
-        return (6, 8)
-    return (4, 6, 8)
+    if text[i + 2] == 0x19:
+        return 4
+    return 6 if text[i + 4] == 0x00 else 8
 
 
 class Insn:
@@ -202,9 +202,9 @@ def _tile(text, i, acc, out, limit):
     elif b == END:
         cands = ((4, "end"),)
     elif (b & 0x0F) == ALU_LOW_NIBBLE:
-        if i + 2 >= len(text):
+        if i + 4 >= len(text):
             return
-        cands = tuple((n, "alu") for n in _alu_lengths(text[i + 2]))
+        cands = ((alu_len(text, i), "alu"),)
     else:
         return                      # unrecognised byte: this branch is not a tiling
     for n, k in cands:
@@ -232,25 +232,54 @@ def tilings(text, start=64, limit=16):
     return [pre + t for t in out]
 
 
-def decode_unique(text, start=64):
-    """The single valid tiling, or raise.
-
-    Raises AmbiguousTiling when more than one exists rather than returning the
-    first. A backtracking decoder that returns its first success presents an
-    arbitrary choice as a decode, and a listing of an unverified ISA that
-    happens to be self-consistent is indistinguishable from a correct one.
-    """
-    ts = tilings(text, start)
-    if not ts:
-        raise ValueError("no valid tiling of the instruction stream")
-    if len(ts) > 1:
-        raise AmbiguousTiling(f"{len(ts)} valid tilings; stream is ambiguous")
-    return ts[0]
-
-
 def decode(text, start=64):
-    """Yield Insn over the unique tiling. See decode_unique."""
-    yield from decode_unique(text, start)
+    """Decode sequentially. Raises on any byte no established form claims.
+
+    With alu_len this is deterministic, so tilings() is retained only as an
+    independent cross-check -- over 78 builds the sequential rule's tiling was
+    among the enumerator's valid tilings every time it decoded, and contradicted
+    them never.
+    """
+    i = start
+    if text[i:i + 4].hex() == "1ca01006":
+        yield Insn("preamble", i, text[i:i + 4])
+        i += 4
+    while i < len(text):
+        b = text[i]
+        if b == LOAD:
+            n, k = 14, "load"
+        elif b == STORE:
+            n, k = 14, "store"
+        elif b == END:
+            n, k = 4, "end"
+        elif (b & 0x0F) == ALU_LOW_NIBBLE:
+            n, k = alu_len(text, i), "alu"
+        else:
+            raise ValueError(f"unrecognised instruction byte 0x{b:02x} at {i}")
+        yield Insn(k, i, text[i:i + n])
+        i += n
+
+
+def fully_decodable(text, start=64):
+    """True when every byte is consumed by an already-established form.
+
+    Enumerating tilings guards against ambiguity within a KNOWN alphabet. It
+    does not guard against an INCOMPLETE one: a stream containing an
+    unidentified instruction can still admit exactly one tiling under the forms
+    you do know, and that tiling will be wrong while looking unique. Forcing an
+    unknown form into a known one deforms the surrounding tiling to fit.
+
+    That is the same failure as a backtracking decoder returning its first hit,
+    one level up, and it is why this check exists rather than trusting
+    uniqueness. A build is fit for deriving fields only if it passes -- 3 of 78
+    in one sweep did not, and reading fields off them produced a clean-looking
+    wrong answer about the 4-byte form.
+    """
+    try:
+        list(decode(text, start))
+        return True
+    except (ValueError, IndexError):
+        return False
 
 
 def load_map(insns):
