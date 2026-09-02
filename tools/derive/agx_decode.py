@@ -865,7 +865,11 @@ class Insn:
             # an instruction whose byte[6] is 0x08 decoding to the register the
             # previous instruction wrote, read by nothing otherwise, so the
             # byte[4] gate this rule first carried was fitting one of the two.
-            if b6 < 0x80 and b6 not in MATH_SELECTOR_B6:
+            # 0x02 is likewise a source, not a selector, on byte[2]=0x54:
+            # read as the slot@50 field it names a written register 7/7 there,
+            # against 1/2 on 0x56, so the exception is scoped to 0x54.
+            if b6 < 0x80 and not (b6 in MATH_SELECTOR_B6
+                                  and not (b6 == 0x02 and self.raw[2] == 0x54)):
                 out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
             if len(self.raw) >= 12:
                 out.append((((self.raw[7] >> 3) | ((self.raw[8] & 3) << 5)), False))
@@ -924,6 +928,21 @@ class Insn:
                 # pre-offset buffer pointers: byte[5] names a written register
                 # 10/10 on the other byte[2] values and 4/32 on those two.
                 out.append((self.raw[5], False))
+            if self.raw[2] == 0x1F and len(self.raw) > 4 \
+                    and (self.raw[4] & 0x80) and self.dest is not None \
+                    and self.dest not in [v for v, _ in out]:
+                # On byte[2]=0x1f, byte[4]'s bit 7 marks the destination as
+                # also a source. `uint a % (b|1)` ends
+                # `... | 1f 01 54 00 03 1c 02 a8 15 05 | 02 0f 1f 0b 81 0e 05 00`
+                # where the second computes the remainder into register 0 and
+                # the last is the correction select, which must read it: the
+                # `div` form of the same select has byte[4]=0x21 and reaches
+                # the value through byte[5] instead. Note the honest limit --
+                # "was the destination already written" cannot discriminate
+                # here, because adding a destination as a source can never
+                # produce an invalid operand. The argument is that a modulo's
+                # correction step has to read the remainder, not the metric.
+                out.append((self.dest, False))
             if len(self.raw) == 8 and (self.raw[5] & 0x80) \
                     and self.raw[2] == 0x1F:
                 # Bit 7 is the live-after flag on every other class-2 operand
