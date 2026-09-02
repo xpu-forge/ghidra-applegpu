@@ -22,6 +22,7 @@ values. It is reported first because it is the headline, and the two beside it
 are what make it mean something. A change that raises `framed` while dropping
 `consistent` or `operands` has not decoded anything -- it has widened a sieve.
 """
+
 import struct
 import sys
 from collections import Counter

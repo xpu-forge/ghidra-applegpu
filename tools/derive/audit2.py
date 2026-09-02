@@ -39,7 +39,9 @@ def main():
         for ty, expr in shaders:
             nbuf = 8 if "h[idx]" in expr else 4
             try:
-                text = build(corpus.kernel(ty, expr, nbuf), f"a{abs(hash(expr)) % 99999}", td)
+                text = build(
+                    corpus.kernel(ty, expr, nbuf), f"a{abs(hash(expr)) % 99999}", td
+                )
             except BuildError:
                 continue
             _, body, store = split(text)
