@@ -191,6 +191,7 @@ FORM_LEN = {
     (0x03, 0x3c, 0x00): 14,
     (0x03, 0x39, 0x20):  8,
     (0x01, 0x3b, 0x20):  4,
+    (0x02, 0x21, 0x00): 10,
     # Solved by a greedy search that maximises how far the decoder gets
     # before giving up -- a gradient where whole-stream tiling gives none,
     # because these streams are each blocked by three or more unknown
@@ -272,6 +273,20 @@ ARITH_FORM_LEN = {
     0x35:  6,   # float fmod(a, b)
     0x24: 14,   # float ((a*b)*e) under pressure -- by dataflow
     0x59: 14,   # float ((a*b)*e) under pressure -- by dataflow
+    # Greedy search, as for the tables above: scored by how far the decoder
+    # gets, because these streams have several unknowns each.
+    0x09: 12,
+    0x10: 14,
+    0x12: 16,
+    0x16: 10,
+    0x17:  4,
+    0x1a:  8,
+    0x21: 16,
+    0x25:  6,
+    0x2b: 12,
+    0x30: 14,
+    0x36:  8,
+    0x69:  6,
 }
 # byte[2] values for the immediate forms, where one operand is a literal
 # rather than a register. Low nibble 4/5 mirrors the fadd/fmul opcodes.
