@@ -402,53 +402,67 @@ Against a 534-shader corpus spanning `float`, `half`, `int` and `uint`:
 
 | | |
 |---|---|
-| tiles end to end | **96.1%** |
-| fully verified | **89.3%** |
-| sources naming a register something wrote | **98.4%** |
+| tiles end to end | **98.3%** |
+| fully verified | **93.8%** |
+| sources naming a register something wrote | **99.4%** |
 
-Verified is the one that matters: a stream can tile and still name the wrong
-registers. The third figure is the sharpest correctness signal available -- a
-real source field names a live register essentially always, so anything much
-below 100% is a rule that is partly wrong.
+Verified is the one that matters -- a stream can tile and still name the wrong
+registers -- and the third figure is the sharpest correctness signal available:
+a real source field names a live register essentially always.
 
-### What the numbers cost
+### Corrections that only surfaced once something disagreed
 
-Several rules were rejected *after* they raised the headline figure, because
-they failed that third check:
+Several rules were right on every witness until one case separated them:
 
-| candidate | raised coverage by | names a written register | kept? |
+- **The arithmetic base length is 6 for every opcode, fma included.** fma looked
+  like a base of 8 because every fma measured carried `byte[4]` bit 0 -- `0x81`,
+  `0x83`, `0x91` -- so 8 and 6+2 agreed everywhere. `39 07 2e c1 a0 08` has the
+  bit clear and is six bytes.
+- **Class-2 destinations must not be masked even at 16 bit.** Masking always
+  made half `clamp(a,b,c)` decode as one 12-byte instruction whose destination
+  happened to match the store. Read correctly it is max-then-min, the max
+  writing register 3 -- odd, and invisible under the mask. This is how a wrong
+  length got PINNED by the audit.
+- **Class-2 sources are seven-bit fields split across two bytes.** `byte[1]` and
+  `byte[3]` carry bits 1..6; bits 3 and 4 of the type byte carry the low bits.
+  At 32 bit that bit is always 0, so `& 0x7e` looked correct. Settled by
+  sweeping a compiler *constant*: for `(a < K)`, `byte[3]` is `0x80 | (K & 0x7e)`
+  and K's bit 0 lands in the type byte's bit 4, across fifteen values of K.
+- **`(byte[1], byte[6])` does not key the math class.** `1.0/a` is 10 bytes and
+  the integer multiply-add is 12 with the same pair; `byte[4]` separates them.
+- **The arithmetic gate is the three-bit opcode, not `byte[2]`'s low nibble.**
+  Five table entries turned out to be search-derived lengths for instructions
+  the ordinary rule already handled.
+- **Compact float immediates are not registers.** `a * 2.0` is
+  `09 c1 15 01 80 c0`, where `byte[1]` is the literal. Bit 7 alone cannot mark
+  it -- that is the live-after flag -- but bits 7 and 6 together can, since a
+  field with both masks to `0x40`+ and no register field exceeds `0x14`.
+
+### Rules rejected *after* they raised the headline figure
+
+| candidate | raised coverage | names a written register | kept? |
 |---|---|---|---|
 | class 7's second source in `byte[4]`, doubled | +26 builds | 100% on six forms | yes, whitelisted |
 | half min/max as an adjacent register pair | +6 builds | 100% | yes |
 | `byte[1]` as class 7's second source | +8 builds | 74% | no |
 | an extra source at `byte[7]` | +8 builds | 83% | no |
 | a load operand at `byte[8]`/`byte[9]` | 0 | — | no |
+| `byte[5]` read raw rather than halved | — | worse on every group | no |
 
-The pattern is that adding *any* plausible source makes an otherwise-unread
-destination look read, so coverage improves whether or not the claim is true.
-Only the third column distinguishes them.
-
-### Two checks that had to be fixed rather than satisfied
-
-The last writer before a store need not be an ALU instruction --
-`(a < b) ? c : d` compiles to an address select, where the comparisons pick a
-buffer and a *load* produces the stored value. Requiring the final ALU
-destination to match failed 14 streams on a correct decode.
-
-And a length search that optimises a whole-corpus score will happily overwrite
-a form whose length is known exactly. It did, twice. `tools/derive/audit.py`
-now reports any table entry contradicted by a single-instruction body and a
-test asserts there are none: **direct evidence outranks an aggregate score.**
+Adding *any* plausible source makes an otherwise-unread destination look read,
+so coverage improves whether or not the claim is true. Only the third column
+separates them, and even that passed `pow`, where only the whole-stream check
+caught it.
 
 ### Known gaps
 
-- **~21 streams do not tile.** Deep expressions under register pressure, where
-  three or more unknown forms coincide.
-- **`pow`'s family.** Its final operation reads register 8 where halving
-  `byte[5]` gives 4 -- and 4 is also live, so only the whole-stream check sees
-  it. Reported as a gap rather than decoded wrongly.
-- **~34 streams tile but are inconsistent**, mostly forms whose second operand
-  field is still unidentified.
+- **Integer division and modulo, 4 streams.** Software sequences ~350 bytes
+  long containing several one-off forms each; no shape isolates one.
+- **`pow`'s family** reads register 8 where halving `byte[5]` gives 4, and 4 is
+  also live. Reported as a gap rather than decoded wrongly.
+- **~33 streams tile but are inconsistent**, mostly integer chains whose result
+  reaches a later instruction through a field not yet identified. Length sweeps
+  and per-group scaling alternatives have both been tried and are worse.
 
 ## Uniqueness is not correctness
 
