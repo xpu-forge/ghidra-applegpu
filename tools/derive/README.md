@@ -132,25 +132,56 @@ side checker.
 across eight builds at three lengths:
 
     0x67 / 0xe7   load / store   14 bytes
-    xxxx1001      ALU             6 bytes, or 8 when (byte[2] & 0x0f) == 0x0e
+    xxxxx001      ALU (f32)       4, 6, 8, 10 or 12 bytes -- see insn_len
+    xxxxx000      ALU (f16)       same forms at half precision
     0x0e          end             4 bytes
 
-> **Scope: everything below was derived from `float` builds.** Half precision
-> uses a different register encoding (see the width entry), so the field model
-> is narrower than its wording used to imply. Nothing recorded is believed
-> wrong; its scope is `f32` unless stated otherwise.
+The fixed 4-byte preamble is `?? a0 10 06`, and its first byte tracks width the
+same way an arithmetic `byte[0]` does -- `0x1c` on float kernels, `0x0c` on
+half. Matching the whole word made every half build fail at offset 64.
 
-**byte[0] = (destination << 4) | low nibble.** The high nibble doubled is the
-destination, confirmed against the store's source field -- which is independent
-of anything in the ALU encoding -- and it holds across every form seen,
-including half.
+**byte[0] = (destination field << 3) | class.** The class is the **low three
+bits**; bit 3 is the destination field's own low bit. The destination is
+encoded exactly like a *source* field, carrying the same bit-0 width tag, so it
+is not a separate encoding at all.
 
-**The low nibble is not simply an operation class.** The *same* operation at
-half precision carries `0x0` where float carries `0x9`, with the opcode staying
-in byte[2] either way. So for arithmetic it is width-bearing, and "class 9"
-meant float all along. What `0x2`, `0x7`, `0xb` and `0xf` encode under that
-reading is not established -- min/max at `0x2` covers both int and float,
-distinguished inside byte[4], so the nibble is not purely width either.
+Decoding that field back to a register needs the width, because bit 0 is only a
+tag at 32 bits:
+
+| width | field | register |
+|---|---|---|
+| `f32` | odd, register with bit 0 set | `field & ~1` |
+| `f16` | the register itself, may be odd | `field` |
+
+Confirmed against two independent sources of truth -- the store's source field
+for a final instruction, and a consumer's source selector for a chained one --
+at **18/18 and 18/18 across both widths**, covering destinations `00`, `02`,
+`03`, `04`, `05`, `06`, `08`, `0a` and `0c`.
+
+This supersedes `(byte[0] >> 4) * 2`, which was a **float-only special case**.
+It agrees at `f32` by coincidence -- `0x29 >> 4 * 2` and `(0x29 >> 3) & ~1` are
+both 4 -- and at `f16` it collapses two distinct destinations onto one: `0x10`
+and `0x18` are registers 2 and 3, and the consumer proves it, since in half
+`(a+b)*(c+d)` the third instruction reads `03` and `02`, the two temporaries.
+
+Reading the class from the low *nibble* has the same shape of error. `0x18 &
+0x0f` is 8, which is not a class, so every chained half build raised at its
+first instruction; `0x18 & 0x07` is 0, which is. Float never exposed this
+because its fields are always odd, so its low nibble is always 9.
+
+**Source fields carry the same width tag.** At `f32` a source is the producing
+load's destination field with bit 0 set; at `f16` it is that field unchanged,
+and load destinations run consecutively (`02 03 04`) rather than in steps of
+two (`00 04 06 08 0a`). Masking with `0x7e` is therefore an `f32` rule, and
+applying it to half code reports register 2 for source `03` -- plausible, and
+wrong, without raising. The bit-7 live-after flag has not been observed at
+`f16`; no half build so far puts a source above `0x7f`.
+
+**The class is not purely a width field.** min/max at `0x2` covers both int and
+float, distinguished inside byte[4]; and classes `0x7` and `0xf` do not put
+their destination in byte[0] at all -- float `floor(a)` stores from register 0
+where the rule predicts 4, and `byte[3]` is `00` in both `floor` and `exp2`,
+which is a lead rather than a result.
 
     class 0x9   arithmetic
     class 0x2   min/max
@@ -367,7 +398,10 @@ immediate form (106 bytes, opcode `15`), so it never emits a two-register add.
 **`a+(b*c)` contracts to a single 8-byte FMA** rather than two instructions.
 
 **Whether `byte[2] & 7` means anything in the 4-byte form.** Every 4-byte
-instruction observed is a multiply with `byte[2] == 0x19`, which masks to 1 and
+instruction observed is a multiply with `byte[2] == 0x19`, or `0x39` when the
+result feeds another ALU -- bit 5 carries the same meaning here as in the
+longer forms, so matching `0x19` exactly missed every chained occurrence and
+reported "form not established" on a form that was. Masked, it is 1, which
 is not one of the three known opcodes -- so the form may well not share the
 6/8-byte layout. Resolving it needs a 4-byte non-multiply, and no shape
 producing one has been found: `(a+b)+(c+d)` reassociates into a three-

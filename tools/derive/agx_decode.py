@@ -24,31 +24,36 @@ swallowed the following store's 0xe7 and landed in its interior -- which is
 where the "unidentified 0x54 form" came from. There was no such form; 0x54 is a
 byte inside a store.
 
-This covers the shapes tested, not the ISA. byte[0] is also seen as 0x02
-(min/max, which has its own layout and puts its selector in byte[4]), and at
-least one further form exists -- `(a+b)*(c+d)` still fails on an unrecognised
-0x54. The decoder raises on an unknown byte rather than guessing, which is how
-both of those gaps surfaced.
+This covers the shapes tested, not the ISA. The decoder raises on an unknown
+byte rather than guessing, which is how every gap here surfaced -- including
+the "unidentified 0x54 form", which was never a form at all.
 
 Fields:
 
     load[3]   destination register field
     load[4]   argument-table slot -- a dense index in ascending binding order,
               NOT the raw buffer index
-    alu[1]    source 0  ) selector = src & 0x7e, bit 0 a register tag,
-    alu[3]    source 1  ) bit 7 set when the operand is live after this
-                          instruction
+    alu[1]    source 0  ) at f32 selector = src & 0x7e, bit 0 a width tag;
+    alu[3]    source 1  ) at f16 selector = src & 0x7f, the field IS the
+                          register and may be odd. bit 7 set when the operand
+                          is live after this instruction (observed at f32only)
     alu[2]    & 0x07  opcode: 4 fadd, 5 fmul, 6 fma
               bit 3   source 0 is its last use
               bit 4   source 1 is its last use
               bit 5   result feeds another ALU rather than the store
     alu[5]    bit 3 negates source 1 (6-byte form)
-    alu[0]    >> 4, doubled = destination register field; low nibble 9 = ALU
+    alu[0]    (destination field << 3) | class -- the class is the LOW THREE
+              bits, and bit 3 is the destination field's own low bit
 
-The destination rule is confirmed for destinations 00 and 04 against two
-independent sources of truth -- the store's source field for a final ALU, and a
-consumer's source selector for a chained one. Higher values are extrapolated
-from a monotonic register-pressure series and have NOT been measured directly.
+The destination rule is confirmed against two independent sources of truth --
+the store's source field for a final ALU, and a consumer's source selector for
+a chained one -- at 18/18 and 18/18 across both widths, covering destinations
+00, 02, 03, 04, 05, 06, 08, 0a and 0c.
+
+It replaces an earlier rule, (byte[0] >> 4) * 2, which is a float-only special
+case: it agrees at f32 and collapses two distinct destinations onto one at f16,
+where 0x10 and 0x18 are registers 2 and 3. Decoding the field requires the
+width, because bit 0 is only a tag at 32 bits.
 
 In the 8-byte FMA, byte[5] is the third source and carries the RAW register
 field with no bit-0 tag; byte[4] bit 4 negates it. An earlier note here read
@@ -56,15 +61,25 @@ byte[4] itself as a source, which is why 81 looked like a selector and 91 did
 not -- 91 is 81 with the negate bit set. byte[7] varies over 20, 28 and c0 and
 is not established.
 
-A source selector equals the destination field of the load that produced it,
-with bit 0 set -- which is what makes an operand traceable back to a named
-variable without asking the compiler to reallocate anything.
+At f32 a source selector equals the destination field of the load that produced
+it with bit 0 set; at f16 it equals that field unchanged. Either way an operand
+is traceable back to a named variable without asking the compiler to reallocate
+anything, which is what makes load correlation work.
 
-NOT established: the ALU destination field. The byte[4] hypothesis was refuted
-by a probe built to confirm it.
+NOT established: what byte[0]'s low three bits mean beyond arithmetic. 0x2
+covers min/max at both int and float, distinguished inside byte[4], so the
+field is not purely a width tag; and classes 0x7 and 0xf do not put their
+destination in byte[0] at all -- float floor(a) stores from register 0 where
+the rule predicts 4.
 """
 
 LOAD, STORE, END = 0x67, 0xe7, 0x0e
+
+# The fixed 4-byte preamble is `?? a0 10 06`. Its first byte tracks operand
+# width the same way an arithmetic byte[0] does: 0x1c on float kernels, 0x0c on
+# half. Matching the whole word as "1ca01006" made every half build fail to
+# decode at offset 64, before anything interesting was reached.
+PREAMBLE_FIRST = (0x1C, 0x0C)
 
 # byte[0] = (destination << 4) | class. The low nibble is the instruction
 # class; the high nibble, doubled, is the destination register -- and that
@@ -82,6 +97,30 @@ CLASS_CVT = 0x7      # integer-to-float conversion
 CLASS_MATH = 0xF     # floor / ceil / trunc / rint / exp2 / log2 / rsqrt
 CLASS_NAMES = {CLASS_ARITH: "alu", CLASS_ARITH_HALF: "alu", CLASS_MINMAX: "minmax",
                CLASS_UNARY: "unary", CLASS_CVT: "cvt", CLASS_MATH: "math"}
+
+# The class is the LOW THREE BITS of byte[0], not the low nibble. Bit 3 is the
+# destination field's own least significant bit -- the width tag -- so float
+# arithmetic always presents low nibble 9 (its fields are odd) while half
+# presents 0 or 8 depending on which register it writes.
+#
+# Reading the class from the nibble therefore works for float and silently
+# fails on half: 0x10 dispatches and 0x18 raises, and they are the SAME
+# instruction writing registers 2 and 3. This is why half chains did not
+# decode at all.
+ARITH_WIDTH3 = {0x0: "f16", 0x1: "f32"}
+
+
+def classify(b0):
+    """(kind, width) for a class-bearing byte[0], or (None, None).
+
+    Load, store and end are matched on the whole byte before this is reached;
+    they share low three bits with the math/convert forms, so this is not
+    sufficient on its own to frame a stream.
+    """
+    w = ARITH_WIDTH3.get(b0 & 0x07)
+    if w is not None:
+        return "alu", w
+    return CLASS_NAMES.get(b0 & 0x0F), None
 
 # byte[0]'s low nibble is NOT simply an operation class. The same operation at
 # half precision carries 0x0 where float carries 0x9 -- opcode stays in byte[2]
@@ -142,6 +181,7 @@ def insn_len(text, i):
     from 12, exactly as byte[2] alone did not separate 6 from 8. That case
     raises rather than guessing.
     """
+    kind, width = classify(text[i])
     cls = text[i] & 0x0F
     if cls == CLASS_MINMAX:
         return 6
@@ -149,10 +189,14 @@ def insn_len(text, i):
         return 10
     if cls == CLASS_CVT:
         return 8
-    if cls not in (CLASS_ARITH, CLASS_ARITH_HALF):
+    if kind != "alu":
         raise UnresolvedLength(f"unknown instruction class 0x{cls:x} at {i}")
     b2 = text[i + 2]
-    if b2 == 0x19:
+    if (b2 & ~0x20) == 0x19:
+        # 0x19, and 0x39 when the result feeds another ALU -- bit 5 carries the
+        # same meaning here as in the longer forms, so the 4-byte form is not
+        # restricted to results that go straight to the store. Matching 0x19
+        # exactly missed every chained occurrence.
         return 4
     if (b2 & 0x0F) not in ARITH_FORMS:
         # e.g. 0x15, the immediate form: a*2.0f is 09 c1 15 01 80 c0, six bytes,
@@ -175,7 +219,7 @@ def insn_len(text, i):
     # Half never emits the 12-byte form: fmul with modifiers is 10 bytes there
     # where float is 12. So the 12-vs-10 question is float-only, and half
     # cannot settle it -- that avenue is closed rather than negative.
-    if cls == CLASS_ARITH_HALF:
+    if width == "f16":
         return 10
     if (b2 & 0x07) != 4:
         raise UnresolvedLength(
@@ -197,15 +241,50 @@ class Insn:
         return self.raw[0] & 0x0F if self.kind in CLASS_NAMES.values() else None
 
     @property
-    def dest(self):
-        """Destination register field, or None.
+    def dest_field(self):
+        """The raw destination field as encoded in byte[0], or None.
 
-        (byte[0] >> 4) * 2, and this holds across classes rather than only
-        arithmetic -- confirmed against the store's source field, which is
-        independent of anything in the ALU encoding. Measured for 00, 04, 06
-        and 08; 0a and above extrapolated.
+        byte[0] = (destination field << 3) | class, where the destination is
+        encoded exactly like a SOURCE field -- carrying the same bit-0 width
+        tag. It is not a separate encoding.
         """
-        return (self.raw[0] >> 4) * 2 if self.kind in CLASS_NAMES.values() else None
+        return (self.raw[0] >> 3) if self.kind in CLASS_NAMES.values() else None
+
+    @property
+    def dest(self):
+        """Destination register, decoded from the field, or None.
+
+        Superseded rule: this used to read (byte[0] >> 4) * 2. That is a
+        float-only special case which happens to agree -- 0x29 >> 4 * 2 = 4 and
+        (0x29 >> 3) & ~1 = 4 -- and it is wrong at half precision, where it
+        collapses two distinct destinations onto one. 0x10 and 0x18 both give 2
+        under the old rule; they are registers 2 and 3, and the consumer proves
+        it: in half (a+b)*(c+d) the third instruction reads 03 and 02, which
+        are the two temporaries.
+
+        Decoding the field needs the width, because the bit-0 tag is only a tag
+        at 32 bits. At f32 the field is the register with bit 0 set, so the
+        register is field & ~1. At f16 the field IS the register and may be
+        odd. Applying the f32 rule to f16 silently halves the register space.
+
+        Measured against the store's source field across 26 builds spanning
+        both widths. Classes 0x7 and 0xf do NOT follow it -- see below.
+        """
+        f = self.dest_field
+        if f is None:
+            return None
+        w = self.width
+        if w == "f16":
+            return f
+        if w == "f32" or self.kind in ("minmax", "unary"):
+            # minmax and unary are 32-bit in every build measured; their fields
+            # are even or odd-with-tag accordingly.
+            return f & ~1
+        # Classes 0x7 (convert) and 0xf (floor/exp2/...) put their destination
+        # somewhere else: float floor(a) is 2f 00 56 00 02 00 b0 40 02 00 and
+        # stores from register 0, but (0x2f >> 3) & ~1 is 4. byte[3] is 00 in
+        # both that and exp2, which is a lead, not a result.
+        return None
 
     @property
     def mnemonic(self):
@@ -235,8 +314,15 @@ class Insn:
 
     @property
     def width(self):
-        """Operand width from byte[0]'s low nibble, or None if not established."""
-        return WIDTH_OF.get(self.raw[0] & 0x0F) if self.kind == "alu" else None
+        """Operand width from byte[0]'s low nibble, or None if not established.
+
+        Established for arithmetic only: 0x9 is f32 and 0x0 is f16, the same
+        operations either way with the opcode still in byte[2]. What 0x2, 0x7,
+        0xb and 0xf encode is not settled -- min/max at 0x2 covers int and
+        float alike, distinguished inside byte[4], so the nibble is not purely
+        a width field.
+        """
+        return classify(self.raw[0])[1] if self.kind == "alu" else None
 
     @property
     def srcs(self):
@@ -257,9 +343,17 @@ class Insn:
         """
         if self.kind != "alu":
             return ()
-        if self.width != "f32":
-            return None
-        return tuple((b & 0x7E, bool(b & 0x80)) for b in (self.raw[1], self.raw[3]))
+        w = self.width
+        if w == "f32":
+            return tuple((b & 0x7E, bool(b & 0x80)) for b in (self.raw[1], self.raw[3]))
+        if w == "f16":
+            # At f16 the field IS the register and may be odd, so the f32 mask
+            # would corrupt it: 0x03 is register 3, not register 2. The bit-7
+            # live flag has NOT been observed at this width -- no half build so
+            # far puts a source above 0x7f -- so it is decoded on the same
+            # position but should be treated as unconfirmed.
+            return tuple((b & 0x7F, bool(b & 0x80)) for b in (self.raw[1], self.raw[3]))
+        return None
 
     @property
     def last_use(self):
@@ -374,7 +468,7 @@ def _tile(text, i, acc, out, limit):
         if i + 4 >= len(text):
             return
         try:
-            cands = ((insn_len(text, i), CLASS_NAMES[b & 0x0F]),)
+            cands = ((insn_len(text, i), classify(b)[0]),)
         except UnresolvedLength:
             return
     else:
@@ -413,7 +507,7 @@ def decode(text, start=64):
     them never.
     """
     i = start
-    if text[i:i + 4].hex() == "1ca01006":
+    if text[i + 1:i + 4].hex() == "a01006" and text[i] in PREAMBLE_FIRST:
         yield Insn("preamble", i, text[i:i + 4])
         i += 4
     while i < len(text):
@@ -424,8 +518,8 @@ def decode(text, start=64):
             n, k = 14, "store"
         elif b == END:
             n, k = 4, "end"
-        elif (b & 0x0F) in CLASS_NAMES:
-            n, k = insn_len(text, i), CLASS_NAMES[b & 0x0F]
+        elif classify(b)[0] is not None:
+            n, k = insn_len(text, i), classify(b)[0]
         else:
             raise ValueError(f"unrecognised instruction byte 0x{b:02x} at {i}")
         yield Insn(k, i, text[i:i + n])
