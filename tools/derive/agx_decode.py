@@ -181,6 +181,9 @@ FORM_LEN = {
     (0x02, 0x29, 0xa0):  8,   # float (a*b) + sign(c+d)
     (0x03, 0x20, 0x20):  8,   # float (a < b) ? c : d
     (0x03, 0x9f, 0x00): 12,   # float float(int(a) + 1)
+    # Added from the widened corpus; same method, more witnesses.
+    (0x02, 0x3c, 0x00): 12,
+    (0x03, 0xa7, 0x00): 10,
 }
 
 MATH_LEN = {
@@ -202,6 +205,10 @@ MATH_LEN = {
     (0x05, 0x5c):  8,   # int popcount(a[idx])
     (0x07, 0xac):  8,   # int(float(a)) -- a7 07 56 00 02 00 ac 60
     (0x10, 0x10): 12,   # int (a*b)*c -- second multiply, established by dataflow
+    # Added from the widened corpus; same method, more witnesses.
+    (0x10, 0x00): 12,
+    (0x20, 0x00): 12,
+    (0x20, 0x10): 12,
 }
 
 
