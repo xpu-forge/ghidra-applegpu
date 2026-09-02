@@ -313,6 +313,18 @@ IMMEDIATE_FORMS = (0x14, 0x15)
 # wrongly, and the gap is visible in coverage instead of hidden in a pass.
 MATH_SRC_UNKNOWN = (0x04,)
 
+# byte[6] values whose form reads its own destination -- `int a+b` has dest 00,
+# where a was loaded, and byte[5]/2 = 04, where b was, so it is dst = dst OP src.
+#
+# Measured, not assumed: an accumulating form must have its destination already
+# written when it executes, and across the corpus these values do, 636 times out
+# of 638. A previous rule took byte[6] < 0x80 to mean "integer, accumulates",
+# which is wrong -- float fmod carries byte[6]=0x02 and its destination is NOT
+# written beforehand, so the rule invented a source out of a register nothing
+# had produced. 0x1a, 0x42 and 0x4e never accumulate (0 of 16) and are excluded.
+MATH_ACCUMULATES = frozenset(
+    (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
+
 # Forms carrying a SECOND source in byte[4], DOUBLED. Established from labelled
 # data: where an earlier instruction's destination is read by nothing the
 # decoder can see, the class-7 form that follows it must be the reader, and
@@ -641,7 +653,7 @@ class Insn:
             src = [(self.raw[5] // 2, False)]
             if (self.raw[2], self.raw[4], self.raw[6]) in MATH_SRC_B4:
                 src.append(((self.raw[4] * 2) & 0xFF, False))
-            if self.raw[6] < 0x80:
+            if self.raw[6] in MATH_ACCUMULATES:
                 # Integer arithmetic in this class accumulates into its
                 # destination: `int a+b` has dest 00, where a was loaded, and
                 # byte[5]/2 = 04, where b was. The float families do not --
