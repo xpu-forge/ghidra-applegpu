@@ -245,6 +245,24 @@ IMMEDIATE_FORMS = (0x14, 0x15)
 # wrongly, and the gap is visible in coverage instead of hidden in a pass.
 MATH_SRC_UNKNOWN = (0x04,)
 
+# Forms carrying a SECOND source in byte[4], DOUBLED. Established from labelled
+# data: where an earlier instruction's destination is read by nothing the
+# decoder can see, the class-7 form that follows it must be the reader, and
+# that gives a (form, required register) pair with no hypothesis in it.
+# byte[4]*2 predicts it, and by form the split is stark -- 100% valid on the
+# six below and 0-23% elsewhere -- so it is applied only where measured rather
+# than generally, which would put a wrong operand in a fifth of them.
+#
+# Keyed (byte[2], byte[4], byte[6]); counts are the witnesses.
+MATH_SRC_B4 = {
+    (0x54, 0x02, 0x00),   # 50
+    (0x54, 0x02, 0x10),   # 89
+    (0x54, 0x03, 0x10),   # 28
+    (0x54, 0x03, 0x18),   # 14
+    (0x56, 0x02, 0x00),   # 12
+    (0x56, 0x03, 0x18),   # 32
+}
+
 OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
 
 
@@ -553,6 +571,8 @@ class Insn:
             # fields 00, 04, 06 and 0a -- byte[5] read 00, 08, 0c and 14.
             # Why it is scaled here and not elsewhere is not established.
             src = [(self.raw[5] // 2, False)]
+            if (self.raw[2], self.raw[4], self.raw[6]) in MATH_SRC_B4:
+                src.append(((self.raw[4] * 2) & 0xFF, False))
             if self.raw[6] < 0x80:
                 # Integer arithmetic in this class accumulates into its
                 # destination: `int a+b` has dest 00, where a was loaded, and
