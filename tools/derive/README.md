@@ -574,6 +574,161 @@ Resolved since the previous revision: integer division and modulo (4 streams
 that would not tile) and the 29 streams that tiled but were inconsistent. Both
 are covered in the section below.
 
+## The round trip, and what it says the decoder does not read
+
+Every scoreboard above measures what the decoder *said*. None of them can see a
+field it never read: an ignored byte costs nothing on `realcov`, nothing on
+`coverage`, nothing on `simdcov`. That is a structural blind spot, and it is
+why "100% framed" and "534/534 verified" coexist with an ISA that is mostly
+unread.
+
+`tools/derive/agx_encode.py` closes it. It takes the decoded *claims* -- and
+only the claims -- and puts them back into bytes:
+
+    python3 tools/derive/roundtrip.py           # binaries and corpus
+    python3 tools/derive/roundtrip.py --real    # the thirteen binaries only
+
+`record()` is the audit boundary. It reads the semantic properties -- mnemonic,
+dest, srcs, immediate, branch_target, minmax_type -- and never `Insn.raw`.
+`dest_field` and `insn_class` are excluded too: they are `raw[0] >> 3` and
+`raw[0] & 0x0f`, raw slices wearing a field's name, and admitting either would
+reconstruct `byte[0]` by construction. Mnemonics that mark themselves unknown
+are refused as an encoding source even though they spell raw byte values into
+their own text.
+
+`encode()` is strict: it returns bytes only when every bit is placed by an
+established rule, and otherwise raises `NotEstablished` naming the bytes it
+cannot justify. The refusal *is* the finding. `encode_partial()` is the
+diagnostic: it places what it can, leaves the rest zero, and reports which is
+which, so a byte that comes back different can be sorted into a field the
+decoder **ignores** and a field the decoder **misreads**.
+
+Nothing here is baked in because it happened to be constant. A fixed value is
+emitted only where `agx_decode` dispatches on it -- the `0x67` of a load, the
+`(byte[1], byte[2])` of a control form, the `a0 10 06` preamble tail -- or
+where a derivation writes the byte down, as `insn_len` does for the barrier and
+the class-6 comment does for `0e 00 00 00`. `byte[6] == 0x20` in 2099
+consecutive loads establishes nothing and is left unclaimed.
+
+### Where it stands
+
+Over the thirteen M4 Max binaries and the 534-shader corpus, 5925 instructions:
+
+| | |
+|---|---|
+| re-encode byte-exactly | **624/5925 (10.5%)** |
+| ...and with every bit placed by a rule | **555/5925 (9.4%)** |
+| bits an established rule places | **141328/476064 (29.7%)** |
+
+Read the third row. Framing is complete and the *encoding* is 30% modelled: of
+every bit in a decoded stream, seven in ten are bits no rule in this repository
+reads. The 9.4% is the end marker and the threadgroup barrier -- the two forms
+whose bytes are written down in full -- and nothing else.
+
+By kind, bits placed:
+
+| kind | n | bits placed | |
+|---|---|---|---|
+| `end` | 547 | 17504/17504 | 100% |
+| `ctrl` | 82 | 3612/3904 | 92.5% |
+| `preamble` | 545 | 13080/17440 | 75.0% |
+| `alu` | 820 | 27047/40240 | 67.2% |
+| `mov` | 19 | 418/624 | 67.0% |
+| `atomic` | 1 | 39/112 | 34.8% |
+| `math` | 905 | 24093/75120 | 32.1% |
+| `minmax` | 193 | 3834/13632 | 28.1% |
+| `store` | 553 | 13825/61936 | 22.3% |
+| `unary` | 144 | 1904/8560 | 22.2% |
+| `load` | 2116 | 35972/236992 | 15.2% |
+
+### Fields the decoder misreads
+
+Twenty-one instructions where a bit the encoder *claimed* came back different.
+These are contradictions rather than gaps, and they are pinned in
+`tests/test_round_trip.py` so a new one cannot land quietly.
+
+- **The f32 width tag is not always set** -- 20 instructions, `alu` `byte[0]`,
+  `byte[1]` and `byte[3]`. `Insn.dest` states that "at f32 the field is the
+  register with bit 0 set" and `Insn.srcs` says the same of every source, so
+  both mask bit 0 away and neither can see a counterexample. `11 03 19 04` is
+  class 1 -- f32 by `ARITH_WIDTH3` -- with destination field `0x02`, bit 0
+  clear; `19 03 2c 12 00 02` carries source field `0x12`. Either the width rule
+  or the tag rule is wrong, and the masks are why 78 builds of derivation never
+  had to choose.
+- **Length and `byte[4]` are not in bijection** -- 1 instruction, `alu`
+  `byte[4]`. `insn_len` derives the length from `byte[4]`'s two extension bits,
+  so the length ought to invert; `ARITH_FORM_LEN` overrides the length from
+  `byte[2]` for eleven values, and on `80 04 09 00 1c 81 00 02` the table says
+  8 while `byte[4] = 0x1c` says 6.
+
+### Fields the decoder ignores
+
+Grouped by how far the field is from being usable. This is the work queue.
+
+**Derived, written down, and unreachable.** Nothing has to be measured again;
+these need an accessor and a place in the record.
+
+- `load` `byte[3]`, 1723 differ. The load's destination register -- the most
+  consulted field in the whole project. `load_map()`, `resolve_sources()`,
+  `realcov` and `shaderbuild.split()` all read `raw[3]` as one, and
+  `Insn.dest` returns `None` for kind `load`.
+- `load`/`store` `byte[4]`, 2097 differ. The argument-table slot, `4 * (used
+  buffers + array ordinal)`, derived over 30 builds. Only `load_map()` reads it.
+- `load`/`store` `byte[12]`, 2668 differ. The access-width field, `0x42`/`0x44`/
+  `0x46`/`0x48`/`0x40` and `0x66`, `0x10`/`0x11`/`0x12` on a store. Derived
+  beside `IMAGE_WRITE`; no property reports it.
+- `load`/`store` `byte[9]` on threadgroup accesses, 1184 differ. The byte-offset
+  immediate in the top eleven bits of the little-endian halfword.
+
+**One bit, one question.** A single unmodelled field each; the whole rest of
+the form re-encodes.
+
+- `preamble` `byte[0]`, 545 differ -- the only difference in all 545. Those four
+  bytes *are* a class-4 `get_sr`, and the preamble path reports neither its
+  destination nor `byte[1]`'s selector.
+- `ctrl` `byte[1]`/`byte[2]`, 20 differ. `CTRL_FORMS` maps nine `(byte[1],
+  byte[2])` pairs onto five names, so `br` is both `00 54` and `01 54`, and
+  `else` and `endif` each have a `byte[2]` bit 5. The name cannot say which.
+- `ctrl` `byte[3]` on a mask push, 10 differ -- bit 1, "a modifier rather than
+  part of the name".
+- `ctrl` `byte[0]` bit 7, 5 differ. Only the loop latch presents `0x8f`.
+- `mov` `byte[0]` bit 3, 10 differ. `dest` folds the destination field's low bit
+  together with `byte[2]` bit 2 and the two cannot be separated again.
+- `mov` `byte[2]` bit 0, 1 differs. `0x10` and `0x11` both decode as `get_sr`.
+
+**Layouts that are worse than the framing suggests.** Several bytes differ at
+once, so what is missing is a form selector rather than a field.
+
+- `minmax`, 16 byte positions. `byte[2]` chooses the class-2 form -- min/max,
+  select, compare, step, address-select -- and *no property reports it*;
+  `mnemonic` and `minmax_type` both read `byte[4]` instead, which is why a
+  select and a compare both come out named `fmin`. Past six bytes the position
+  of every operand after the first is chosen by `byte[2]`, `byte[5]` bit 7 and
+  `byte[7]` bit 1, so none of them can be placed at all.
+- `unary`, 10 byte positions. `byte[2]` selects the class-3 form and is
+  unreported outside `CLASS3_MOV`/`CLASS3_COPY`; the second operand is `byte[3]`
+  or slot@50 depending on it.
+- `math`, 11 byte positions. `byte[0]` bits 3-7 and `byte[1]` are the operation
+  family, established only for the cross-lane and named-rounding forms -- the
+  same 949-of-1748 mnemonic gap, now with a byte count attached. `byte[2]` is
+  read only as a length key.
+- `load`, 13 byte positions, of which `byte[2]`, `byte[6]`, `byte[8]` and
+  `byte[11]` have never been examined at all. A 14-byte load is three bytes
+  modelled, three derived-but-unreachable, and eight untouched.
+
+`byte` positions that are zero in every witness are listed separately by
+`roundtrip.py`; they re-encode by accident and are not evidence of anything.
+
+### A convention violation the encoder had to refuse around
+
+`Insn.srcs` ends in `if self.kind != "alu": return ()`, so `tex`, `class6`,
+`imgwrite` and `cvt` all report `()` -- which in this project means
+"established: there are none". For class 6 that contradicts `class6_len`'s own
+comment, "No destination, no sources: neither is established". The encoder
+refuses on those kinds by name rather than trusting the `()`, and
+`test_encode_refuses_kinds_with_no_layout` pins the contradiction rather than
+papering over it.
+
 ## Uniqueness is not correctness
 
 Two failure modes, one level apart, and the second is the one that bites.

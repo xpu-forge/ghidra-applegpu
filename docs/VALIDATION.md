@@ -374,6 +374,42 @@ The first two need macOS with the Metal toolchain and a real GPU
 (`MTLBinaryArchive` will not serialise without one). On other platforms the
 end-to-end tests skip rather than fail.
 
+### 3.5 The round trip, which measures what the decoder does *not* read
+
+Every figure above scores what the decoder said. None of them can see a field
+it never read: an ignored byte costs nothing on coverage, nothing on the
+operand check, nothing on the noise floor. `tools/derive/agx_encode.py` closes
+that blind spot by re-encoding the decoded *claims* -- and only the claims,
+never `Insn.raw` -- and demanding the original bytes back. A decoder can ignore
+a field forever; an encoder cannot put one back without knowing every bit of it.
+
+Over the thirteen M4 Max binaries and the 534-shader corpus, 5925 instructions:
+
+| | |
+|---|---|
+| re-encode byte-exactly | 624/5925 (10.5%) |
+| ...and with every bit placed by an established rule | 555/5925 (9.4%) |
+| **bits an established rule places** | **141328/476064 (29.7%)** |
+
+The third row is the one to read against "100% framed". Framing is complete and
+the encoding is 30% modelled: seven bits in ten of a decoded stream are bits no
+rule in this repository reads. The 9.4% is the end marker and the threadgroup
+barrier, the two forms whose bytes are written down in full, and nothing else.
+
+The failures are the deliverable, not the rate. `roundtrip.py` groups every
+mismatch by kind and by which byte differs, and separates a byte the encoder
+claimed nothing about -- a field the decoder **ignores** -- from one it claimed
+and got back different, which is a field the decoder **misreads**. There are 21
+of the latter today, in two populations, both pinned in
+`tests/test_round_trip.py` so a new one cannot land quietly; the full work
+queue is in `tools/derive/README.md`.
+
+```bash
+python3 tools/derive/roundtrip.py            # binaries and corpus
+python3 tools/derive/roundtrip.py --real     # the thirteen binaries only
+pytest tests/test_round_trip.py -v           # corpus part skips without Metal
+```
+
 ## 4. What is deliberately left undecoded
 
 Withdrawn rather than kept, on the principle that an unverifiable guess in a
