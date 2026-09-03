@@ -298,8 +298,8 @@ measured instead is **internal consistency against the compiler's own output**:
 | self-compiled corpus, tiles end to end | 534/534 (100%) |
 | self-compiled corpus, fully verified | 534/534 (100%) |
 | **13 real M4 binaries, framed end to end** | **13/13, 4110/4110 bytes (100%)** |
-| **of those, also dataflow-consistent** | **4/13** |
-| sources naming a register something wrote (real binaries) | 453/531 (85.3%) |
+| **of those, also dataflow-consistent** | **11/13** |
+| sources naming a register something wrote (real binaries) | 474/555 (85.4%) |
 | cross-lane holdout, 340 shaders | 312/340 consistent, 97.7% operands |
 | arithmetic instructions with a known mnemonic | 799/1748 (45.7%) |
 
@@ -311,8 +311,8 @@ compiler does not emit an instruction whose result nothing consumes.
 
 Three limits on how far that 100% should be read:
 
-0. **Framing is not correctness, and 4/13 is the counterweight to 13/13.**
-   Every real binary now divides exactly into instructions. Only four of the
+0. **Framing is not correctness, and 11/13 is the counterweight to 13/13.**
+   Every real binary now divides exactly into instructions. Only eleven of the
    thirteen also pass the check that every value produced is consumed. The
    residue is partly a limit of the check itself — it requires a value be read
    by a *later* instruction, which a loop back edge violates by construction —
@@ -345,6 +345,22 @@ in the source: `byte[5]`'s bit 7 as a live-after flag on `byte[2]=0x1f` (two
 witnesses), and `byte[4]`'s bit 7 marking the destination as a source on the
 same `byte[2]`, which the operand test cannot discriminate at all because
 adding a destination as a source can never produce an invalid operand.
+
+**The control that makes the framing figure mean anything.** A decoder that
+frames every byte of real code has proved nothing until you know what it does
+to bytes that are not shaders -- `classify()` accepts 5 of 8 low-three-bit
+values, so a permissive length model tiles almost any input.
+
+    real M4 shader code   13/13 framed end to end    4110/4110 bytes (100.0%)
+    random bytes          0/200 framed                 174/64308 (0.3%)
+
+A 99.7-point separation. This is not a hypothetical test: both community models
+of this ISA were measured the same way on M4-class code and neither beat its own
+noise floor -- one consumed 58.3% of real M4 bytes against 63.9% of random
+bytes, worse on real code than on noise, and the other scored 50.5% against
+50.1%, while both reach 100% on the G13-era generation they actually model.
+Any figure quoted here has to survive the same check;
+`tools/derive/noisefloor.py` runs it and `tests/test_noisefloor.py` pins it.
 
 Reproduce with:
 

@@ -49,12 +49,13 @@ not publicly modelled.
 
 Separately, and not to be conflated with that figure: the derivation harness
 frames all 13 genuine Apple M4 binaries end to end, 4110/4110 bytes, and
-534/534 of its own shader corpus (`docs/VALIDATION.md` §3.4). Only 4 of the 13
+534/534 of its own shader corpus (`docs/VALIDATION.md` §3.4). Only 11 of the 13
 additionally pass the dataflow check, which is stated beside the headline
 rather than below it.
 That is internal consistency against the compiler's own output, not agreement
-with a reference, and it coexists with 54.3% of the arithmetic instructions it
-decodes carrying no mnemonic at all.
+with a reference, and it coexists with 152 of 501 instructions (30%) on
+the real binaries rendering as a placeholder form rather than a named
+operation.
 
 Constructors that were opcode assignments chosen by hand rather than derived
 from an encoding have been withdrawn rather than left in place behind an

@@ -54,13 +54,13 @@ one-to-one on mnemonics):
   | | |
   |---|---|
   | the 13 genuine Apple M4 binaries in `test/kernels/`, which the derivation never sees | **13/13 framed end to end, 4110/4110 bytes (100%)** |
-  | of those, also dataflow-consistent | **4/13** |
-  | source fields naming a register something wrote | **453/531 (85.3%)** |
+  | of those, also dataflow-consistent | **11/13** |
+  | source fields naming a register something wrote | **474/555 (85.4%)** |
   | the 534 self-compiled shaders | 534/534 framed, 534/534 consistent |
 
   **What "100%" means here, and what it does not.** Every instruction in every
   real binary is framed: the stream divides exactly, with nothing left over.
-  That is *not* the same as decoding them correctly, and the 4/13 beside it is
+  That is *not* the same as decoding them correctly, and the 11/13 beside it is
   the honest counterweight — only four of the thirteen additionally satisfy the
   dataflow check that every value produced is consumed.
 
@@ -162,8 +162,9 @@ caveats when interpreting Ghidra output, and read
   were opcode assignments chosen by hand, and have been withdrawn.
 - **`docs/opcodes.csv` is stale.**
 - **The derived tables name under half of what they frame.** `tools/derive/`
-  reaches 100% framing on its corpus while 54.3% of the arithmetic
-  instructions it decodes carry no mnemonic. Useful for dataflow reasoning
+  frames every byte of the thirteen real binaries while 30% of the
+  instructions it decodes still render as a placeholder rather than a
+  named operation. Useful for dataflow reasoning
   over a shader; not yet a readable disassembly, and not yet folded into the
   SLEIGH grammar.
 - **Regression coverage.** `tests/test_agx2_corpus.py` drives
