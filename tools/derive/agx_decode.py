@@ -377,7 +377,27 @@ FORM_LEN = {
     (0x02, 0x07, 0x20): 10,  # int (a < b) ? c : d
     (0x02, 0x1F, 0x20): 10,  # int (a < b) ? c : d -- see note on load counts
     (0x02, 0x21, 0x20): 10,  # float (a*b) + sign(c+d)
-    (0x02, 0x29, 0xA0): 8,  # float (a*b) + sign(c+d)
+    # (0x02, 0x29, 0xA0) is NOT here, and the omission is the point. The key
+    # masks byte[4] with 0xA0, which discards the two extension bits that
+    # carry the length -- so one entry had to serve byte[4] = 0xa1 and 0xa2
+    # alike, and it was measured on the 0xa1 witness at 8. The 0xa2 witnesses
+    # are 10, and the class-2 extension fallback below returns exactly that
+    # for each:
+    #
+    #   float sign(a[idx])     `02 01 29 81 a2 b0 03 02 80 04`   b4 bit 1, 10
+    #   float (a*b)+sign(c+d)  `42 07 29 81 a1 b0 03 02`         b4 bit 0,  8
+    #
+    # At 8 the 0xa2 bodies leave two bytes that open a class-0 form in a
+    # FLOAT shader -- `80 04 09 00 1c 81 00 02`, byte[2] = 0x09, which is no
+    # arithmetic opcode -- writing register 16, which nothing stores. At 10
+    # the remainder is `09 00 1c 81 00 02`, an ordinary six-byte fadd writing
+    # exactly the register the store reads, and byte[9] of the class-2 form
+    # names the other comparison's destination: 0x04 here, 0x03 in
+    # `half sign(a[idx])`, 0x05 in `half (a*b) + sign(c+d)`.
+    #
+    # byte[2] 0x29 is 0x09 with the feeds-ALU bit set, and 0x09 -- the same
+    # form ending a body rather than feeding one -- is pinned at 10 just
+    # above. An entry fitted by the dataflow search does not outrank that.
     (0x03, 0x20, 0x20): 8,  # float (a < b) ? c : d
     (0x03, 0x9F, 0x00): 12,  # float float(int(a) + 1)
     # Solved by trying each candidate length and keeping the one under which
@@ -749,6 +769,7 @@ CLASS2_WIDTH_B2 = frozenset((0x1C, 0x1D, 0x1E, 0x1F, 0x2C, 0x2E, 0x3C, 0x3E))
 
 CLASS2_BYTE9_SRC = frozenset(
     (0x09, 0x0B, 0x0F, 0x1B, 0x1D, 0x24, 0x25, 0x27, 0x2D, 0x2F, 0x35, 0x3D, 0x9F)
+    + (0x29,)
 )
 
 # 0x0b and 0x2d were added on the same measurement, re-run over the whole
@@ -759,6 +780,18 @@ CLASS2_BYTE9_SRC = frozenset(
 # NOTHING else the decoder can see, and byte[9] of the next two instructions is
 # exactly 0x11 and 0x10, tracking the producer as the taps alternate between
 # the 0x11/0x10 pair and the 0x0f/0x0e pair.
+#
+# 0x29 joins its own twin, and it is written as a separate term above so that
+# the measurement behind it stays separate too. It is 0x09 with the feeds-ALU
+# bit, exactly as 0x2f stands to 0x0f, and it only became reachable when the
+# ten-byte reading of the form was corrected -- at eight bytes there is no
+# byte[9] to read. Three witnesses, carried by the differential and not the
+# aggregate: in `float sign(a)`, `float sign(a + b)` and
+# `half (a*b) + sign(c+d)` the form is the SECOND of a comparison pair, and
+# byte[9] is 0x04, 0x04 and 0x05 -- in each case the destination of the
+# comparison immediately before it, which nothing else in the stream reads.
+# The fourth witness at ten bytes or more, `half fmod`, carries byte[9] = 0x80,
+# which the bit-7 immediate guard already excludes.
 #
 # 0x23 and 0x2b are NOT added, and the reason is worth recording. They measure
 # 5/5 and 3/3 -- but only if the entry special-register read counts as a

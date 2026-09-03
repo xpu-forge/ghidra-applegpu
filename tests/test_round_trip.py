@@ -62,7 +62,23 @@ COMPLETE_ALL = {"end": 547, "math": 8}
 #       (byte[2]=0x09, length 8 by table) byte[4] is 0x1c, whose bit 0 is
 #       clear. Length and byte[4] are therefore not in bijection.
 MISREAD_REAL = {("alu", 1): 1, ("alu", 3): 2}
-MISREAD_ALL = {("alu", 0): 4, ("alu", 1): 1, ("alu", 3): 15, ("alu", 4): 1}
+# ("alu", 1) rose 1 -> 2 on 2026-09-03, and why matters more than the number.
+# Deleting a length entry that masked byte[4]'s extension bits made
+# `float sign(a+b)` decode its trailing fadd correctly for the first time --
+# `09 00 1c 81 00 02`. The encoder then writes byte[1] as 0x01, because the
+# decoder's rule says an f32 operand field is the register with bit 0 SET, and
+# the hardware wrote 0x00 for register 0.
+#
+# So this is not a regression. It is a FOURTH counterexample to a rule already
+# recorded as contradicted -- 125 f32 operand fields hold it, 4 do not --
+# surfaced by decoding more code correctly. Both `dest` and `srcs` mask bit 0
+# off, which is precisely why the derivation never had to choose between the
+# width rule and the tag rule. That choice is open and wants its own
+# derivation; until it happens the count is pinned honestly, not hidden.
+#
+# ("alu", 4) fell to 0 in the same change. Kept out of the map rather than
+# pinned at 0, so it re-appearing counts as new.
+MISREAD_ALL = {("alu", 0): 4, ("alu", 1): 2, ("alu", 3): 15}
 
 # Bits an established rule places, against bits in the stream. The honest model
 # coverage, and the second ratchet: unlike `exact` it cannot be raised by

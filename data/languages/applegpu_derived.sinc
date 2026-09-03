@@ -185,6 +185,7 @@ define token w1 (16)
     b2_4_5 = (4,5)
     b2_4_6 = (4,6)
     b2_4_7 = (4,7)
+    b2_5_5 = (5,5)
     b2_5_6 = (5,6)
     b2_5_7 = (5,7)
     b2_6_6 = (6,6)
@@ -452,7 +453,6 @@ attach names f_atm_tg [
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x7 ; b4_5_5=0x1 & b4_7_7=0x0 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x1f ; b4_5_5=0x1 & b4_7_7=0x0 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x21 ; b4_5_5=0x1 & b4_7_7=0x0 ; wf3 ; wf4 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x29 ; b4_5_5=0x1 & b4_7_7=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x2c ; b4_5_5=0x0 & b4_7_7=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x24 ; b4_5_5=0x0 & b4_7_7=0x0 ; wf3 ; wf4 ; wf5 ; wf6 ; wf7 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x26 ; b4_5_5=0x0 & b4_7_7=0x0 { agx_op(); }
@@ -472,34 +472,35 @@ attach names f_atm_tg [
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_4=0x17 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_2_4=0x4 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_5=0x1 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_5=0x3d ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x3 & b2_4_5=0x2 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_3_5=0x7 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_3=0x9 & b2_5_5=0x1 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_5=0x7 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_6=0x8 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x1 & b2_3_6=0xb ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_2_6=0x12 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_3=0xf & b2_5_6=0x2 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x1 & b2_4_6=0x6 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_6=0x61 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x7 & b2_4_6=0x6 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x2f ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x8f ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9d ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xa1 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xa7 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xdb ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_7=0x10 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_2_3=0x2 & b2_5_7=0x4 ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x1 & b2_4_7=0xa ; b4_1_1=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_7=0x1 ; b4_1_1=0x1 & b4_5_5=0x0 & b4_7_7=0x0 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x1d ; b4_1_1=0x1 & b4_5_5=0x0 & b4_7_7=0x0 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x27 ; b4_1_1=0x1 & b4_5_5=0x0 & b4_7_7=0x0 ; wf3 ; wf4 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9 ; b4_1_1=0x1 & b4_5_5=0x1 & b4_7_7=0x0 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9f ; b4_1_1=0x1 & b4_5_5=0x0 & b4_7_7=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xaf ; b4_1_1=0x1 & b4_5_5=0x0 & b4_7_7=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x5b ; b4_1_1=0x1 & b4_5_5=0x1 & b4_7_7=0x1 ; wf3 ; wf4 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_4=0x9 & b2_6_7=0x0 ; b4_1_1=0x1 & b4_5_5=0x1 & b4_7_7=0x0 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x21 ; b4_1_1=0x1 & b4_7_7=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x7 & b2_4_7=0x0 ; b4_1_1=0x1 & b4_5_5=0x1 & b4_7_7=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_3_7=0x3 ; b4_1_1=0x1 & b4_5_5=0x1 & b4_7_7=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x7 ; b4_1_1=0x1 & b4_5_5=0x0 ; wf3 ; wf4 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x29 ; b4_1_1=0x1 & b4_5_5=0x0 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xb ; b4_1_1=0x1 & b4_5_5=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x27 ; b4_1_1=0x1 & b4_5_5=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9f ; b4_1_1=0x1 & b4_5_5=0x1 ; wf3 ; wf4 { agx_op(); }
@@ -512,34 +513,35 @@ attach names f_atm_tg [
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_4=0x17 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_2_4=0x4 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_5=0x1 ; b4_0_1=0x0 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_5=0x3d ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x3 & b2_4_5=0x2 ; b4_0_1=0x0 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_3_5=0x7 ; b4_0_1=0x0 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_3=0x9 & b2_5_5=0x1 ; b4_0_1=0x0 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_5=0x7 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_6=0x8 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x1 & b2_3_6=0xb ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_2_6=0x12 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_3=0xf & b2_5_6=0x2 ; b4_0_1=0x0 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x1 & b2_4_6=0x6 ; b4_0_1=0x0 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_6=0x61 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x7 & b2_4_6=0x6 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x2f ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x8f ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9d ; b4_0_1=0x0 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xa1 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xa7 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xdb ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_7=0x10 ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_2_3=0x2 & b2_5_7=0x4 ; b4_0_1=0x0 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x1 & b2_4_7=0xa ; b4_0_1=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_7=0x1 ; b4_0_1=0x0 & b4_5_5=0x0 & b4_7_7=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x1d ; b4_0_1=0x0 & b4_5_5=0x0 & b4_7_7=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x27 ; b4_0_1=0x0 & b4_5_5=0x0 & b4_7_7=0x0 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9 ; b4_0_1=0x0 & b4_5_5=0x1 & b4_7_7=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9f ; b4_0_1=0x0 & b4_5_5=0x0 & b4_7_7=0x1 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xaf ; b4_0_1=0x0 & b4_5_5=0x0 & b4_7_7=0x1 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x5b ; b4_0_1=0x0 & b4_5_5=0x1 & b4_7_7=0x1 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_4=0x9 & b2_6_7=0x0 ; b4_0_1=0x0 & b4_5_5=0x1 & b4_7_7=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x21 ; b4_0_1=0x0 & b4_7_7=0x1 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x7 & b2_4_7=0x0 ; b4_0_1=0x0 & b4_5_5=0x1 & b4_7_7=0x1 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_3_7=0x3 ; b4_0_1=0x0 & b4_5_5=0x1 & b4_7_7=0x1 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x7 ; b4_0_1=0x0 & b4_5_5=0x0 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x29 ; b4_0_1=0x0 & b4_5_5=0x0 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xb ; b4_0_1=0x0 & b4_5_5=0x1 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x27 ; b4_0_1=0x0 & b4_5_5=0x1 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9f ; b4_0_1=0x0 & b4_5_5=0x1 { agx_op(); }
@@ -552,34 +554,35 @@ attach names f_atm_tg [
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_4=0x17 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_2_4=0x4 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_5=0x1 ; b4_0_1=0x1 ; wf3 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_5=0x3d ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x3 & b2_4_5=0x2 ; b4_0_1=0x1 ; wf3 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_3_5=0x7 ; b4_0_1=0x1 ; wf3 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_3=0x9 & b2_5_5=0x1 ; b4_0_1=0x1 ; wf3 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_5=0x7 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_6=0x8 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x1 & b2_3_6=0xb ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_2_6=0x12 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_3=0xf & b2_5_6=0x2 ; b4_0_1=0x1 ; wf3 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x1 & b2_4_6=0x6 ; b4_0_1=0x1 ; wf3 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_6=0x61 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x7 & b2_4_6=0x6 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x2f ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x8f ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9d ; b4_0_1=0x1 ; wf3 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xa1 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xa7 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xdb ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_7=0x10 ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_2_3=0x2 & b2_5_7=0x4 ; b4_0_1=0x1 ; wf3 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x1 & b2_4_7=0xa ; b4_0_1=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_1=0x3 & b2_3_7=0x1 ; b4_0_1=0x1 & b4_5_5=0x0 & b4_7_7=0x0 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x1d ; b4_0_1=0x1 & b4_5_5=0x0 & b4_7_7=0x0 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x27 ; b4_0_1=0x1 & b4_5_5=0x0 & b4_7_7=0x0 ; wf3 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9 ; b4_0_1=0x1 & b4_5_5=0x1 & b4_7_7=0x0 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9f ; b4_0_1=0x1 & b4_5_5=0x0 & b4_7_7=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xaf ; b4_0_1=0x1 & b4_5_5=0x0 & b4_7_7=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x5b ; b4_0_1=0x1 & b4_5_5=0x1 & b4_7_7=0x1 ; wf3 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_4=0x9 & b2_6_7=0x0 ; b4_0_1=0x1 & b4_5_5=0x1 & b4_7_7=0x0 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x21 ; b4_0_1=0x1 & b4_7_7=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_2=0x7 & b2_4_7=0x0 ; b4_0_1=0x1 & b4_5_5=0x1 & b4_7_7=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_0=0x1 & b2_3_7=0x3 ; b4_0_1=0x1 & b4_5_5=0x1 & b4_7_7=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x7 ; b4_0_1=0x1 & b4_5_5=0x0 ; wf3 { agx_op(); }
-:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x29 ; b4_0_1=0x1 & b4_5_5=0x0 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xb ; b4_0_1=0x1 & b4_5_5=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x27 ; b4_0_1=0x1 & b4_5_5=0x1 ; wf3 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9f ; b4_0_1=0x1 & b4_5_5=0x1 ; wf3 { agx_op(); }
