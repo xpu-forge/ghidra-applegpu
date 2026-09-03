@@ -156,6 +156,8 @@ _SEMANTIC = (
     "atomic_op",
     "atomic_srcs",
     "addr_src",
+    "math_imms",
+    "dest_regs",
 )
 
 
@@ -290,6 +292,12 @@ def _enc_mem(r, e):
                 raise NotEstablished("device address register is odd; (b5&0x7f)*2")
             e.put(5, 0, 7, a >> 1, "device address register: (byte[5] & 0x7f) * 2")
             e.note(5, "byte[5] bit 7: 'what bit 7 marks is not established'")
+    regs = r["dest_regs"]
+    if kind == "load" and regs:
+        code = {1: 0, 2: 4, 3: 6, 4: 3}.get(len(regs))
+        if code is not None:
+            sh = 3 if r["mem_space"] == "threadgroup" else 1
+            e.put(8, sh, 3, code, "byte[8]: how many registers the load writes")
     e.note(
         4,
         "byte[4] is the argument-table slot, 4 * (used buffers + array "
@@ -790,8 +798,18 @@ def _enc_math(r, e):
         )
         e.note(1, "byte[1] is the operation family and is not established here")
 
-    if srcs:
-        e.put(5, 1, 7, srcs[0][0], "byte[5]: slot@41, the first class-7 operand")
+    # A slot the decoder reports as a LITERAL is placed from `math_imms`
+    # rather than from `srcs`, and it also has to be skipped when the reported
+    # sources are handed out to the remaining slots -- otherwise the second
+    # operand would be encoded into the first one's field. With no literals
+    # this is byte for byte the assignment that was here before.
+    imms = dict(r["math_imms"] or ())
+    if 41 in imms:
+        e.put(5, 1, 7, imms[41] & 0x7F, "byte[5]: slot@41, a literal operand")
+        e.put(6, 0, 1, imms[41] >> 7, "slot@41 bit 7: byte[6] bit 0")
+        e.note(5, "byte[5] bit 0 is discarded by the >> 1 scaling")
+    elif srcs:
+        e.put(5, 1, 7, srcs.pop(0)[0], "byte[5]: slot@41, the first class-7 operand")
         e.note(5, "byte[5] bit 0 is discarded by the >> 1 scaling")
     else:
         e.note(5, "no operand reported in slot@41")
@@ -800,17 +818,21 @@ def _enc_math(r, e):
         # selector, and slot@59 only at twelve bytes -- so the COUNT of
         # reported operands, together with the length, says which slots are
         # filled without needing byte[6] itself.
-        rest = srcs[1:]
-        if n >= 12 and rest:
-            slot59, rest = rest[-1], rest[:-1]
-            e.put(7, 3, 5, slot59[0] & 0x1F, "slot@59: byte[7] bits 3-7")
-            e.put(8, 0, 2, slot59[0] >> 5, "slot@59: byte[8] bits 0-1")
+        rest = list(srcs)
+        v59 = None
+        if 59 in imms:
+            v59 = imms[59]
+        elif n >= 12 and rest:
+            v59 = rest.pop()[0]
+        if v59 is not None:
+            e.put(7, 3, 5, v59 & 0x1F, "slot@59: byte[7] bits 3-7")
+            e.put(8, 0, 2, v59 >> 5, "slot@59: byte[8] bits 0-1")
             e.note(7, "byte[7] bits 1-2 sit between slot@50 and slot@59")
             e.note(8, "byte[8] bits 2-7 sit above slot@59")
-        if rest:
-            s = rest[0][0]
-            e.put(6, 2, 6, s & 0x3F, "slot@50: byte[6] bits 2-7")
-            e.put(7, 0, 1, s >> 6, "slot@50: byte[7] bit 0")
+        v50 = imms[50] if 50 in imms else (rest.pop(0)[0] if rest else None)
+        if v50 is not None:
+            e.put(6, 2, 6, v50 & 0x3F, "slot@50: byte[6] bits 2-7")
+            e.put(7, 0, 1, v50 >> 6, "slot@50: byte[7] bit 0")
             e.note(6, "byte[6] bits 0-1 sit below slot@50")
         else:
             e.note(6, "byte[6] is a selector here, and its values are not decoded")

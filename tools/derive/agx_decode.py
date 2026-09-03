@@ -676,6 +676,112 @@ MATH_SRC_UNKNOWN = ()
 
 MATH_SELECTOR_B6 = frozenset((0x02, 0x4E, 0x5C))
 
+# Class-7/0xf source slots are not all registers. The second byte from the END
+# carries one bit per slot saying whether that slot names a register or holds a
+# LITERAL: bit 1 for slot@41, bit 3 for slot@50, bit 5 for slot@59. Set means
+# register.
+#
+# Established by sweeping a compiler CONSTANT, which is what separates this
+# from the weak "names something written" test. For `out[idx] = a[idx] + K`
+# over K = 0..127 the instruction is `9f 01 56 00 02 <2K> 00 88 15 04` -- one
+# byte moves and it is exactly 2K, so slot@41 IS K -- and byte[8] reads 0x15
+# there, bit 1 clear. Change nothing but the operand, `a[idx] + b[idx]`, and
+# the same slot reads a register with byte[8] = 0x17, bit 1 set. Across 26
+# shapes at two integer types, 23 instructions whose slot@41 tracked 2K at
+# every point of a nine-value sweep have the bit clear and 38 instructions from
+# shapes containing no literal at all have it set: 61/61, no overlap.
+#
+# The twelve-byte form puts the same three bits in byte[10], and slot@59 is
+# where an `a*b + K` third operand lands: `9f 00 56 00 02 08 00 <b7> d0 26 0a`
+# with (byte[7] >> 3) | ((byte[8] & 3) << 5) equal to K for K = 3..63, byte[10]
+# = 0x0a, bit 5 clear; the same shader with `+ c[idx]` gives byte[10] = 0x2a,
+# bit 5 set, and the slot names c's load destination. `a*b*K + c` puts K in
+# slot@50 with byte[10] bit 3 clear, and `a*K + b + c` likewise.
+#
+# Corroborated at scale on the compile cache and the thirteen binaries -- 20469
+# ten-byte and 3003 twelve-byte observations. Ten-byte slot@41: the bit set is
+# 99.1% "names a written register" over 7062 instances, clear is 25.6% over
+# 13407, which is what an immediate aliasing a low register number scores.
+# Twelve-byte slot@41: 85.2% against 15.4%; slot@50: 75.5% against 4.7%.
+#
+# The ten-byte form's slot@50 is NOT covered. Bit 3 is set twice in 20469
+# ten-byte instructions while that slot names a written register 62.9% of the
+# time, so whatever marks it there is a different bit and is not established.
+# Reading bit 3 anyway would declare almost every ten-byte second operand a
+# literal, which the corpus contradicts.
+MATH_SLOT_MODE_LEN = (10, 12)
+
+
+def math_tail_is_alu(raw):
+    """Whether a class-7/0xf form carries the ordinary ALU tail.
+
+    The last bytes of this class do not have one layout. The rounding and
+    transcendental family puts its OPERATION where the ten-byte ALU tail puts
+    the slot modes -- `ROUND_MODE` indexes byte[8] -- and the shift family and
+    the division tail have tails of their own again. Reading the mode nibble on
+    those cost 25 self-compiled builds their consistency: `ceil`, `rint`,
+    `trunc`, `rsqrt`, `exp2`, `log2` and `pow` at both widths each dropped
+    their only operand, and the intermediate the following instruction
+    consumes then looked read by nothing.
+
+    So the nibble is read only where the tail is the shape it was derived on.
+    Ten bytes: byte[8] in 0x10..0x17, which is what every one of the 61
+    labelled probe instructions carries and what none of the round forms
+    (0x00, 0x02, 0x04, 0x06) or the shift forms (0xf0) do. Twelve bytes:
+    byte[11] zero and byte[10] with neither bit 0 nor bit 6, which excludes
+    the shift tail (byte[10] = 0x05) and the division tail (byte[10] = 0x40,
+    byte[11] = 0x12) and admits every twelve-byte form the sweep produced.
+    """
+    if len(raw) == 10:
+        return raw[8] & 0xF8 == 0x10
+    if len(raw) == 12:
+        return raw[11] == 0 and not (raw[10] & 0x41)
+    return False
+
+
+def math_slot_is_reg(raw, k):
+    """Whether class-7/0xf source slot k names a register rather than a literal.
+
+    True where the form is not one this rule has been established for, so a
+    slot outside its scope is reported exactly as before.
+    """
+    n = len(raw)
+    if n not in MATH_SLOT_MODE_LEN:
+        return True
+    if n == 10 and k != 0:
+        return True
+    if not math_tail_is_alu(raw):
+        return True
+    return bool((raw[-2] >> (1 + 2 * k)) & 1)
+
+
+def math_slot_imm(raw, k):
+    """The literal in class-7/0xf slot k, or None if that slot is a register."""
+    if math_slot_is_reg(raw, k):
+        return None
+    if k == 0:
+        return (raw[5] >> 1) | ((raw[6] & 1) << 7)
+    if k == 1:
+        return (raw[6] >> 2) | ((raw[7] & 1) << 6)
+    return (raw[7] >> 3) | ((raw[8] & 3) << 5)
+
+
+# How many consecutive registers one memory instruction moves. byte[8] carries
+# a three-bit code -- at bits 1..3 on the device forms and bits 3..5 on the
+# threadgroup ones -- and it is a COUNT, not a mask: 0 is one register, 4 is
+# two, 6 is three and 3 is four.
+#
+# Compiled one build per entry: `{ty} v = a[idx]` summed component by component
+# so nothing is dead, at float/int/uint (32 bit) and half/short (16 bit), in
+# both address spaces, one to four components -- sixteen builds, and the code
+# is the same in every one at both widths and in both spaces once read at the
+# right offset. Apple's tiled matmul is the witness on real code: two of its
+# ten threadgroup loads read byte[8] = 0x5c and the other eight read 0x44, and
+# the three registers after each of those two destinations are exactly the six
+# operands that stream reads and nothing appeared to write.
+MEM_COUNT_CODE = {0: 1, 4: 2, 6: 3, 3: 4}
+
+
 # Class-2 byte[2] values whose byte[9] holds a register rather than a buffer
 # pointer, measured on whether it names something written. Re-measured over the
 # whole corpus once the division streams tiled: 0x09, 0x0f, 0x1b, 0x1d, 0x24,
@@ -2184,6 +2290,52 @@ class Insn:
         return "threadgroup" if self.raw[1] & MEM_THREADGROUP else "device"
 
     @property
+    def dest_regs(self):
+        """Every register a load writes, or None if the count is not established.
+
+        A vector load moves several consecutive registers and byte[3] names
+        only the first, so reading byte[3] alone leaves the rest looking
+        written by nothing. The count is in byte[8] -- see MEM_COUNT_CODE --
+        and the stride is the register spacing of the operand width, 2 at 32
+        bit and 1 at 16.
+
+        None rather than a guess wherever the code is not one of the four
+        measured values, so a form outside the sweep claims nothing.
+        """
+        if self.kind != "load" or len(self.raw) < 9:
+            return None
+        shift = 3 if self.raw[1] & MEM_THREADGROUP else 1
+        n = MEM_COUNT_CODE.get((self.raw[8] >> shift) & 7)
+        if n is None:
+            return None
+        step = 2 if (self.raw[8] >> (shift + 3)) & 1 else 1
+        return tuple(self.raw[3] + step * k for k in range(n))
+
+    @property
+    def math_imms(self):
+        """((slot, value), ...) for class-7/0xf slots holding a literal.
+
+        `()` where the form is covered and every slot is a register, and None
+        where the form is outside the rule's scope entirely.
+        """
+        if self.kind != "math" or len(self.raw) < 7:
+            return None
+        if (self.raw[0] & 0xF8) in (
+            *SIMD_REDUCE_FAM,
+            *SIMD_SHUFFLE_FAM,
+            SIMD_BALLOT_FAM,
+        ):
+            return None
+        if len(self.raw) not in MATH_SLOT_MODE_LEN:
+            return None
+        out = []
+        for k in range(3 if len(self.raw) >= 12 else 1):
+            v = math_slot_imm(self.raw, k)
+            if v is not None:
+                out.append((41 + 9 * k, v))
+        return tuple(out)
+
+    @property
     def atomic_op(self):
         """Atomic operation name, or None.
 
@@ -2730,7 +2882,9 @@ class Insn:
             # bit means something else, and which form is not established.
             # Reading it costs a correct operand there to gain uncertain ones
             # elsewhere.
-            out = [((self.raw[5] >> 1) | ((self.raw[6] & 1) << 7), False)]
+            out = []
+            if math_slot_is_reg(self.raw, 0):
+                out.append(((self.raw[5] >> 1) | ((self.raw[6] & 1) << 7), False))
             b6 = self.raw[6]
             # 0x08 in byte[6] is a source, not a selector. Both half `pow`
             # (byte[4]=0x02) and the uint division tail (byte[4]=0x03) close on
@@ -2740,11 +2894,15 @@ class Insn:
             # 0x02 is likewise a source, not a selector, on byte[2]=0x54:
             # read as the slot@50 field it names a written register 7/7 there,
             # against 1/2 on 0x56, so the exception is scoped to 0x54.
-            if b6 < 0x80 and not (
-                b6 in MATH_SELECTOR_B6 and not (b6 == 0x02 and self.raw[2] == 0x54)
+            if (
+                b6 < 0x80
+                and not (
+                    b6 in MATH_SELECTOR_B6 and not (b6 == 0x02 and self.raw[2] == 0x54)
+                )
+                and math_slot_is_reg(self.raw, 1)
             ):
                 out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
-            if len(self.raw) >= 12:
+            if len(self.raw) >= 12 and math_slot_is_reg(self.raw, 2):
                 out.append((((self.raw[7] >> 3) | ((self.raw[8] & 3) << 5)), False))
             return tuple(out)
         if self.kind == "minmax":

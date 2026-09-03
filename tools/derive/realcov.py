@@ -35,6 +35,24 @@ import agx_decode as D  # noqa: E402
 ENTRY = 64  # fixed prologue below this offset; decode() starts here
 
 
+def _dests(load):
+    """Every register a load writes.
+
+    A vector load moves several consecutive registers and byte[3] names only
+    the first, so counting byte[3] alone leaves the rest of them looking
+    written by nothing -- which is not a fact about the decoder, it is this
+    scoreboard reading one field where the instruction has a count beside it.
+
+    Taken from the decoder's `dest_regs` where the decoder has established the
+    count, and from byte[3] alone where it has not. A decoder without the
+    property, or one whose count rule does not cover the form, is measured
+    exactly as before: this is deliberately not a gift to any decoder, it only
+    stops penalising one that decodes MORE of the instruction.
+    """
+    regs = getattr(load, "dest_regs", None)
+    return regs if regs else (load.raw[3],)
+
+
 def text_section(path):
     """__TEXT,__text of a Mach-O GPU dylib, or None."""
     d = path.read_bytes()
@@ -70,7 +88,10 @@ def measure_one(text):
         stall = str(e)
     framed = not stall and (ENTRY + done) == n and any(i.kind == "end" for i in insns)
 
-    written = {i.raw[3] for i in insns if i.kind == "load"}
+    written = set()
+    for i in insns:
+        if i.kind == "load":
+            written |= set(_dests(i))
     valid = total = 0
     # Anything that is not framing or memory is a register-writing operation.
     # Deriving the set this way rather than listing kinds means a newly
@@ -123,7 +144,7 @@ def measure_one(text):
             consistent = False
         else:
             if store is not None:
-                writers = [i.raw[3] for i in insns if i.kind == "load"]
+                writers = [r for i in insns if i.kind == "load" for r in _dests(i)]
                 writers += [o.dest for o in ops]
                 if store.raw[3] not in writers:
                     consistent = False
@@ -158,7 +179,7 @@ def measure_one(text):
                     if b.off > a.off:
                         later |= _reads(b)
                 overwritten = any(
-                    i.kind == "load" and i.raw[3] == a.dest and i.off > a.off
+                    i.kind == "load" and a.dest in _dests(i) and i.off > a.off
                     for i in insns
                 )
                 looped = False
