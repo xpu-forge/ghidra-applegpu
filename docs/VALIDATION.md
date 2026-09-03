@@ -299,7 +299,7 @@ measured instead is **internal consistency against the compiler's own output**:
 | self-compiled corpus, fully verified | 534/534 (100%) |
 | **13 real M4 binaries, framed end to end** | **13/13, 4110/4110 bytes (100%)** |
 | **of those, also dataflow-consistent** | **11/13** |
-| sources naming a register something wrote (real binaries) | 474/555 (85.4%) |
+| sources naming a register something wrote (real binaries) | 453/495 (91.5%) |
 | cross-lane holdout, 340 shaders | 312/340 consistent, 97.7% operands |
 | arithmetic instructions with a known mnemonic | 799/1748 (45.7%) |
 
@@ -345,6 +345,20 @@ in the source: `byte[5]`'s bit 7 as a live-after flag on `byte[2]=0x1f` (two
 witnesses), and `byte[4]`'s bit 7 marking the destination as a source on the
 same `byte[2]`, which the operand test cannot discriminate at all because
 adding a destination as a source can never produce an invalid operand.
+
+**How much of an instruction is actually understood.** Framing and operand
+validity both ask whether the decoder reached the right answer. Neither asks
+how much of the instruction it had to understand to get there, and an encoder
+does: `tools/derive/agx_encode.py` takes a decoded instruction back to bytes
+and refuses on any form whose layout is not established.
+
+    bits placed by an established rule   148413/470736  (31.5%)
+
+Framing is complete; the encoding is about a third modelled. Every instruction
+that decodes but will not re-encode names a field the decoder is ignoring or
+misreading, which is a work queue nothing else generates -- it is how the
+operand-width tag, an unmasked register field and several wrong flags were
+found.
 
 **The control that makes the framing figure mean anything.** A decoder that
 frames every byte of real code has proved nothing until you know what it does
