@@ -66,11 +66,15 @@ it with bit 0 set; at f16 it equals that field unchanged. Either way an operand
 is traceable back to a named variable without asking the compiler to reallocate
 anything, which is what makes load correlation work.
 
-NOT established: what byte[0]'s low three bits mean beyond arithmetic. 0x2
-covers min/max at both int and float, distinguished inside byte[4], so the
-field is not purely a width tag; and classes 0x7 and 0xf do not put their
-destination in byte[0] at all -- float floor(a) stores from register 0 where
-the rule predicts 4.
+NOT established: what byte[0]'s low three bits mean beyond arithmetic. 0x2 is
+a whole COMPARE family -- min/max, the divergent compare, and the two- to
+four-operand compare-select -- discriminated by byte[2]'s low three bits and
+carrying one condition field, so the byte[0] field is not purely a width tag;
+and classes 0x7 and 0xf do not put their destination in byte[0] at all --
+float floor(a) stores from register 0 where the rule predicts 4.
+
+Class 2 is named "minmax" throughout for continuity with the tables and tests
+that key on it, and the name is wrong: min/max is one member. See CLASS2_REL.
 """
 
 LOAD, STORE, END = 0x67, 0xE7, 0x0E
@@ -185,6 +189,10 @@ PREAMBLE_FIRST = (0x1C, 0x0C, 0x2C)  # observed; not exhaustive
 # independent of anything in the ALU encoding.
 CLASS_ARITH = 0x9  # 32-bit float arithmetic
 CLASS_ARITH_HALF = 0x0  # the SAME operations at half precision
+# Class 2 is a compare family, not a min/max opcode: min/max is its two-source
+# member and the compare-select forms above eight bytes are the rest of it. The
+# identifier is kept because the tables, the corpus harness and the tests all
+# key on the string "minmax"; CLASS2_REL is where the family is described.
 CLASS_MINMAX = 0x2
 CLASS_UNARY = 0xB
 CLASS_CVT = 0x7  # integer-to-float conversion
@@ -234,8 +242,8 @@ def classify(b0):
 # half precision carries 0x0 where float carries 0x9 -- opcode stays in byte[2]
 # either way -- so for arithmetic it is width-bearing, and "class 9" meant
 # float all along. What 0x2, 0x7, 0xb and 0xf encode in that scheme is not
-# established; min/max at 0x2 covers both int and float, distinguished inside
-# byte[4], so the nibble is not purely width either.
+# established; class 0x2 covers both int and float, distinguished inside the
+# condition byte, so the nibble is not purely width either.
 WIDTH_OF = {CLASS_ARITH: "f32", CLASS_ARITH_HALF: "f16"}
 
 # byte[2]'s low nibble on class-9 arithmetic. c/d/e are the register forms
@@ -269,6 +277,24 @@ FORM_LEN_B4 = {
     (0x02, 0x0F, 0x86): 10,
     (0x02, 0x0F, 0x87): 10,
     (0x02, 0x2F, 0x80): 8,
+    # The four-operand compare-select, ten bytes. FORM_LEN's coarse byte[4]
+    # key masks with 0xa0, which collapses 0x81, 0x82 and 0x86 onto 0x80 and
+    # sizes all three at eight -- and 0x81 IS eight, so the entry is right for
+    # the case that established it and wrong for these.
+    #
+    # byte[9] is inside the instruction, and the minimal pair shows it
+    # directly rather than by tiling. `a < b ? c : d` and `a < b ? d : c`,
+    # identical but for which arm is returned, compile to
+    #     02 01 1f 03 82 04 03 c0 80 06
+    #     02 01 1f 03 82 06 03 c0 80 04
+    # at float and to the same exchange at half with byte[2] = 0x1d. byte[5]
+    # and byte[9] swap with the arms; a byte belonging to the next instruction
+    # cannot do that. The bodies also tile exactly at ten and stall two bytes
+    # short of the store at eight.
+    (0x02, 0x1D, 0x82): 10,
+    (0x02, 0x1D, 0x86): 10,
+    (0x02, 0x1F, 0x82): 10,
+    (0x02, 0x1F, 0x86): 10,
 }
 
 FORM_LEN = {
@@ -586,6 +612,89 @@ MATH_SELECTOR_B6 = frozenset((0x02, 0x4E, 0x5C))
 # 0x19, 0x29 and 0x2d, and 60% for 0x21. Taking it on every byte[2] value costs
 # 36 wrong operands; scoped this way it costs none.
 CLASS2_ADDR_SELECT = frozenset((0x07, 0x1F))
+
+# ---------------------------------------------------------------- class 2
+# The class-2 CONDITION byte. It sits at byte[4] on the six-byte forms and at
+# byte[6] on everything longer -- the same offsets `srcs` already reads the
+# operands' low bits from, and the reason it is one field and not two is that
+# the six- and ten-byte forms of the SAME comparison carry the same value
+# there.
+#
+# Only bits 0..2 are the condition. Bits 3 and 4 are the low bits of source 0
+# and source 1, established independently in `srcs` by sweeping a compiler
+# constant; bits 5..7 are not established and are deliberately not read.
+#
+# Reading bits 3 and 4 as part of the operation is what an earlier version did
+# by taking the whole byte, and it is refutable directly: `half min(a,b)`
+# compiles to `12 02 3c 02 11 c0` when the allocator puts the second operand in
+# register 3 and to `1a 06 3c 04 01 c0` -- same shader shape, one more live
+# value -- when it puts it in register 4. Same operation, byte moves from 0x11
+# to 0x01. It is the register's parity, not a type tag.
+#
+#     bit 0   the LESS side (min, lt) when set; the GREATER side (max, gt)
+#     bits 2:1  domain -- 0 float min/max, 1 float ordered compare,
+#               2 unsigned integer, 3 signed integer
+#
+# Derived by sweeping the comparison operator with every operand byte held
+# fixed. For `a OP b ? c : d` at float the whole instruction is constant except
+# this byte and byte[4] bit 2: `<` gives 0x03, `>` 0x02, `==` 0x00, and `<=`
+# and `>=` repeat `<` and `>` with byte[4] bit 2 set. At int the same sweep
+# gives 0x07 and 0x06, at uint 0x05 and 0x04, at half 0x13 and 0x12 -- the last
+# being 0x03 and 0x02 with source 1's parity bit, not a width tag.
+#
+# The float pair 0x00/0x01 against 0x02/0x03 is the one place the domain field
+# is doing real work at a single width: `min(a,b)` and `a < b ? a : b` compile
+# to the SAME six bytes with 0x01, while `a < b ? c : d` -- four distinct live
+# values, which cannot fold to a min -- carries 0x03. So the hardware does not
+# realise min/max as a plain compare-select: the two are separate points of one
+# condition field, sharing a code only on the integer domains, where
+# `min(a,b)` and `a < b ? c : d` both read 0x07.
+CLASS2_REL = {
+    0x0: "fmax",
+    0x1: "fmin",
+    0x2: "fgt",
+    0x3: "flt",
+    0x4: "ugt",
+    0x5: "ult",
+    0x6: "sgt",
+    0x7: "slt",
+}
+
+# The same eight codes named as the two-source min/max the short form computes.
+# These are the names the six-byte form has always reported and they are what
+# the end-to-end test pins; only the offset the byte is read from has changed.
+CLASS2_MINMAX_NAME = {
+    0x0: "fmax",
+    0x1: "fmin",
+    0x2: "fmax?",
+    0x3: "fmin?",
+    0x4: "max.u",
+    0x5: "min.u",
+    0x6: "max.s",
+    0x7: "min.s",
+}
+
+# byte[2]'s low three bits select the form, and that is what decides whether
+# the condition names a min/max, a divergent compare or a select:
+#
+#     4, 6   the two-source min/max -- six bytes, byte[4] is the condition
+#     2      the divergent compare feeding a mask push -- six bytes
+#     other  compare-select, eight bytes and up
+#
+# 4 and 6 are the values the min/max builtins compile to at both widths
+# (0x1c/0x1e, 0x2c/0x2e, 0x3c/0x3e); 2 is the value the file's own length rule
+# already singles out for the branching compare.
+CLASS2_MINMAX_B2LOW = frozenset((4, 6))
+CLASS2_CMP_B2LOW = 2
+
+# byte[2] values where bit 1 is established as the operand width -- 1 is 32
+# bit, 0 is 16. Each is a measured PAIR: the same Metal shape compiled at
+# `float` and at `half` (or `uint` and `ushort`) differs in exactly this bit.
+# It is deliberately a set and not a bit test, because the same bit on the
+# other byte[2] values has no such pair behind it -- `long` selects carry
+# byte[2] 0x25 and 0x07 with 32-bit halves, which a bare bit test would
+# report as 16.
+CLASS2_WIDTH_B2 = frozenset((0x1C, 0x1D, 0x1E, 0x1F, 0x2C, 0x2E, 0x3C, 0x3E))
 
 CLASS2_BYTE9_SRC = frozenset(
     (0x09, 0x0B, 0x0F, 0x1B, 0x1D, 0x24, 0x25, 0x27, 0x2D, 0x2F, 0x35, 0x3D, 0x9F)
@@ -1209,7 +1318,7 @@ class AmbiguousTiling(ValueError):
 def insn_len(text, i):
     """Length of the class-bearing instruction at offset i.
 
-        class 0x2 (min/max)  -> 6
+        class 0x2 (compare family)  -> 6
         class 0xb (unary)    -> 10
         class 0x9 (arith):
             byte[2] == 0x19      -> 4
@@ -1272,7 +1381,9 @@ def insn_len(text, i):
         return 4
     if kind in ("minmax", "unary"):
         # These are families, not single forms: length varies with byte[2].
-        # "minmax" covers min/max at 6, select at 8 and compare/step at 10;
+        # Class 2 covers the two-source min/max at 6, the divergent compare at
+        # 6, and the compare-select at 8, 10 and 14 -- three and four operands.
+        # The mnemonic follows byte[2]'s low three bits for the same reason;
         # "unary" covers the integer bitwise ops at 10 as well as fabs/negate.
         # Assuming one length per class silently mis-sized every other member.
         # byte[2] alone is not enough: class 2's 0x1d is 8 bytes for a half
@@ -1775,11 +1886,38 @@ class Insn:
             # than index past the end and report a field that is not there.
             return None
         if self.kind == "minmax":
-            t = self.raw[4]
-            base = "min" if t & 0x01 else "max"
+            if self.raw[2] == 0x05 and len(self.raw) == 6:
+                # The condition-combine form. byte[4] is 0x20 in every one of
+                # the eleven witnesses `dest` records, across shaders whose
+                # allocation and whose number of combined conditions both move,
+                # so it is not the condition field the other forms carry --
+                # 0x20 has none of bits 0..2 set, and reading it as one named
+                # every instance "fmax". What it does encode is not
+                # established.
+                return "cond_combine"
+            t = self.cond_byte
+            if t is None:
+                return f"class2?b2={self.raw[2]:#04x}"
+            b2low = self.raw[2] & 0x07
+            if b2low in CLASS2_MINMAX_B2LOW:
+                name = CLASS2_MINMAX_NAME[t & 0x07]
+            elif b2low == CLASS2_CMP_B2LOW:
+                name = f"cmp.{CLASS2_REL[t & 0x07]}"
+            else:
+                name = f"csel.{CLASS2_REL[t & 0x07]}"
+            if self.raw[2] not in CLASS2_WIDTH_B2:
+                # No measured 16/32 pair for this byte[2]; say nothing about
+                # the width rather than inherit the 32 the old name asserted
+                # unconditionally.
+                return name
+            w = "32" if self.raw[2] & 0x02 else "16"
+            if b2low not in CLASS2_MINMAX_B2LOW:
+                return f"{name}.{w}"
             if not (t & 0x04):
-                return f"f{base}"
-            return f"{base}.{'s' if t & 0x02 else 'u'}32"
+                # Float keeps the bare `fmin`/`fmax` the six-byte form has
+                # always reported at 32 bit, which the end-to-end test pins.
+                return name if self.raw[2] & 0x02 else f"{name}.f16"
+            return name + w
         if self.kind == "math" and (self.raw[0] & 0xF8) in SIMD_SHUFFLE_FAM:
             # (byte[0] bit 7, byte[1] bit 0) is the shuffle mode and byte[1]
             # bit 2 the scope; each name below is the Metal builtin that
@@ -2027,9 +2165,9 @@ class Insn:
 
         Established for arithmetic only: 0x9 is f32 and 0x0 is f16, the same
         operations either way with the opcode still in byte[2]. What 0x2, 0x7,
-        0xb and 0xf encode is not settled -- min/max at 0x2 covers int and
-        float alike, distinguished inside byte[4], so the nibble is not purely
-        a width field.
+        0xb and 0xf encode is not settled -- class 0x2 covers int and
+        float alike, distinguished inside the condition byte, so the nibble is
+        not purely a width field.
         """
         return classify(self.raw[0])[1] if self.kind == "alu" else None
 
@@ -2329,6 +2467,30 @@ class Insn:
             if (
                 len(self.raw) >= 10
                 and self.raw[2] in CLASS2_ADDR_SELECT
+                and (self.raw[4] & 0x80)
+                and not (self.raw[5] & 0x80)
+            ):
+                # The address selects are excluded from byte[5] and byte[9]
+                # below because on those two byte[2] values the pair names
+                # buffer pointers set up before the entry offset. byte[4]
+                # bit 7 is what separates that population from the ordinary
+                # four-operand select, which carries the same byte[2].
+                #
+                # Differential, not aggregate: `a < b ? c : d` and
+                # `a < b ? d : c` -- one shader, one arm exchanged -- compile
+                # to `02 01 1f 03 82 04 03 c0 80 06` and
+                # `02 01 1f 03 82 06 03 c0 80 04`. byte[5] is the arm taken
+                # when the condition holds and byte[9] the other, and they
+                # exchange with the source text. The address-select population
+                # carries byte[4] = 0x22 or 0x26 in the same shapes, bit 7
+                # clear, and its byte[5] does not move with anything the
+                # shader says.
+                out.append((self.raw[5], False))
+                if not (self.raw[9] & 0x80):
+                    out.append((self.raw[9], False))
+            if (
+                len(self.raw) >= 10
+                and self.raw[2] in CLASS2_ADDR_SELECT
                 and (self.raw[5] & 0x80)
                 and not (self.raw[9] & 0x80)
             ):
@@ -2522,8 +2684,32 @@ class Insn:
         )
 
     @property
+    def cond_byte(self):
+        """The class-2 condition byte, or None if this form has no reachable one.
+
+        byte[4] at six bytes, byte[6] at eight and above. Not a guess: `srcs`
+        already reads the two compared operands' low bits from exactly this
+        byte at exactly these offsets, established there by sweeping a compiler
+        constant, and the condition sits in the same byte's low three bits.
+
+        The mnemonic used to read byte[4] at every length. On an eight- or
+        ten-byte form byte[4] is the extension-and-flag byte -- 0x81, 0x82,
+        0x86, 0x22 -- so `a < b ? c : d` at float, whose byte[4] is 0x82, was
+        reported as `fmax` on the strength of bit 0 being clear. Across the
+        thirteen M4 binaries that mis-read every one of the 74 class-2
+        instructions at eight and ten bytes.
+        """
+        if self.kind != "minmax":
+            return None
+        if len(self.raw) == 6:
+            return self.raw[4]
+        if len(self.raw) >= 8:
+            return self.raw[6]
+        return None
+
+    @property
     def minmax_type(self):
-        """(op, signedness, domain) for a min/max, read from byte[4].
+        """(op, signedness, domain) for a min/max, read from `cond_byte`.
 
             bit 0  min (1) / max (0)
             bit 1  signed (1) / unsigned (0)
@@ -2532,10 +2718,22 @@ class Insn:
         Six builds, three types, two operations, fully consistent. Bit 2 is why
         the float pair looked unlike the int pair under an earlier two-bit
         reading of this byte.
+
+        Two corrections since. The byte is byte[4] only on the six-byte form --
+        `cond_byte` carries the offset -- and the reading above is scoped to
+        the two-source min/max, byte[2] & 7 in {4, 6}. On the compare and
+        select forms bits 2:1 take a fourth value, 01, which is the float
+        ORDERED COMPARE and has no min/max reading at all: `a < b ? c : d` at
+        float carries 0x03 where `min(a, b)` carries 0x01. Reporting that as
+        "signed float min" is why this returns None off the min/max forms.
         """
         if self.kind != "minmax":
             return None
-        t = self.raw[4]
+        if (self.raw[2] & 0x07) not in CLASS2_MINMAX_B2LOW:
+            return None
+        t = self.cond_byte
+        if t is None:
+            return None
         return (
             "min" if t & 0x01 else "max",
             "signed" if t & 0x02 else "unsigned",

@@ -67,8 +67,19 @@ MISREAD_ALL = {("alu", 0): 4, ("alu", 1): 1, ("alu", 3): 15, ("alu", 4): 1}
 # Bits an established rule places, against bits in the stream. The honest model
 # coverage, and the second ratchet: unlike `exact` it cannot be raised by
 # claiming less, and unlike `complete` it moves for partial progress on a form.
-BITS_REAL = (13574, 32880)
-BITS_ALL = (141328, 476064)
+# Lowered deliberately from 13574 on 2026-09-03, and the reason matters more
+# than the number. The class-2 family previously claimed byte[4] as its type
+# byte at every length; re-derivation showed byte[4] is the extension/flag byte
+# on the 8- and 10-byte forms and the condition lives at byte[6], so the encoder
+# no longer places byte[4] there. The whole 486-bit corpus-wide drop is in
+# minmax (3834 -> 3348) and is a RETRACTED FALSE CLAIM, not lost knowledge.
+#
+# A decrease is acceptable only with that kind of account. An unexplained fall
+# means the decoder understands less than it did, which is what this gate is for.
+BITS_REAL = (13307, 32880)
+# Lowered from 141328 for the same reason as BITS_REAL above: the class-2
+# byte[4] claim was retracted, not lost. See that comment.
+BITS_ALL = (140842, 476064)
 
 
 @pytest.fixture(scope="module")

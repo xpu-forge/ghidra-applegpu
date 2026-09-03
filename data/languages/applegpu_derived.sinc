@@ -432,6 +432,10 @@ attach names f_atm_tg [
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xf ; b4_0_7=0x86 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xf ; b4_0_7=0x87 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x2f ; b4_0_7=0x80 ; wf3 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x1d ; b4_0_7=0x82 ; wf3 ; wf4 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x1d ; b4_0_7=0x86 ; wf3 ; wf4 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x1f ; b4_0_7=0x82 ; wf3 ; wf4 { agx_op(); }
+:minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x1f ; b4_0_7=0x86 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0x9 ; b4_5_5=0x1 & b4_7_7=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xb ; b4_5_5=0x0 & b4_7_7=0x1 ; wf3 ; wf4 { agx_op(); }
 :minmax f_dst is b0_0_2=0x2 & f_dst ; b2_0_7=0xc ; b4_5_5=0x0 & b4_7_7=0x0 { agx_op(); }
