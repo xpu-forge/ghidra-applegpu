@@ -88,27 +88,93 @@ def measure_one(text):
         if i.dest is not None:
             written.add(i.dest)
 
+    # Back edges, for the loop-aware liveness test below. A branch with a
+    # negative displacement means the span between its target and itself runs
+    # again, so a value defined there may legitimately be consumed by an
+    # EARLIER instruction on the next iteration.
+    loops = []
+    for i in insns:
+        if (
+            i.raw[0] in (0x0F, 0x8F)
+            and len(i.raw) >= 10
+            and i.raw[1] in (0x00, 0x01)
+            and i.raw[2] == 0x54
+        ):
+            raw = int.from_bytes(i.raw[3:9], "little")
+            d = raw - (1 << 48) if raw >= (1 << 47) else raw
+            if d < 0:
+                loops.append((i.off + d, i.off))
+
     consistent = framed
     if consistent:
         store = next((i for i in insns if i.kind == "store"), None)
-        if store is None or any(o.dest is None or o.srcs is None for o in ops):
+        # A form whose sources are established but whose destination is None
+        # writes no general register and says so -- the barrier, the predicate
+        # compare, and the atomic (whose result arrives in a following receive)
+        # are each established that way. Only a form with BOTH unknown is an
+        # unestablished layout. Treating "known to write nothing" as a failure
+        # penalised the decoder for being precise.
+        unestablished = any(o.dest is None and o.srcs is None for o in ops)
+        # Not every kernel ends in a store: atomic_histogram writes its output
+        # entirely through atomics, so demanding one marks a correct decode
+        # inconsistent.
+        has_writer = store is not None or any(i.kind == "atomic" for i in insns)
+        if unestablished or not has_writer:
             consistent = False
         else:
-            writers = [i.raw[3] for i in insns if i.kind == "load"]
-            writers += [o.dest for o in ops]
-            if store.raw[3] not in writers:
-                consistent = False
+            if store is not None:
+                writers = [i.raw[3] for i in insns if i.kind == "load"]
+                writers += [o.dest for o in ops]
+                if store.raw[3] not in writers:
+                    consistent = False
+
+            def _reads(b):
+                """Registers b reads, memory operations included.
+
+                A load reads the register holding its index; a store reads its
+                index and the value it writes out. Those are the last use of
+                most address arithmetic in a real kernel, so leaving memory ops
+                out of the reader set marks the final index computation of
+                every shader unread. Only fields the decoder has established
+                are counted -- addr_src is absent on a decoder that has not
+                derived it, and then nothing is claimed.
+                """
+                r = {s for s, _ in b.srcs or ()}
+                if b.third_src is not None:
+                    r.add(b.third_src)
+                if b.kind in ("load", "store"):
+                    a_src = getattr(b, "addr_src", None)
+                    if a_src is not None:
+                        r.add(a_src)
+                    if b.kind == "store":
+                        r.add(b.raw[3])
+                return r
+
             for k, a in enumerate(ops[:-1]):
+                if a.dest is None:
+                    continue
                 later = set()
-                for b in ops[k + 1 :]:
-                    later |= {s for s, _ in b.srcs or ()}
-                    if b.third_src is not None:
-                        later.add(b.third_src)
+                for b in insns:
+                    if b.off > a.off:
+                        later |= _reads(b)
                 overwritten = any(
                     i.kind == "load" and i.raw[3] == a.dest and i.off > a.off
                     for i in insns
                 )
-                if a.dest not in later and not overwritten:
+                looped = False
+                for lo, hi in loops:
+                    if lo <= a.off <= hi:
+                        for b in ops:
+                            if lo <= b.off < a.off:
+                                rd = {s for s, _ in b.srcs or ()}
+                                if b.third_src is not None:
+                                    rd.add(b.third_src)
+                                if a.dest in rd:
+                                    looped = True
+                                    break
+                    if looped:
+                        break
+                if a.dest not in later and not overwritten and not looped:
                     consistent = False
                     break
     return framed, consistent, valid, total, done, stall

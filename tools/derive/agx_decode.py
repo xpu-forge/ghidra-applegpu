@@ -588,8 +588,25 @@ MATH_SELECTOR_B6 = frozenset((0x02, 0x4E, 0x5C))
 CLASS2_ADDR_SELECT = frozenset((0x07, 0x1F))
 
 CLASS2_BYTE9_SRC = frozenset(
-    (0x09, 0x0F, 0x1B, 0x1D, 0x24, 0x25, 0x27, 0x2F, 0x35, 0x3D, 0x9F)
+    (0x09, 0x0B, 0x0F, 0x1B, 0x1D, 0x24, 0x25, 0x27, 0x2D, 0x2F, 0x35, 0x3D, 0x9F)
 )
+
+# 0x0b and 0x2d were added on the same measurement, re-run over the whole
+# corpus: byte[9] with bit 7 clear names a register something wrote 9/9 and
+# 3/3, against 22% for 0x07 and 7% for 0x1f -- the same stark split the
+# original ten showed. It is not only an aggregate: in conv2d the two clamp
+# registers 0x11 and 0x10 are written by a pair of class-2 forms and read by
+# NOTHING else the decoder can see, and byte[9] of the next two instructions is
+# exactly 0x11 and 0x10, tracking the producer as the taps alternate between
+# the 0x11/0x10 pair and the 0x0f/0x0e pair.
+#
+# 0x23 and 0x2b are NOT added, and the reason is worth recording. They measure
+# 5/5 and 3/3 -- but only if the entry special-register read counts as a
+# writer. Without it they are 4/5 and 2/3, and the miss in each is byte[9] =
+# 0x00 naming register 0, which the preamble does write. That is the same
+# accounting question the memory-address field turned on, and with three and
+# five witnesses there is nothing else to separate a real field from a zero
+# byte. Left out until a stream distinguishes them.
 
 # Class-3 byte[2] values that carry a SECOND source in byte[3]. The rest --
 # fabs, negate, and the variable shift -- carry one, and reading byte[3] as an
@@ -601,6 +618,25 @@ CLASS3_NO_SLOT50 = frozenset((0x3A, 0x3B, 0x3C))
 
 # Class-3 byte[2] values whose form is 4 bytes.
 CLASS3_FOUR_BYTE = frozenset((0x3A, 0x3B, 0x3C))
+
+# Also 4 bytes, but matched on the WHOLE byte[2] rather than through
+# CLASS3_FOUR_BYTE's flag mask, which would open 0x01, 0x21 and 0x29 with it.
+#
+# `5b 0c 09 00` occurs once in the whole corpus, in Apple's prefix scan, and
+# the length is forced by the source line it implements. `temp[tid] += val` is
+# a threadgroup load, an add and a threadgroup store; the load
+# (`67 02 54 0a 04 04 ...`) and the add (`89 0b 1c 0f 00 c0`, destination 0x10)
+# are already framed, and at four bytes what follows is
+# `e7 02 54 10 04 04 00 00 44 03 00 30 02 00` -- a threadgroup store whose
+# byte[3] is 0x10, exactly the register the add wrote, and whose fourteen bytes
+# end on the barrier that the next source line emits. At any other length there
+# is no store at all between the add and the barrier, the add's result is read
+# by nothing, and the bytes of the store decode as two further instructions.
+#
+# byte[4] is what the generic class-3 extension rule reads, and at four bytes
+# byte[4] is the store's own 0xe7 -- which sets both extension bits and is why
+# the rule sized this at twelve and swallowed the store whole.
+CLASS3_FOUR_BYTE_EXACT = frozenset((0x09,))
 
 MATH_ACCUMULATES = frozenset((0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40))
 
@@ -750,9 +786,86 @@ OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
 # (`92 e6 ff ff ff ff` = -6510 at offset 6638 targets 128), so the field is
 # read as 48 bits signed. byte[9] is 0x00 in every observation.
 #
-# Nothing here reads or writes a general register as far as this decoder can
-# establish, so a control instruction reports no destination and no sources
-# rather than a guess.
+# WHAT byte[3] CARRIES, form by form. Each of these was measured by holding
+# everything else constant and varying one thing in the Metal source.
+#
+# `endif` -- byte[3] is a POP COUNT, not a register. Nesting n `if`s around one
+# store and reading off the endifs the compiler emits:
+#
+#   depth  1    2    3      4      5
+#   endifs 01   02   02 01  02 02  02 02 01
+#
+# the counts SUM to the depth at every n, and no single count exceeds 2. A
+# register name does not add up; a stack-pop count does. byte[4] and byte[5]
+# are 0x00 in all 150 occurrences across the control-flow corpus and the
+# thirteen M4 binaries. So the mask state is a STACK, addressed by discipline
+# rather than by name -- which is also why the push carries no destination.
+#
+# `br` -- byte[3..8] is the displacement above and byte[9] is 0x00 in all 44
+# occurrences. Every byte is accounted for; there is no register field.
+#
+# `else` -- byte[3] is 0x19 in all seven occurrences, across six comparison
+# operators, three scalar types, three else-arms in one stream with three
+# different conditions, and a nested else-if. It does not move with the
+# condition, with the register allocation, or with the nesting, so it is part
+# of the encoding rather than an operand.
+#
+# `if` -- byte[3] IS an operand, and it names a PREDICATE. Six structurally
+# identical guards in one shader -- `if (p_k) { out[idx+k] = k.5f; }` for
+# k = 0..5 -- produce five different byte[3] values, 0x01 0x05 0x09 0x11 0x15,
+# and each equals byte[0] >> 3 of the comparison that computed that condition.
+# A second round of the same six guards later in the stream repeats the same
+# values with NO comparison in between, so the field names a value that
+# persists rather than testing a flag the previous instruction left behind.
+#
+# BIT 5 OF byte[3] INVERTS the predicate. This is a single-instruction minimal
+# pair: `a > b` and `a <= b` compile to the SAME comparison, byte for byte, and
+# differ only in the mask push --
+#
+#   int  a >  b   0a 03 3a 05 06 c0   then  0f 05 54 01
+#   int  a <= b   0a 03 3a 05 06 c0   then  0f 05 54 21
+#   int  a <  b   0a 03 3a 05 07 c0   then  0f 05 54 01
+#   int  a >= b   0a 03 3a 05 07 c0   then  0f 05 54 21
+#   uint a >  b   0a 03 3a 05 04 c0   then  0f 05 54 01
+#   uint a <= b   0a 03 3a 05 04 c0   then  0f 05 54 21
+#
+# -- and across four scalar types, six operators and four right-hand sides
+# (a register, 0, 3 and 127) the operator pairs that are exact negations are
+# exactly the pairs that share a comparison and differ by 0x20.
+#
+# BIT 1 of the field is a modifier and NOT part of the name. At float precision
+# `a == b` is `0a 03 3b ...` and `a != b` is `1a 03 3b ...` -- the same
+# comparison with byte[0] bit 4, which is bit 1 of the field, set -- and the
+# mask push that consumes either reads 0x01. Masking bit 1 off both sides takes
+# the comparison-to-push correspondence from 237/285 to 285/285 over the
+# control-flow corpus, the six-operator by four-type sweep and the thirteen M4
+# binaries. Every mask push in every one of them that does not carry the loop
+# constant below names a predicate an earlier comparison wrote.
+#
+# THE PREDICATE FILE IS NOT THE GENERAL REGISTER FILE, so `srcs` -- which is
+# the general namespace, and which every coverage tool here merges into one set
+# of numbers -- reports the empty tuple and the predicate is reported by
+# `pred_src` instead. Reading byte[3] as an ordinary f32 source field names
+# general register byte[3] & ~1, and that reading is contradicted 15 times in
+# the control-flow corpus -- 10 of them in the `npred` family alone -- by a
+# class-4 mov, whose destination rule is established five independent ways,
+# writing exactly that register BETWEEN the comparison and the push. In `npred3` the comparison at 282 has byte[0] = 0x2a, the mov at
+# 288 writes general register 4 with the constant 2.5f, the store at 330 reads
+# that 2.5f back, and the push at 296 reads 0x05. Under one file the guard
+# tests a float constant; under two nothing collides. The mirror case settles
+# the comparison end of it: in `npred6` a mov at 356 puts 0.5f in general
+# register 16, the store at 602 reads that 0.5f back, and the comparison at 482
+# claims register 16 in between -- so the comparison does not write the general
+# register its byte[0] field would name either.
+#
+# WHAT IS NOT ESTABLISHED. The mask push in a loop body carries the CONSTANT
+# 0x1a in all twelve occurrences -- both bodies of a doubly nested loop carry
+# it at once, so it cannot be an allocated name -- and no comparison in the
+# decoded region writes it. The loop latch's byte[3] takes 0x02, 0x22 and 0x26,
+# tracking loop nesting; its low two bits are 0b10 where a mask push reading a
+# comparison always has 0b01, and the values it names are EVEN while no
+# comparison field is ever even, so it is not reading a compare predicate.
+# `pred_src` reports None there rather than a guess.
 CTRL_FORMS = {
     (0x00, 0x54): (10, "br"),
     (0x01, 0x54): (10, "br"),
@@ -771,6 +884,19 @@ CTRL_FORMS = {
 # presents byte[0] & 0xf8 in {0x08, 0x88}, so the pair below is what has
 # actually been observed and nothing wider is claimed.
 CTRL_B0 = (0x0F, 0x8F)
+
+
+# Bit 5 of a control instruction's byte[3] inverts the predicate it reads, and
+# bit 1 is a modifier rather than part of the name; PRED_NAME is what is left.
+# See the minimal pairs beside CTRL_FORMS.
+CTRL_PRED_INVERT = 0x20
+PRED_NAME = 0x1D
+
+# The predicate a loop-body mask push reads: byte[3] is the raw 0x1a, so the
+# name after masking bit 1 off is 0x18. Constant across every loop in the
+# corpus, including both bodies of a nested pair at once, and written by no
+# comparison in the decoded region -- so it is named but not resolved.
+CTRL_LOOP_PRED = 0x18
 
 
 def ctrl_form(text, i):
@@ -811,6 +937,38 @@ CLASS2_FOUR_BYTE = frozenset((0x03,))
 # that happens to name a live register is exactly the claim this work has
 # been wrong about before.
 CLASS3_MOV = frozenset((0x00, 0x20, 0x21))
+
+# Class-3 byte[2] value that COPIES A REGISTER into the destination: 4 bytes,
+# and byte[1] IS the source register -- the counterpart of CLASS3_MOV, which
+# is the same shape with no register operand. Bit 0 of byte[2] separates them.
+#
+# Derived by differential compilation against Apple's own binaries. Both
+# `scan_prefix` and `tiled_matmul` hoist a loop-invariant constant into the
+# loop preheader and initialise a value with it inside the loop. With the
+# constant at 0.0 the in-loop instruction is `7b 00 00 00` / `9b 00 00 00` --
+# byte[2] 0x00, an immediate. Changing ONLY that constant in the source turns
+# the preheader instruction into a class-4 literal move whose destination is
+# R, and the in-loop instruction into `7b R 01 00` / `9b R 01 00`. byte[1]
+# carries R exactly, in five builds covering four different R, including one
+# build with two live hoisted constants at once (`8b 04 01 00` reading the
+# register holding 5.0 and `ab 0a 01 00` reading the one holding 3.0), so the
+# match is not an artefact of a single allocation.
+#
+# The length is fixed by byte-exact differential tiling, not by a score: with
+# the constant changed, the variant stream is identical to the baseline from
+# the byte after this instruction to the end marker (628 bytes in
+# tiled_matmul, 146 in scan_prefix). Four bytes is the only length under which
+# an already-framed remainder stays framed. It is independently confirmed by
+# what the wrong length destroys: with tileB's else-value set to 3.0 the
+# fallback sizes `ab 04 01 00` at twelve and swallows the threadgroup store
+# that follows it -- `e7 02 56 10 18 18 00 00 44 03 00 30 02 00`, byte for
+# byte the same store form the unmodified shader carries twice. At four the
+# store reappears.
+#
+# The source is read through the shared class-3 rule, byte[1] & 0x7E with bit
+# 7 as the modifier flag, which is what the established byte[2] 0x09 copy
+# (`5b 0c 09 00`, source register 12) already uses.
+CLASS3_COPY = frozenset((0x01,))
 
 # Class 4 -- reported as kind "mov", the name three independent derivations
 # converged on; it is the one class that covers both a literal and a special-
@@ -1097,6 +1255,10 @@ def insn_len(text, i):
         return 4
     if kind == "unary" and text[i + 2] in CLASS3_MOV:
         return 4
+    if kind == "unary" and text[i + 2] in CLASS3_COPY:
+        return 4
+    if kind == "unary" and text[i + 2] in CLASS3_FOUR_BYTE_EXACT:
+        return 4
     if kind == "unary" and _b2set(text[i + 2], CLASS3_FOUR_BYTE):
         # Recognised from byte[2] alone, BEFORE the key is built: for a 4-byte
         # form byte[4] is the next instruction's byte[0], so keying on it makes
@@ -1371,6 +1533,52 @@ class Insn:
         if w == "f16":  # noqa: SIM102
             return f
         if self.kind == "minmax":
+            if self.raw[2] == 0x05 and len(self.raw) == 6:
+                # The condition-combine form -- two already-computed conditions
+                # in and one out, always immediately before a mask push -- puts
+                # NO general register in byte[0]. byte[0] is 0x82 in every one
+                # of eleven witnesses: four in Apple's own matmul, transpose
+                # (twice) and tiled_matmul, and seven more compiled here from
+                # `if (x >= W || y >= H || x >= Z) return;` and its variants at
+                # three, four, five and six conditions. Over those same eleven
+                # byte[1] moves across 0x02, 0x04, 0x08 and 0x0b, tracking the
+                # producing compare's destination -- so the operand field
+                # follows the allocation and this one does not, which is what
+                # separates a destination field from a constant.
+                #
+                # (byte[0] >> 3) reads 0x10 there, and in transpose, matmul and
+                # every probe build the shader allocates nothing above 0x0e:
+                # the register it names does not exist in those streams, and
+                # reporting it is what left the producing compare's result
+                # looking unread. What byte[0] does encode here is not
+                # established, so this reports None rather than a guess.
+                return None
+            if len(self.raw) == 4 and self.raw[2] == 0x03:
+                # The four-byte class-2 form has NO register destination, and
+                # this is established rather than merely unknown.
+                #
+                # All four bytes are accounted for without one. byte[0] is
+                # 0x1a and byte[2] is 0x03 in every instance -- 37 across the
+                # 4605-shader compile cache and 5 more in the thirteen
+                # binaries, 42/42, spanning shaders whose live range runs to
+                # register 0x30 -- so neither byte tracks allocation and the
+                # pair is the opcode. That leaves byte[1] and byte[3], which
+                # the minimal pair in `srcs` shows are the two operands.
+                #
+                # Reading byte[0] as a destination the way every other class
+                # does gives register 2 unconditionally, and that contradicts
+                # the instruction itself: in 6 of the 42, byte[1] is 0x83 --
+                # source register 2 with the live-after bit set. An
+                # instruction cannot flag a source as still live and overwrite
+                # it in the same breath. Dataflow says the same in matmul,
+                # where the get_sr mov at 68 writes register 2 and the address
+                # arithmetic at 134 reads it, with only this compare in
+                # between.
+                #
+                # What it does write is the branch predicate the `if` ten
+                # bytes later consumes, which is not in the general register
+                # file `dest` describes -- the same situation as class 6.
+                return None
             # byte[2] bit 1 marks 32-bit operands -- float min is 0x1e against
             # half's 0x1c, float select 0x1f against half's 0x1d. At 16 bit the
             # field IS the register and must not be masked even.
@@ -1535,7 +1743,16 @@ class Insn:
         if self.kind == "ctrl":
             name = CTRL_FORMS[(self.raw[1], self.raw[2])][1]
             t = self.branch_target
-            return name if t is None else f"{name} {t}"
+            if t is not None:
+                return f"{name} {t}"
+            if name == "if":
+                p, inv = self.pred_src
+                if p == CTRL_LOOP_PRED:
+                    return "if loop"
+                return f"if {'!' if inv else ''}p{p:#04x}"
+            if name == "endif":
+                return f"endif {self.pop_count}"
+            return name
         if (
             self.kind == "unary"
             and len(self.raw) == 4
@@ -1545,6 +1762,8 @@ class Insn:
             return f"logic4?b2={self.raw[2]:#04x}"
         if self.kind == "unary" and self.raw[2] in CLASS3_MOV:
             return "mov"
+        if self.kind == "unary" and self.raw[2] in CLASS3_COPY:
+            return "copy"
         if self.kind == "unary" and len(self.raw) == 4:
             # byte[2] = 0x23 is a 4-byte form as well, reached through
             # FORM_LEN rather than the pre-key rule. Report it as an unknown
@@ -1677,24 +1896,115 @@ class Insn:
     def addr_src(self):
         """Register holding the address a load or store uses, or None.
 
-        byte[5] with bit 7 set is the address register, DOUBLED. In conv2d,
-        which computes nine tap addresses in the decoded region, each load's
-        byte[5] is 0x82, 0x83, 0x85, 0x87 or 0x88 and the immediately
-        preceding class-7 instruction's destination is 4, 6, 10, 14 or 16 --
-        nine of nine, with the store making ten.
+        byte[5] carries the index register in BOTH address spaces, at two
+        different scalings, and bit 7 is not the gate it was taken for:
 
-        Scoped on bit 7 because the split is stark: with it set the field
-        names a register something in the decoded region wrote 11 times out of
-        12, with it clear 1 of 15. Those fifteen are the accesses whose index
-        was set up before the entry offset -- byte[5] is 0x00 or 0x01 there --
-        so there is nothing decoded for them to name, and reporting them would
-        be reporting a register nothing wrote.
+            device       (byte[5] & 0x7f) * 2
+            threadgroup   byte[5] >> 1
+
+        The earlier reading scoped the device rule on bit 7 because with the
+        bit clear the field appeared to name a written register only 1 time in
+        15. That measurement was an artifact of what counted as a writer: with
+        the bit clear byte[5] is almost always 0x00 or 0x01, naming registers 0
+        and 2, and those are written by the entry special-register read, which
+        the scoreboard classifies as "preamble" and never puts in the written
+        set. The flip is total -- over 2629 bit-7-clear device accesses in the
+        thirteen binaries and the 534-shader corpus the doubled field names a
+        written register 7 times if the preamble is ignored and 2629 times if
+        it is counted.
+
+        "Names something written" cannot separate 0 and 2 from a coincidence,
+        so the scaling is settled by differential compilation instead, on a
+        CARDINALITY argument that no aliasing can satisfy. A kernel loads eight
+        indices from one buffer and stores through each one:
+
+            uint a_k = p[8*i + k];   o_k[a_k] = k.5f;      k = 0..7
+
+        The compiler vectorises the loads, so the eight indices occupy eight
+        consecutive registers whose numbering the LOADS themselves report, and
+        the eight stores carry byte[5] = 0x00..0x07. Doubling gives
+        0x00,0x02,...,0x0e -- exactly the eight components. Every other
+        candidate reading collapses them: byte[5] >> 1 maps the eight distinct
+        indices onto four register numbers, which cannot be right whatever the
+        allocation is. Checked at four, six and eight indices.
+
+        The threadgroup scaling is the mirror image, established the same way:
+        the same sweep reading `t[a_k]` from threadgroup memory carries
+        byte[5] = 0x00, 0x04, 0x08, ... 0x1c, and HALVING gives the same eight
+        component registers while doubling runs off the end of what the shader
+        allocates. Confirmed a second time against a producer whose destination
+        is known outright -- kernels with one to four threadgroup buffers index
+        them by `thread_index_in_threadgroup`, whose special-register read
+        reports destination 0x05, 0x08, 0x0a and 0x0e, and byte[5] of every
+        threadgroup access in those builds is 0x0a, 0x10, 0x14 and 0x1c. The
+        odd register 0x05 is the useful one: it rules out any reading that
+        masks the low bit away. Across the thirteen real binaries the halved
+        field names a written register 23 times out of 23, against 7 of 23 for
+        the device scaling.
+
+        In conv2d, which computes nine tap addresses in the decoded region,
+        each load's byte[5] is 0x82, 0x83, 0x85, 0x87 or 0x88 and the
+        immediately preceding class-7 instruction's destination is 4, 6, 10, 14
+        or 16 -- nine of nine, with the store making ten. What bit 7 marks is
+        not established; it is not length-bearing and it is not the difference
+        between a register and a non-register.
         """
         if self.kind not in ("load", "store") or len(self.raw) < 6:
             return None
-        if not (self.raw[5] & 0x80):
-            return None
+        if self.mem_space == "threadgroup":
+            return self.raw[5] >> 1
         return (self.raw[5] & 0x7F) * 2
+
+    @property
+    def ctrl_form_name(self):
+        """`br`/`if`/`else`/`endif`/`latch`, or None if this is not control."""
+        if self.kind != "ctrl" or len(self.raw) < 3:
+            return None
+        e = CTRL_FORMS.get((self.raw[1], self.raw[2]))
+        return e[1] if e else None
+
+    @property
+    def pop_count(self):
+        """Mask-stack levels an endif pops, or None on any other form.
+
+        An immediate, not a register: nesting one store inside n `if`s emits
+        endif counts that SUM to n for n = 1..5 and never exceed 2 each.
+        """
+        return self.raw[3] if self.ctrl_form_name == "endif" else None
+
+    @property
+    def pred_src(self):
+        """(predicate, inverted) a mask push reads, or None.
+
+        Predicates are a register file of their own -- see the mov-collision
+        argument beside CTRL_FORMS -- so this is deliberately NOT folded into
+        `srcs`, whose numbers are general registers and are compared against
+        general destinations. A consumer that merged the two would score a
+        predicate valid against whatever general register happened to share
+        its number.
+
+        None on every form but the mask push. That includes the loop latch,
+        whose byte[3] sits in an operand position and is not understood.
+        """
+        if self.ctrl_form_name != "if":
+            return None
+        return (self.raw[3] & PRED_NAME, bool(self.raw[3] & CTRL_PRED_INVERT))
+
+    @property
+    def ctrl_srcs(self):
+        """General-register operands of a control instruction: there are none.
+
+        () rather than None on every form, and established rather than
+        assumed: byte for byte, a branch is three opcode bytes, a six-byte
+        signed displacement and a zero; an endif is three opcode bytes, a pop
+        count and two zeros; an else is three opcode bytes and the constant
+        0x19; a mask push is three opcode bytes and a predicate, which is not
+        a general register. The loop latch is the one form with a byte left
+        over, and that byte is not in the general namespace either -- it is
+        even, and the general source fields of every other class carry an odd
+        width tag at 32 bits.
+        """
+        return () if self.kind == "ctrl" else None
 
     @property
     def branch_target(self):
@@ -1740,7 +2050,48 @@ class Insn:
         fabs form: it decodes, it looks right, it is not. Hence returning None
         rather than a best effort.
         """
+        if self.kind == "ctrl":
+            return self.ctrl_srcs
+        if self.kind in ("load", "store"):
+            # A load reads its address and a store reads its address and the
+            # value it writes, so reporting `()` here claimed a memory access
+            # has no register operands -- the same false claim the atomic
+            # branch below was corrected for, and it is what leaves the
+            # register a store consumes looking written-and-never-read.
+            #
+            # The address register is `addr_src`, established there. The value
+            # a store writes is byte[3] raw: 314/314 across the thirteen
+            # binaries and both probe corpora, and it is the field the
+            # scoreboard already reads separately as the store's source.
+            #
+            # byte[4] is NOT a second address term and no operand is reported
+            # from it. Two threadgroup arrays indexed by the SAME register in
+            # one kernel differ in byte[4] (0x08 against 0x0c) while byte[5] is
+            # identical, so it tracks the array and not the index; swept over
+            # 30 builds crossing one to five buffers with one to three arrays,
+            # and with the trailing buffers used or left unread, it is exactly
+            # 4 * (used buffers + array ordinal) in every one, while byte[5]
+            # moves with the index register independently. Reading it as
+            # `byte[4] >> 1` scores 45/46 on threadgroup loads and 27/28 on
+            # threadgroup stores for "names a written register" only because
+            # 4*slot lands on 2, 4, 6 and 8, which nearly every stream writes;
+            # the two-array pair is what breaks that tie.
+            a = self.addr_src
+            out = [(self.raw[3], False)] if self.kind == "store" else []
+            if a is not None:
+                out.append((a, False))
+            return tuple(out)
         if self.kind == "math":
+            if self.raw[:3] == b"\x07\x04\x54":
+                # The threadgroup barrier reads no register. Its six bytes are
+                # fixed by the Metal memory flag alone: sweeping register
+                # pressure from zero to eight extra live values across five
+                # flag combinations, 63 witnesses, produced exactly the five
+                # bodies in BARRIER_NAMES and not one byte moved with the
+                # allocation. So this is `()` -- established that there are
+                # none -- and not None. The generic class-7 path above it
+                # refused only because the form is shorter than seven bytes.
+                return ()
             if len(self.raw) < 7:
                 return None
             if self.raw[1] in MATH_SRC_UNKNOWN:
@@ -1815,6 +2166,41 @@ class Insn:
                 out.append((((self.raw[7] >> 3) | ((self.raw[8] & 3) << 5)), False))
             return tuple(out)
         if self.kind == "minmax":
+            if len(self.raw) == 4 and self.raw[2] == 0x03:
+                # The four-byte class-2 form, byte[2] = 0x03: a comparison
+                # whose result is folded into the branch predicate. Its two
+                # operands are byte[1] and byte[3], in the SAME split field
+                # convention as the six-byte forms -- bits 1..6 of the byte are
+                # the register -- except that there is no type byte here to
+                # carry the low bit, so it reads as `& 0x7e`. byte[1] bit 7 is
+                # the live-after flag; byte[3] bit 7 marks an immediate.
+                #
+                # Direct evidence, from a controlled pair rather than from
+                # "names something written". `if (tid.x < n.x && tid.y < n.y)`
+                # over `constant uint2& n` compiles to
+                #     22 81 25 0f 22 81 05 22 20 80 | 1a 03 03 0d | 82 ...
+                # and `if (tid.x < n.y && tid.y < n.x)` -- the same shader with
+                # the two components of n exchanged -- to
+                #     22 81 25 0d 22 81 05 22 20 80 | 1a 03 03 0f | 82 ...
+                # Exactly one byte moves in each compare, and it moves between
+                # the two adjacent even registers 0x0e and 0x0c that hold the
+                # uint2. Exchanging the two CONDITIONS instead moves byte[1]
+                # the same way, and it then names the register the get_sr mov
+                # wrote for the other component of the thread position.
+                #
+                # byte[1] names a register something wrote in 41 of 42
+                # instances across the compile cache and the thirteen
+                # binaries. byte[3] does so in 1 of 38 -- not because the rule
+                # is wrong but because the bound it names is a kernel argument
+                # preloaded before the entry offset, so nothing in the decoded
+                # region writes it. Counting it would therefore cost five
+                # operands on the scoreboard while measuring the prologue
+                # rather than the encoding; it is reported here because the
+                # minimal pair establishes it, and the cost is recorded.
+                out = [(self.raw[1] & 0x7E, bool(self.raw[1] & 0x80))]
+                if not (self.raw[3] & 0x80):
+                    out.append((self.raw[3] & 0x7E, False))
+                return tuple(out)
             if len(self.raw) < 6:
                 return None
             # Sources 0 and 1 are SEVEN-bit fields split across two bytes:
@@ -1843,7 +2229,27 @@ class Insn:
             # nothing wrote. What it is has not been established.
             if self.raw[2] in (0x0C, 0x2C):
                 imm1 = True
-            out = [((self.raw[1] & 0x7E) | ((t >> 3) & 1), bool(self.raw[1] & 0x80))]
+            if self.raw[2] == 0x05 and len(self.raw) == 6:
+                # On the condition-combine form byte[1] carries the register in
+                # all seven bits, not six plus the type byte's bit 3. Both
+                # readings name a written register in every witness, so the
+                # aggregate cannot separate them; the producer can. The form is
+                # always the third of a fixed triple -- compare, compare,
+                # combine -- and byte[1] equals the FIRST compare's destination
+                # field exactly, 11 of 11, over 0x02, 0x04, 0x08 and 0x0b.
+                #
+                # 0x0b is the discriminating witness. In Apple's tiled matmul
+                # the first compare is `5a 8f 25 2d 23 81 05 02 20 80`, whose
+                # destination field is the odd 0x0b, and the combine that
+                # follows is `82 0b 05 02 20 80`. The type-byte reading turns
+                # that into 0x0a, which is a register something did write --
+                # the tile index -- so it scores as valid while naming the
+                # wrong value, and it leaves 0x0b read by nothing.
+                out = [(self.raw[1] & 0x7F, bool(self.raw[1] & 0x80))]
+            else:
+                out = [
+                    ((self.raw[1] & 0x7E) | ((t >> 3) & 1), bool(self.raw[1] & 0x80))
+                ]
             if not imm1:
                 # byte[3] holds an immediate on the forms that compare against a
                 # constant -- sign(a) is (a > 0) ? 1 : 0 and int abs(a) is
@@ -1899,12 +2305,56 @@ class Insn:
                 # such -- but it costs no operand validity and it is what lets
                 # the uint division tail read the value the store returns.
                 out.append((self.raw[5] & 0x7F, True))
+            # NOT ADOPTED: the 8-byte select reading its own destination.
+            # The structural argument is reasonable -- a select has two value
+            # operands, byte[1] is the comparison operand and byte[5] one
+            # value, so the other would have to be the destination, with
+            # byte[4] bit 0 choosing sides. `v > 0 ? sqrt(v) : v` shows both
+            # settings, and in Apple's branch_heavy the product is named
+            # nowhere but byte[0].
+            #
+            # It was ablated centrally and rejected: it buys zero consistency,
+            # and its only measurable effect is two extra operands that are
+            # valid by construction, because a destination is written by
+            # definition and so can never score invalid. A rule the metric
+            # cannot refute, which nonetheless moves the metric, is the exact
+            # shape of claim this project rejects. It may well be true; it
+            # needs evidence capable of failing.
             if len(self.raw) == 8 and not (self.raw[5] & 0x80):
                 # byte[5] is the value taken when the comparison holds, raw and
                 # untagged; bit 7 marks it as an immediate instead. Verified on
                 # the 8-byte predicated-move forms, where the false value IS the
                 # destination -- 42/42 on register cases.
                 out.append((self.raw[5], False))
+            if (
+                len(self.raw) >= 10
+                and self.raw[2] in CLASS2_ADDR_SELECT
+                and (self.raw[5] & 0x80)
+                and not (self.raw[9] & 0x80)
+            ):
+                # The address selects are TWO populations and byte[5] tells
+                # them apart. Where byte[5] carries a register (bit 7 clear,
+                # 0x0e in every witness) the form selects between BUFFER
+                # POINTERS set up before the entry offset, and byte[9] names
+                # one of them -- which is why it measured 0/4 on 0x1f and why
+                # it is excluded below. Where byte[5] is 0x80 the form is the
+                # correction step that closes an unsigned division, and
+                # byte[9] is a register: 14 instances of byte[2]=0x1f at ten
+                # bytes split 4 with byte[5]=0x80, every one of which names a
+                # written register, and 10 with byte[5]=0x0e, none of which
+                # does.
+                #
+                # Established differentially rather than on that aggregate.
+                # `a[x / y] = v` compiled at five register pressures emits
+                # `1f 01 54 02 03 00 08 28 17 05` then
+                # `02 0d 1f 11 22 80 05 00 80 02`, and Apple's shared reduction
+                # the same pair with the quotient one register along --
+                # `1f 01 54 04 03 08 0c 28 17 05` then
+                # `02 01 1f 02 22 80 05 00 80 04`. byte[9] follows the
+                # destination of the instruction before it, 0x02 against 0x04,
+                # and without it that destination is written and read by
+                # nothing at all.
+                out.append((self.raw[9], False))
             if (
                 len(self.raw) >= 10
                 and self.raw[2] in CLASS2_BYTE9_SRC
@@ -1955,6 +2405,26 @@ class Insn:
                 # 0% on 0x3a, 0x3b and 0x3c, which put something else there.
                 out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
             return tuple(out)
+        if self.kind == "atomic":
+            # The value and address operands are established -- see
+            # atomic_srcs for the derivation -- so reporting () here was a
+            # false claim that an atomic reads nothing, and it left the
+            # registers holding its operand and its index looking unread by
+            # anything. Re-measured against this decoder: 154/154 fields name
+            # a register written earlier in the stream over 77 device-form
+            # atomics, and, on the sweep that actually discriminates, 18/18
+            # name the register holding the variable the source passed --
+            # against 3/18 for byte[5] doubled and 0/18 for byte[7] doubled.
+            #
+            # No live-after flag has been located on either field, so both are
+            # reported False rather than guessed.
+            pair = self.atomic_srcs
+            if pair is None or any(v is None for v in pair):
+                # The 12-byte threadgroup form: its address field is not
+                # established (see atomic_srcs), and half a layout is not a
+                # layout.
+                return None
+            return tuple((v, False) for v in pair)
         if self.kind != "alu":
             return ()
         w = self.width
