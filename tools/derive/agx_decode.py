@@ -209,6 +209,25 @@ ATOMIC_OP = {
 # reached. The first byte looks like it carries the same destination-and-class
 # packing as an instruction, so enumerating it is the wrong shape of rule.
 PREAMBLE_TAIL = "a01006"
+
+
+def _is_preamble(text, i):
+    """Whether offset i holds the entry special-register read.
+
+    byte[2] is 0x10 with the destination's top two bits above it (see
+    Insn.reg_ext), so matching the tail byte for byte matched only the shaders
+    whose entry read lands below register 32. It reads 0x50, 0x90 and 0xd0 in
+    higher-pressure builds, and the decoder then stalled on the very first
+    instruction of the stream.
+    """
+    return (
+        i + 4 <= len(text)
+        and text[i + 1] == 0xA0
+        and (text[i + 2] & 0x3F) == 0x10
+        and text[i + 3] == 0x06
+    )
+
+
 PREAMBLE_FIRST = (0x1C, 0x0C, 0x2C)  # observed; not exhaustive
 
 # byte[0] = (destination << 4) | class. The low nibble is the instruction
@@ -1324,6 +1343,16 @@ def imm_form(text, i):
     """Length of a class-4 instruction at offset i, or None."""
     if (text[i] & 0x07) != 0x04 or i + 1 >= len(text):
         return None
+    # NOT masked with 0x3f, though byte[2]'s top two bits are destination bits
+    # here as everywhere else (see Insn.reg_ext) and CLASS4_LEN is therefore
+    # keyed on two bits that are not part of the mode. A class-4 move whose
+    # destination is 32 or above is an unknown form to this table and stalls.
+    # Masking would resolve it -- it frames 22 more of the 160 high-pressure
+    # probe streams -- and it also lets the decoder consume 114 more bytes of
+    # the 200 random bodies in noisefloor.py, because it quadruples the byte[2]
+    # alphabet class 4 accepts. That trade is left unmade here: the entry
+    # special-register read, which is where this actually bites, is recognised
+    # by _is_preamble instead, and that costs nothing.
     n = CLASS4_LEN.get(text[i + 2] & ~0x20) if i + 3 < len(text) else None
     if n is not None:
         return n
@@ -1448,6 +1477,15 @@ def insn_len(text, i):
         key = (text[i] & 0x07, text[i + 2], text[i + 4] & 0xA0)
         if key in FORM_LEN:
             return FORM_LEN[key]
+        # Same table, byte[2]'s destination bits removed. FORM_LEN was built
+        # from a corpus whose allocator stayed below register 32, so its keys
+        # carry whatever those two bits happened to be; the same form with a
+        # higher destination is a different key and missed the table entirely.
+        # Consulted after the exact key so the entries that do carry a set bit
+        # -- 0x9f, 0xa7, 0xaf -- keep the length they were measured at.
+        mkey = (text[i] & 0x07, text[i + 2] & 0x3F, text[i + 4] & 0xA0)
+        if mkey in FORM_LEN:
+            return FORM_LEN[mkey]
         if kind == "unary":
             for flip in (0x08, 0x20, 0x28):
                 alt = (text[i] & 0x07, text[i + 2] ^ flip, text[i + 4] & 0xA0)
@@ -1574,7 +1612,12 @@ def insn_len(text, i):
         return 4
     if b2 in ARITH_FORM_LEN:
         return ARITH_FORM_LEN[b2]
-    if b2 in IMMEDIATE_FORMS:
+    if (b2 & 0x3F) in ARITH_FORM_LEN:
+        # As for FORM_LEN above: byte[2]'s top two bits are destination bits,
+        # so the same form with a destination of 32 or more keys differently.
+        # After the exact lookup, so 0x7a keeps its own measured length.
+        return ARITH_FORM_LEN[b2 & 0x3F]
+    if b2 in IMMEDIATE_FORMS or (b2 & 0x3F) in IMMEDIATE_FORMS:
         # a * 2.0 is 09 c1 15 01 80 c0 and a + 2.0 is 09 c1 14 01 80 c0: six
         # bytes, where byte[4]=0x80 would otherwise predict eight. Verified on
         # single-instruction bodies at both widths.
@@ -1753,6 +1796,112 @@ class Insn:
         return (self.raw[0] >> 3) if self.kind in CLASS_NAMES.values() else None
 
     @property
+    def _reg_ext_byte(self):
+        """Index of the byte holding the top register bits, or None.
+
+        Classes 2, 3 and 9 pack three register numbers into fields too narrow
+        to hold them: byte[0] gives the destination five bits, and byte[1] and
+        byte[3] give each source six plus a type-byte bit. The bits that do
+        not fit are collected in ONE byte -- bit 0 for the byte[1] source, bit
+        2 for the byte[3] source, bit 4 for the destination -- which sits at
+        the end of the BASE form, before any appended modifier block.
+
+        The base is six bytes. Where byte[5] is already an operand the byte
+        moves to 7: an fma's third source sits there, and so does the class-2
+        compare-select's true value on every form of eight bytes or more.
+
+        A four-byte form has no such byte and neither does the compact
+        six-byte fma, whose byte[5] is the third operand with nothing after
+        it; both report None rather than read a byte that means something
+        else. In 262 witnesses of those two forms the destination never needs
+        the bit -- the compiler emits a longer form when it does.
+
+        Class 3 at six bytes is also None. The witnesses there are thin (91,
+        over two byte[2] values) and Apple's tiled matmul contradicts them:
+        `83 08 05 22 20 81` has byte[5] bit 0 set while byte[1] names register
+        8, which that stream writes, and register 136, which it does not.
+        """
+        if self.kind not in ("alu", "minmax", "unary") or len(self.raw) < 6:
+            return None
+        if self.kind == "alu":
+            p = 7 if (self.raw[2] & 0x07) == 6 else 5
+        elif self.kind == "minmax":
+            p = 5 if len(self.raw) == 6 else 7
+        elif len(self.raw) >= 10:
+            p = 5
+        else:
+            return None
+        return p if p < len(self.raw) else None
+
+    @property
+    def reg_ext(self):
+        """The destination bits byte[0] has no room for: bits 5, 6 and 7.
+
+        byte[0] gives the destination five bits, so the field wraps every 32
+        registers -- and the allocator runs well past that. Twenty squares
+        `r_i = v_i * v_i`, with v_i stored afterwards so r_i cannot reuse it,
+        put twenty distinct destinations in one stream, each named
+        independently by the store that reads it: byte[0] repeats after
+        sixteen of them while the destinations do not, and byte[2]'s top two
+        bits count the wraps exactly. Past 127 a third bit is needed, and it
+        is bit 4 of `_reg_ext_byte`.
+
+        Ground truth throughout is the store, never a self-consistency score.
+        byte[2]'s two bits are exact on every class measured -- 1115 class-2,
+        300 class-3, 269 class-9 and 164 half class-9 instructions, spanning
+        destinations 0x00 to 0xbe -- and `_reg_ext_byte` bit 4 is exact on
+        every form where that byte is established: 726 six-byte and 283
+        twelve-byte class-9 multiplies, 197 eight-byte fmas, 865 six-byte and
+        192 ten-byte class-2 forms, 245 ten-byte class-3 forms.
+
+        The mov carries the same two bits in byte[2] and has no extension
+        byte. Established against the consumer rather than the store: every
+        probe stream opens with an entry special-register read whose result
+        the next class-7 instruction takes in slot@41, and over 42 streams at
+        four scalar types the extended field matches that slot 42 times
+        against 16 for the field alone -- the disagreements being exactly the
+        streams whose allocator ran past register 31.
+        """
+        if len(self.raw) < 3:
+            return 0
+        if self.kind == "mov":
+            return (self.raw[2] >> 6) << 5
+        if self.kind not in ("alu", "minmax", "unary"):
+            return 0
+        ext = (self.raw[2] >> 6) << 5
+        p = self._reg_ext_byte
+        if p is not None:
+            ext |= ((self.raw[p] >> 4) & 1) << 7
+        return ext
+
+    @property
+    def src_ext(self):
+        """(bit 7 of source 0, bit 7 of source 1), or (0, 0) if unestablished.
+
+        The two source fields hold bits 1..6 of a register, so they wrap too,
+        at 128 rather than at 32. Bits 0 and 2 of `_reg_ext_byte` are the bits
+        that do not fit, alongside bit 4 for the destination.
+
+        Bit 2 is measured directly: a two-operand probe whose operands are
+        named by their own loads puts the byte[3] source above 127 in 384 of
+        646 class-9 instructions and in 199 of 556 class-2 ones, and the bit
+        is set in exactly those and no others.
+
+        Bit 0 is the byte[1] source's, on weaker evidence. Apple's allocator
+        kept the byte[1] operand below 128 in every one of those, so the only
+        witnesses are the squares probes where both operands are the SAME
+        register above 127: six streams, where byte[5] reads 0x35 against 0x10
+        when the same form's operands are low -- bits 0 and 2 rising together.
+        The position is what the spacing predicts, 0 and 2 for the sources and
+        4 for the destination, and it is recorded at that strength.
+        """
+        p = self._reg_ext_byte
+        if p is None:
+            return 0, 0
+        f = self.raw[p]
+        return (f & 1) << 7, ((f >> 2) & 1) << 7
+
+    @property
     def dest(self):
         """Destination register, decoded from the field, or None.
 
@@ -1777,7 +1926,7 @@ class Insn:
             return None
         w = self.width
         if w == "f16":  # noqa: SIM102
-            return f
+            return f | self.reg_ext
         if self.kind == "minmax":
             if self.raw[2] == 0x05 and len(self.raw) == 6:
                 # The condition-combine form -- two already-computed conditions
@@ -1833,7 +1982,7 @@ class Insn:
             # instruction whose destination happened to match the store, hiding
             # that it is really max-then-min: the max writes register 3, which
             # only appears if the field is left alone.
-            return (f & ~1) if (self.raw[2] & 0x02) else f
+            return ((f & ~1) if (self.raw[2] & 0x02) else f) | self.reg_ext
         if self.kind == "mov":
             # byte[0] packs the destination as every other class does and
             # byte[2] BIT 2 carries its low bit, outside byte[0] entirely.
@@ -1858,9 +2007,9 @@ class Insn:
             # this class previously reported no destination at all on the
             # special-register modes.
             lo = ((self.raw[2] >> 2) & 1) if len(self.raw) > 2 else 0
-            return (f & ~1) | lo
+            return (f & ~1) | lo | self.reg_ext
         if w == "f32" or self.kind == "unary":
-            return f & ~1
+            return (f & ~1) | self.reg_ext
         if self.kind == "math":
             if len(self.raw) < 8:
                 # A short class-7 form has no destination: byte[3] there is
@@ -2419,7 +2568,22 @@ class Insn:
                 # they do not move with the register allocation, so slot@59 is
                 # not a source field on this form.
                 return ((self.raw[5] >> 1, False),)
-            out = [(self.raw[5] >> 1, False)]
+            # slot@41 is EIGHT bits, not seven: the slots are nine apart and
+            # this one spans bit 41 to bit 48, so it runs into byte[6] bit 0.
+            # Measured on class-0xf instructions whose destination byte[3]
+            # pairs them with the store that reads it: 24 operands above 127
+            # across the two-operand integer forms, every one of them named by
+            # the eight-bit reading and none by the seven-bit one, with no
+            # instance anywhere of the bit being set while the operand is low.
+            #
+            # slot@50 is NOT widened, though the same 38-witness argument
+            # exists for byte[7] bit 1. Half `1.0/a` compiles to
+            # `af 00 56 02 02 04 10 46 30 00`, where that bit is set and the
+            # shader allocates nothing above register 4 -- so on some form the
+            # bit means something else, and which form is not established.
+            # Reading it costs a correct operand there to gain uncertain ones
+            # elsewhere.
+            out = [((self.raw[5] >> 1) | ((self.raw[6] & 1) << 7), False)]
             b6 = self.raw[6]
             # 0x08 in byte[6] is a source, not a selector. Both half `pow`
             # (byte[4]=0x02) and the uint division tail (byte[4]=0x03) close on
@@ -2491,6 +2655,7 @@ class Insn:
             # the way a live register can, so this is not the weak "names
             # something written" test.
             t = self.raw[4] if len(self.raw) == 6 else self.raw[6]
+            e0, e1 = self.src_ext
             imm1 = len(self.raw) > 7 and bool(self.raw[7] & 0x02)
             # byte[2] 0x0c and 0x2c -- the half fract family -- put something in
             # byte[3] that is NOT an operand in the register namespace: it
@@ -2519,7 +2684,10 @@ class Insn:
                 out = [(self.raw[1] & 0x7F, bool(self.raw[1] & 0x80))]
             else:
                 out = [
-                    ((self.raw[1] & 0x7E) | ((t >> 3) & 1), bool(self.raw[1] & 0x80))
+                    (
+                        (self.raw[1] & 0x7E) | ((t >> 3) & 1) | e0,
+                        bool(self.raw[1] & 0x80),
+                    )
                 ]
             if not imm1:
                 # byte[3] holds an immediate on the forms that compare against a
@@ -2528,7 +2696,10 @@ class Insn:
                 # immediate as a register is what made those forms score 0% on
                 # "names a written register".
                 out.append(
-                    ((self.raw[3] & 0x7E) | ((t >> 4) & 1), bool(self.raw[3] & 0x80))
+                    (
+                        (self.raw[3] & 0x7E) | ((t >> 4) & 1) | e1,
+                        bool(self.raw[3] & 0x80),
+                    )
                 )
             if len(self.raw) >= 14 and not _immediate(self.raw[9]):
                 # The 14-byte form has a further source in byte[9]. `half
@@ -2688,11 +2859,15 @@ class Insn:
             # the time on 0x1e, 0x1f, 0x3a, 0x3b, 0x3c, 0x3e and 0x3f (80
             # instances) and 0% on 0x0e, 0x0f and 0x2f (8 instances).
             if self.raw[2] in CLASS3_TWO_SRC:
-                out = [(b & 0x7E, bool(b & 0x80)) for b in (self.raw[1], self.raw[3])]
+                e0, e1 = self.src_ext
+                out = [
+                    ((b & 0x7E) | e, bool(b & 0x80))
+                    for b, e in ((self.raw[1], e0), (self.raw[3], e1))
+                ]
                 if len(self.raw) >= 10 and self.raw[2] not in CLASS3_NO_SLOT50:
                     out.append((((self.raw[6] >> 2) | ((self.raw[7] & 1) << 6)), False))
                 return tuple(out)
-            out = [(self.raw[1] & 0x7E, bool(self.raw[1] & 0x80))]
+            out = [((self.raw[1] & 0x7E) | self.src_ext[0], bool(self.raw[1] & 0x80))]
             if len(self.raw) >= 10 and self.raw[2] not in CLASS3_NO_SLOT50:
                 # Class 3 carries a source in the same slot@50 as class 7:
                 # (byte[6] >> 2) | ((byte[7] & 1) << 6). Measured 100% valid on
@@ -2758,10 +2933,11 @@ class Insn:
             # operands, and here it costs none.
             extra = [self.raw[7]]
         if w == "f32":
+            e0, e1 = self.src_ext
+            fields = [(self.raw[1], e0), (self.raw[3], e1)]
+            fields += [(b, 0) for b in extra]
             return tuple(
-                (b & 0x7E, bool(b & 0x80))
-                for b in (self.raw[1], self.raw[3], *extra)
-                if not _immediate(b)
+                ((b & 0x7E) | e, bool(b & 0x80)) for b, e in fields if not _immediate(b)
             )
         if w == "f16":  # noqa: SIM102
             # At f16 the field IS the register and may be odd, so the f32 mask
@@ -3295,7 +3471,7 @@ def decode(text, start=64):
     them never.
     """
     i = start
-    if text[i + 1 : i + 4].hex() == PREAMBLE_TAIL:
+    if _is_preamble(text, i):
         yield Insn("preamble", i, text[i : i + 4])
         i += 4
     while i < len(text):

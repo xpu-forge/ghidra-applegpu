@@ -340,7 +340,7 @@ def _enc_mov(r, e):
     e.put(0, 0, 3, 0x04, "class 4: imm_form() dispatches on byte[0] & 7")
     if dest is None:
         raise NotEstablished("class-4 destination not established")
-    e.put(0, 4, 4, dest >> 1, "byte[0] bits 4-7: destination >> 1")
+    e.put(0, 4, 4, (dest >> 1) & 0x0F, "byte[0] bits 4-7: destination >> 1")
     e.note(
         0,
         "byte[0] bit 3 is the destination field's low bit. `dest` folds it "
@@ -362,6 +362,7 @@ def _enc_mov(r, e):
             if mask >> bit & 1:
                 e.put(2, bit, 1, val >> bit & 1, "byte[2]: get_sr mode, common bits")
         e.put(2, 2, 1, dest & 1, "byte[2] bit 2 carries the destination's low bit")
+        e.put(2, 6, 2, (dest >> 5) & 3, "byte[2] bits 6-7: destination bits 5-6")
         e.note(
             2,
             "byte[2] bit 0 separates modes 0x10 and 0x11, which the decoder "
@@ -376,7 +377,7 @@ def _enc_mov(r, e):
     if imm is None:
         raise NotEstablished("class-4 literal not established")
     e.put(2, 0, 5, 0x02, "byte[2] mode 0x02: the 32-bit literal form")
-    e.put(2, 6, 2, 0, "byte[2] bits 6-7 of the mode key")
+    e.put(2, 6, 2, (dest >> 5) & 3, "byte[2] bits 6-7: destination bits 5-6")
     e.note(2, "byte[2] bit 5 is the feeds flag, not reported for class 4")
     pos = 0
     for byte, shift, width in D.MOV_IMM_PIECES:
@@ -453,7 +454,17 @@ def _enc_alu(r, e):
     if w is None or dest is None:
         raise NotEstablished("class-9/0 destination or width not established")
     e.put(0, 0, 3, 1 if w == "f32" else 0, "byte[0] bits 0-2: class and width")
-    e.put(0, 3, 5, (dest | 1) if w == "f32" else dest, "byte[0] destination field")
+    e.put(
+        0,
+        3,
+        5,
+        ((dest | 1) if w == "f32" else dest) & 0x1F,
+        "byte[0] destination field, bits 0-4",
+    )
+    # byte[2]'s top two bits are destination bits 5-6, so they invert here
+    # rather than being left unmodelled -- and `dest` is masked to five bits
+    # above for the same reason: that field wraps every 32 registers.
+    e.put(2, 6, 2, (dest >> 5) & 3, "byte[2] bits 6-7: destination bits 5-6")
 
     if n == 4:
         e.note(
@@ -468,7 +479,6 @@ def _enc_alu(r, e):
         e.put(2, 3, 1, int(lu[0]), "byte[2] bit 3: last use of source 0")
         e.put(2, 4, 1, int(lu[1]), "byte[2] bit 4: last use of source 1")
         e.put(2, 5, 1, r["feeds_alu"], "byte[2] bit 5: feeds another ALU")
-        e.note(2, "byte[2] bits 6-7 are not modelled")
 
     srcs = list(r["srcs"] or ())
     if n == 4 and op == 2:
@@ -571,7 +581,8 @@ def _enc_minmax(r, e):
         if dest is None:
             raise NotEstablished("class-2 destination not established")
         e.put(0, 0, 3, 0x02, "byte[0] bits 0-2: class 2")
-        e.put(0, 4, 4, dest >> 1, "byte[0] bits 4-7: destination >> 1")
+        e.put(0, 4, 4, (dest >> 1) & 0x0F, "byte[0] bits 4-7: destination >> 1")
+        e.put(2, 6, 2, (dest >> 5) & 3, "byte[2] bits 6-7: destination bits 5-6")
         e.note(
             0,
             "byte[0] bit 3 is the destination's width tag, kept or masked "
@@ -636,7 +647,8 @@ def _enc_unary(r, e):
     if dest is None:
         raise NotEstablished("class-3 destination not established")
     e.put(0, 0, 3, 0x03, "byte[0] bits 0-2: class 3")
-    e.put(0, 4, 4, dest >> 1, "byte[0] bits 4-7: destination >> 1")
+    e.put(0, 4, 4, (dest >> 1) & 0x0F, "byte[0] bits 4-7: destination >> 1")
+    e.put(2, 6, 2, (dest >> 5) & 3, "byte[2] bits 6-7: destination bits 5-6")
     e.note(0, "byte[0] bit 3 is the destination's width tag; `dest` masks it away")
     e.note(
         2,
