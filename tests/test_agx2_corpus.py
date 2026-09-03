@@ -40,6 +40,17 @@ def _ghidra_dir():
     gid = os.environ.get("GHIDRA_INSTALL_DIR")
     if not gid or not os.path.isdir(gid):
         pytest.skip("GHIDRA_INSTALL_DIR not set or invalid")
+    # This runs analyzeHeadless out of the install itself, so the AppleGPU
+    # module has to be installed there. It usually is not -- the validation
+    # harness deliberately installs into a private copy instead -- and the
+    # test then failed with "no AGX2_RESULT line", which reads like a decode
+    # regression and is not one. Missing module is a skip.
+    if not os.path.isdir(os.path.join(gid, "Ghidra", "Processors", "AppleGPU")):
+        pytest.skip(
+            "no AppleGPU processor module in GHIDRA_INSTALL_DIR; install the "
+            "extension there, or use the private-copy harness "
+            "(scripts/validation/testenv.sh)"
+        )
     return gid
 
 
