@@ -45,7 +45,7 @@
            slafile="applegpu_g16.sla"
            processorspec="applegpu.pspec"
            id="AppleGPU:LE:32:G16">
-    <description>Apple GPU G16 (M4/A18) — mnemonic-only grammar transcribed from Mesa AGX2.xml; NOT validated for G16 silicon, see docs/VALIDATION.md</description>
+    <description>Apple GPU G16 (M4/A18) — generated from the derived decoder in tools/derive/agx_decode.py; frames the thirteen real M4-class binaries with 0 UNKNOWN bytes, see docs/VALIDATION.md</description>
     <compiler name="default" spec="applegpu.cspec" id="default"/>
   </language>
 

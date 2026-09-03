@@ -1,23 +1,20 @@
-# Apple GPU G16 (M4 / A18) — Sleigh Specification
+# Apple GPU G16 (M4 / A18) -- Sleigh specification.
 #
-# Generated from Mesa's AGX2.xml by scripts/gen_agx2_sleigh.py, and identical to
-# the G15 spec.
+# GENERATED CONTENT: the constructors come from applegpu_derived.sinc, which is
+# emitted by scripts/gen_agx_derived_sleigh.py from tools/derive/agx_decode.py.
+# Do not hand-edit the .sinc; regenerate it.
 #
-# NOT VALIDATED FOR G16 SILICON. Mesa's "AGX2" is its second-generation model of
-# the Apple GPU ISA, not GPU generation two: a decoder written only for the G13
-# (M1) generation decodes all 555 encodings in Mesa's own AGX2 test corpus with
-# 100% instruction-length agreement, and real M4-class shader code decodes under
-# neither community model. This variant exists so that an M4 binary resolves to
-# a language rather than to nothing; what it decodes is the G13/G14-era
-# encoding. See docs/VALIDATION.md sections 1 and 2.
-#
-# The grammar is also mnemonic-only: no operands, no semantics.
+# This variant does NOT include the hand-written G13 grammar or the
+# Mesa-transcribed AGX2 grammar: both model a different encoding, and on real
+# M4-class code they leave 61% and 75% of bytes undecoded respectively.
 
 @define G16 ""
 
-@include "applegpu_agx2.sinc"
+@include "applegpu_derived.sinc"
 
-:UNKNOWN w0_0_15 is w0_0_15 {
+# Catch-all, LAST and with no fixed bits, so every generated constructor is a
+# strict refinement of it.  Two bytes: the alignment unit.
+:UNKNOWN wf0 is wf0 {
     local unk:4 = inst_start;
     goto [unk];
 }

@@ -34,6 +34,14 @@ repos:
       - id: check-json
       - id: check-added-large-files
         args: ['--maxkb=500']
+        # applegpu_derived.sinc is generated, and its size is inherent to the
+        # encoding rather than to carelessness: SLEIGH's `field != value`
+        # compiles to an OrPattern over every other value, so complements have
+        # to be emitted as pinned bits, and the derived tables genuinely cross
+        # each other. That yields ~18k constructors. It is excluded here rather
+        # than by raising the limit for everything, so a large file arriving
+        # anywhere else still fails the gate.
+        exclude: ^data/languages/applegpu_derived\.sinc$
       - id: check-merge-conflict
 
   - repo: https://github.com/astral-sh/ruff-pre-commit

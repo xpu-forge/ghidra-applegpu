@@ -128,6 +128,28 @@ python3 tools/derive/infer.py                # lengths for mid-stream-only forms
 pytest tests/test_end_to_end.py -v           # pins the corpus at 534/534
 ```
 
+## Measuring the SLEIGH grammar against the derived decoder
+
+Needs a Ghidra install and a *private copy* of it to install the module into;
+no GPU or Metal toolchain. `scripts/validation/testenv.sh` creates everything
+else — the module skeleton and its `Module.manifest`, the extracted shader
+bodies, the run lock. See docs/VALIDATION.md §3.3.1 and §5.
+
+```bash
+export GHIDRA_INSTALL_DIR=/path/to/ghidra
+cp -a "$GHIDRA_INSTALL_DIR" /tmp/ghidra-test    # must not be the install itself
+export GHIDRA_TEST_INSTALL=/tmp/ghidra-test
+
+scripts/validation/sweep_shaders.sh data/languages G13 sweep_g13.txt
+python3 tools/derive/grammar_agreement.py sweep_g13.txt   # categorised breakdown
+pytest tests/test_grammar_agreement.py --runslow          # the same, as a gate
+```
+
+Every figure the breakdown prints except the UNKNOWN and no-decode rates
+becomes circular once the grammar is generated from `tools/derive/`: it then
+compares a grammar with the tables it was built from. Report it as agreement,
+not as validation.
+
 `audit.py` exists because an aggregate search twice overwrote a length that had
 direct single-instruction evidence behind it, once silently breaking a form that
 had previously decoded. **Direct evidence outranks an aggregate score**; run it

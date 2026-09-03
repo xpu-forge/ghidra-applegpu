@@ -193,9 +193,92 @@ of every "decoded instruction" in that run was one of them.
 
 With those withdrawn, the true picture appears: **about 39% of a real M4 shader
 body matches a G13-era encoding this grammar models, and about 61% does not
-decode at all.** Even the 39% should be read with care — after the first
-undecodable instruction the sweep re-syncs on two-byte boundaries, so
-instructions past that point may be decoded from the wrong offset.
+decode at all.** The 39% should be read with care — after the first undecodable
+instruction the sweep re-syncs on two-byte boundaries, so instructions past that
+point may be decoded from the wrong offset. §3.3.1 measures how often that is
+what happened.
+
+Two notes on the "60.9%". It is a rate over sweep *steps*, not over bytes: an
+UNKNOWN consumes two bytes and a decoded instruction up to sixteen, so the
+byte-level figure is 37.4% (1538 of 4110). `sweep_shaders.sh` used to print it
+as `unknown_rate` beside a byte count, which read as a byte rate; it is now
+`unknown_item_rate`. And the four advertised variants are two grammars: the G13
+and G14 sweeps are byte-identical, as are G15 and G16.
+
+### 3.3.1 What kind of wrong
+
+"UNKNOWN" and "decoded" is too coarse to act on, because a decode at the wrong
+offset is worse than an UNKNOWN — it looks like an answer. Every step of the
+sweep is therefore classified against the derived decoder (§3.4), whose framing
+of these thirteen binaries is corroborated by seventeen of seventeen compiler
+branch displacements landing on the boundaries it computes.
+`tools/derive/grammar_agreement.py` produces this:
+
+| of 4110 bytes, 501 real instructions | G13/G14 | G15/G16 |
+|---|---|---|
+| sweep steps | 1262 | 1406 |
+| exact — right offset, right length | 19 | 20 |
+| mis-sized — right offset, wrong length | 70 | 63 |
+| **mis-aligned — starts mid-instruction** | **404** | **265** |
+| UNKNOWN | 757 | 1038 |
+| no-decode (sleigh returned nothing) | 12 | 20 |
+| emitted instructions | 493 | 348 |
+| … on a real boundary | 89 (18.1%) | 83 (23.9%) |
+| … also the right length | 19 (3.9%) | 20 (5.7%) |
+
+So of everything the grammar asserts on real M4 code, **82% (G13) and 76%
+(G15/G16) is a rendered instruction beginning inside some other instruction.**
+That, not the UNKNOWN rate, is the dominant failure. Only 126 of 4110 bytes
+(3.1%) lie inside an instruction the grammar gets entirely right.
+
+Seen from the reference side — what happens to each of the 501 real
+instructions — the same measurement reads:
+
+| | G13/G14 | G15/G16 |
+|---|---|---|
+| recovered (offset and length) | 19 (3.8%) | 20 (4.0%) |
+| visited, wrong length | 70 (14.0%) | 63 (12.6%) |
+| visited, not decoded | 221 (44.1%) | 264 (52.7%) |
+| never visited — the sweep was desynchronised past it | 191 (38.1%) | 154 (30.7%) |
+
+No `math`, `ctrl`, `load`, `store`, `unary` or `preamble` instruction is
+recovered by either grammar. Every one of the 39 exact decodes is an `alu` or
+`minmax` form.
+
+**The cascade.** A step that consumes the wrong number of bytes at a real
+boundary desynchronises the sweep until it happens to land back on one. The
+damage is therefore not a count of independent errors, and the two possibilities
+imply different fixes:
+
+| | G13/G14 | G15/G16 |
+|---|---|---|
+| desync episodes | 290 | 325 |
+| off-boundary steps they cover | 952 | 1059 |
+| amplification (steps per episode) | 3.3 | 3.3 |
+| episode length, steps: median / p90 / max | 2 / 6 / 73 | 3 / 6 / 58 |
+| episode length, bytes: median / p90 / max | 8 / 22 / 256 | 8 / 18 / 196 |
+| started by an UNKNOWN at a real boundary | 209 (72%) | 256 (79%) |
+| started by an emitted decode of the wrong length | 69 (24%) | 62 (19%) |
+
+A typical desync runs about 8 bytes and is over within two or three steps,
+because the sweep re-tries every two bytes and real instruction lengths here
+are all even. So the errors are **not** a handful of length bugs whose damage
+propagates far: there are ~290 near-independent desync events, each doing local
+damage. Nothing is fixed by chasing the longest cascade.
+
+The causes, however, are concentrated. All 290 episodes trace to **14 distinct
+(kind, opcode) signatures**, of which the top five cover 70%; and the 69
+episodes started by an emitted decode of the wrong length come from just **nine**
+(kind, opcode, length) signatures, dominated by the ten-byte `minmax` form (36)
+and the eight-byte `alu` opcode 6 (10). The other 209 episodes are pure coverage
+gaps: the catch-all constructor firing at a real boundary and stepping 2 bytes
+where the instruction is 4, 10 or 14.
+
+Two things follow for a fix. Getting *lengths* right — even with no mnemonic or
+operand change — removes all 404 mis-aligned decodes and all 191 skipped
+instructions, because every one of them is inside an episode. And the work is
+bounded by instruction family, not by error count: about fourteen families, not
+four hundred corrections.
 
 ### 3.4 The derivation harness (`tools/derive/`)
 
@@ -326,10 +409,25 @@ in the grammar where they occur:
 
 ## 5. Reproducing this
 
+Everything the harness needs beyond a Ghidra install is created by
+`scripts/validation/testenv.sh`, which both validation scripts source: the
+`AppleGPU` processor-module skeleton and its `Module.manifest` inside the
+private Ghidra copy, the `__TEXT,__text` bodies extracted from
+`test/kernels/*_m4max.bin`, the placeholder image `dump_corpus.sh` imports, and
+a lock so two harness runs cannot overwrite each other's installed grammar
+mid-sweep. None of that used to exist in the repository, so the figures in §3.3
+could previously be reproduced only by someone who had assembled it by hand.
+
+`REPO` defaults to the checkout the script lives in, so the commands below work
+from any directory.
+
 ```bash
-# 1. A private Ghidra to install the built grammar into (do not use a shared one)
-cp -a /path/to/ghidra ./ghidra-test
-export GHIDRA_TEST_INSTALL=$PWD/ghidra-test
+# 1. A private Ghidra to install the built grammar into. It MUST NOT be the
+#    install in GHIDRA_INSTALL_DIR: the harness overwrites the module's
+#    data/languages on every run, and refuses if the two paths are the same.
+export GHIDRA_INSTALL_DIR=/path/to/ghidra
+cp -a "$GHIDRA_INSTALL_DIR" /tmp/ghidra-test
+export GHIDRA_TEST_INSTALL=/tmp/ghidra-test
 
 # 2. The community reference decoder
 git clone https://github.com/dougallj/applegpu ../applegpu
@@ -337,8 +435,10 @@ export APPLEGPU_REF_DIR=$PWD/../applegpu
 
 # 3. Build the grammar. -l reports pattern conflicts; plain sleigh accepts them
 #    silently and picks a winner arbitrarily. Every slaspec must reach exit=0.
+#    The harness does this for itself when a .sla is missing or older than its
+#    sources, and fails on any "cannot be distinguished" warning.
 for v in g13 g14 g15 g16; do
-  /path/to/ghidra/support/sleigh -l -e data/languages/applegpu_$v.slaspec
+  "$GHIDRA_INSTALL_DIR"/support/sleigh -l -e data/languages/applegpu_$v.slaspec
 done
 
 # 4. Reference decode of the oracle corpus, then this grammar's, then compare
@@ -350,7 +450,14 @@ python3 scripts/validation/compare_g13.py g13.txt ref.tsv
 scripts/validation/dump_corpus.sh data/languages G16 g16.txt
 python3 scripts/validation/compare_agx2.py g16.txt tests/corpus/agx2_cases.txt
 
-# 6. Linear sweep of the real M4-class shader bodies
-python3 scripts/validation/macho_sections.py test/kernels/*_m4max.bin
-scripts/validation/sweep_shaders.sh data/languages G13 sweep.txt
+# 6. Linear sweep of the real M4-class shader bodies, then the categorised
+#    breakdown of §3.3. The sweep exits non-zero unless all thirteen bodies
+#    produced a SWEEP line; a partial sweep scores only the survivors, which
+#    raises every rate it prints.
+scripts/validation/sweep_shaders.sh data/languages G13 sweep_g13.txt
+scripts/validation/sweep_shaders.sh data/languages G16 sweep_g16.txt
+python3 tools/derive/grammar_agreement.py sweep_g13.txt sweep_g16.txt
+
+# 7. The same numbers as a regression gate (skips without the two GHIDRA_ vars)
+pytest tests/test_grammar_agreement.py --runslow
 ```
