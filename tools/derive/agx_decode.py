@@ -475,6 +475,44 @@ FORM_LEN = {
 # Even byte[4] is not always enough: `1.0/a` is `af 00 56 00 02 00 10 48 20 00`
 # at 10 and the shift chain's `a7 00 54 00 02 00 10 00 f0 13 05 00` is 12, with
 # the same byte[1], byte[4] and byte[6]. byte[2] separates them.
+# What the class-7 placeholder mnemonic does NOT tell you.
+#
+# `mnemonic` renders an unnamed class-7 form as `math?b1=..,b6=..`, and it is
+# worth recording that those two bytes are NOT the operation selector -- naming
+# by them would be wrong for most forms. Measured by single-instruction bodies,
+# one key covers several distinct operations:
+#
+#   math?b1=0x01,b6=0x00   int -a,  int a+b,  int a<<3,  uint a+b
+#   math?b1=0x01,b6=0x10   int a-b, addsat,   subsat,    uint a-b, uint addsat
+#   math?b1=0x00,b6=0xac   half floor, half ceil
+#   math?b1=0x02,b6=0xac   half exp2,  half log2
+#
+# What DOES separate them, each from a pair of single-instruction bodies
+# identical but for the bytes named:
+#
+#   byte[0] bit 7   selects one of a PAIR of operations, and on the cleanest
+#                   pairs it is the ONLY difference: exp2/log2 at half and at
+#                   float, addsat/subsat at int and at uint -- 4 of 7 pairs
+#                   tested differ in nothing else. `a+b`/`a-b` also moves the
+#                   operand bytes, consistent with subtraction negating a
+#                   source rather than being a separate opcode.
+#   byte[8]         the rounding mode within the rounding family: floor 0x02,
+#                   ceil 0x04. This is ROUND_MODE, and the pair confirms it.
+#   byte[7], byte[9]  carry the operation for the add/shift/saturate group:
+#                   a+b is `a8 17 05`, a<<3 is `c8 14 14`, addsat is
+#                   `e8 17 0f`, all sharing byte[1] and byte[6].
+#   byte[10]        signedness on the widening multiply: int mulhi is 0x1e
+#                   against uint 0x0a, otherwise byte-identical. The low-half
+#                   multiply is signedness-agnostic -- int a*b and uint a*b are
+#                   byte-for-byte the same instruction.
+#
+# Six keys ARE unambiguous over the probes run so far and could be named on
+# this evidence: (b1=0x00,b6=0x0c) uint a>>3, (b1=0x01,b6=0x0c) int a>>3,
+# (b1=0x00,b6=0x10) float 1.0/a, (b1=0x01,b6=0xac) half rsqrt,
+# (b1=0x07,b2=0x56) float as_type<int>, and class-3 byte[2]=0x1e int xor.
+# They are left unnamed here only because naming is owned elsewhere and a new
+# mnemonic has to land together with the encoder's named-form table.
+
 MATH_LEN_FAM = {
     # (byte[0] & 0xf8, byte[1] & 0x0f) -> length. byte[0]'s upper five bits
     # are an operation family and byte[1]'s low nibble a sub-opcode; the high
