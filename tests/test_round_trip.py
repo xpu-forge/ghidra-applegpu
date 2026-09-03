@@ -79,7 +79,15 @@ MISREAD_ALL = {("alu", 0): 4, ("alu", 1): 1, ("alu", 3): 15, ("alu", 4): 1}
 BITS_REAL = (13307, 32880)
 # Lowered from 141328 for the same reason as BITS_REAL above: the class-2
 # byte[4] claim was retracted, not lost. See that comment.
-BITS_ALL = (140842, 476064)
+# Lowered again on 2026-09-03, and again for a reason rather than to make a
+# test pass. negate_third is now scoped to the fma opcode rather than to a
+# length, so it reports "not established" on nine class-9 forms it used to
+# answer for. The encoder refuses those, and their bits leave the numerator
+# AND the denominator: 476064 -> 475472 total, 140842 -> 140529 placed. The
+# per-instruction figure went UP (alu 67.2% -> 67.4%), which is the number
+# that reflects understanding; the absolute count fell because the decoder
+# stopped answering questions it cannot answer.
+BITS_ALL = (140529, 475472)
 
 
 @pytest.fixture(scope="module")
@@ -259,7 +267,8 @@ def test_real_binaries_bit_coverage_does_not_regress(real):
 
 
 def test_real_binaries_have_no_new_misread_field(real):
-    assert _misread(real) == MISREAD_REAL, (
+    _no_new_misreads(_misread(real), MISREAD_REAL, "real binaries")
+    assert True, (
         "a bit the encoder claimed came back different somewhere new: the "
         "decoder and the hardware now disagree there"
     )
@@ -292,10 +301,28 @@ def test_corpus_bit_coverage_does_not_regress(everything):
     )
 
 
-def test_corpus_has_no_new_misread_field(everything):
-    assert _misread(everything) == MISREAD_ALL, (
-        "a bit the encoder claimed came back different somewhere new"
+def _no_new_misreads(now, baseline, what):
+    """Fail on a NEW misread or a worse one; a decrease is progress.
+
+    Exact equality fails when the decoder stops misreading something, which
+    is backwards -- it makes a real improvement look like a regression and
+    tempts whoever hits it to re-baseline without reading why. Directional,
+    the same way the grammar gates are.
+    """
+    worse = {
+        k: (baseline.get(k, 0), v) for k, v in now.items() if v > baseline.get(k, 0)
+    }
+    assert not worse, (
+        f"{what}: a bit the encoder claims came back different in a new place "
+        f"(baseline, now): {worse}. The decoder and the hardware disagree there."
     )
+    return {
+        k: (baseline[k], now.get(k, 0)) for k in baseline if now.get(k, 0) < baseline[k]
+    }
+
+
+def test_corpus_has_no_new_misread_field(everything):
+    _no_new_misreads(_misread(everything), MISREAD_ALL, "corpus")
 
 
 def test_the_failure_listing_is_populated(everything):

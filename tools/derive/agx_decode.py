@@ -41,9 +41,22 @@ Fields:
               bit 3   source 0 is its last use
               bit 4   source 1 is its last use
               bit 5   result feeds another ALU rather than the store
-    alu[5]    bit 3 negates source 1 (6-byte form)
+    alu[4]    bits 0-1  length extensions
+              bit 3   fma: absolute value of the third source
+                      add/multiply: clamps source 0 to [0,1]
+              bit 4   fma: negates the third source
+                      add/multiply: clamps source 1 to [0,1]
+              bit 7   fma: the third source is its last use
     alu[0]    (destination field << 3) | class -- the class is the LOW THREE
               bits, and bit 3 is the destination field's own low bit
+
+Modifiers -- saturation, per-source negation, per-source absolute value -- sit
+in a tail that begins after the last operand byte and comes in three sizes.
+See `alu_tail` for the layout and the minimal pairs; the properties are
+`saturates`, `src_negate`, `src_abs`, `negate_third` and `abs_third`.
+Reading them at fixed byte offsets is what made them look like several
+unrelated fields: an fma's tail starts two bytes later than an add's, because
+its third source and that source's flags come first.
 
 The destination rule is confirmed against two independent sources of truth --
 the store's source field for a final ALU, and a consumer's source selector for
@@ -138,6 +151,25 @@ IMAGE_WRITE = 0xD7
 # device memory, with byte[5] holding twice the register that carries the
 # thread-varying index and a byte offset immediate in the top eleven bits of
 # the little-endian halfword at byte[9].
+
+# NO cache or coherency hint has been found on the load or the store, and that
+# is a measurement rather than a gap. The same one-line kernel compiled through
+# `const device float*`, `const constant float*` and `const device volatile
+# float*` produces three byte-identical streams -- the whole body, not just the
+# memory instruction. Whatever the hardware has, Metal does not expose a source
+# spelling that moves a bit here, so there is nothing to derive from this
+# compiler. Coherency IS expressed, but as a separate instruction: see
+# BARRIER_NAMES, where each mem_flags argument selects a different barrier.
+#
+# Precise-versus-fast arithmetic is a measured negative of the same kind.
+# `-ffast-math` changes nothing at all against the default -- Metal already
+# compiles that way -- and `-fno-fast-math` changes the code GENERATED, not
+# the encoding: `1.0f/a` goes from one 10-byte reciprocal to 96 bytes of
+# open-coded refinement, and `sqrt(a)` from 14 bytes to 116. Between the two,
+# no instruction that survives carries a distinguishing bit. `-ffp-contract=off`
+# likewise splits `a*b + c` into a multiply and an add without marking either.
+# So there is no precise/fast modifier to model; the difference lives in the
+# instruction sequence.
 MEM_ATOMIC = 0x01  # byte[1] & 3
 MEM_THREADGROUP = 0x02
 
@@ -851,6 +883,26 @@ SIMD_LEN_FAM[(SIMD_BALLOT_FAM, 0x7)] = 12  # simd_ballot
 MATH_LEN_FAM.update(SIMD_LEN_FAM)
 
 OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
+
+# byte[8] of the class-7 rounding family. One shader per row, the builtin the
+# only thing that changed, and the same four values at both widths:
+#
+#     float rint(a)   2f 00 56 00 02 00 b0 40 00 00
+#     float floor(a)  2f 00 56 00 02 00 b0 40 02 00
+#     float ceil(a)   2f 00 56 00 02 00 b0 40 04 00
+#     float trunc(a)  2f 00 56 00 02 00 b0 40 06 00
+#     half  rint(a)   2f 00 56 02 02 04 ac 60 00 00
+#     half  floor(a)  2f 00 56 02 02 04 ac 60 02 00
+#
+# It does NOT generalise into a rounding mode carried by other operations,
+# which was worth checking and is a negative: the byte exists at the same
+# offset on the neighbouring class-7 families and is zero in all of them --
+# rsqrt `af 01 56 00 02 00 b0 40 00 00`, exp2 `af 02 ...`, log2 `2f 02 ...`,
+# sqrt `2f 01 56 04 03 00 92 40 00 00` -- so it selects a mode within the
+# rounding operation rather than qualifying arithmetic generally. `fract(a)`
+# is the cross-check that it means what it says: it compiles to this form with
+# byte[8]=0x02, the floor, followed by a subtract.
+ROUND_MODE = {0x00: "rint", 0x02: "floor", 0x04: "ceil", 0x06: "trunc"}
 
 
 # ---------------------------------------------------------------------------
@@ -1593,6 +1645,89 @@ def _immediate(field):
     return (field & 0xC0) == 0xC0
 
 
+# ---------------------------------------------------------------------------
+# The modifier tail of a class-9/0 arithmetic instruction.
+#
+# Saturation, per-source negation and per-source absolute value are not
+# scattered through the form: they live in a block that begins immediately
+# after the last operand byte and comes in exactly three sizes. Aligning each
+# modified build against its unmodified self is what shows it -- every line
+# below is one minimal pair against `a[idx] + b[idx]`, whose whole body is
+# `09 05 1c 01 00 c0`:
+#
+#   a + b                    09 05 1c 01 | 00 c0                    size 1
+#   -(a) + b                 09 05 1c 01 | 00 c8                    size 1
+#   -(a + b)                 09 05 1c 01 01 | 08 02 80              size 3
+#   saturate(a + b)          09 05 1c 01 01 | 00 00 82              size 3
+#   fabs(a) + b              09 05 1c 01 02 | 00 00 80 02 00        size 5
+#   a + fabs(b)              09 05 1c 01 02 | 00 00 80 01 00        size 5
+#   fabs(a) + fabs(b)        09 05 1c 01 02 | 00 00 80 03 00        size 5
+#   -fabs(a) + b             09 05 1c 01 02 | 08 00 80 02 00        size 5
+#   -fabs(a) + -fabs(b)      09 05 1c 01 02 | 08 02 80 03 00        size 5
+#   saturate(fabs(a) + b)    09 05 1c 01 02 | 00 00 82 02 00        size 5
+#
+# so the layout, indexing from the start of the tail:
+#
+#   [0]  source 1's modifier byte   bit 3 negates it
+#   [1]  source 0's modifier byte   bit 1 negates it   (size 3 and 5)
+#   [2]  flags                      bit 1 saturates the result
+#   [3]  absolute-value mask        bit 0 source 0, bit 1 source 1  (size 5)
+#   [4]  zero in all 15 corpus witnesses
+#
+# The two negate positions are not the arbitrary pair they look: read
+# [0] | [1] << 8 as one little-endian halfword and they are bits 3 and 9, six
+# apart, which is the same bit of two adjacent six-bit per-source groups.
+# [0] bit 1 is that group's bit 1 for source 1, and it is set in exactly the
+# nine corpus instructions whose source 1 is a literal (`saturate(a)`,
+# `fabs(a)`, `-a` and `-fabs(a)` at half, and `a*2.0 + b`) and no others; it is
+# recorded here as an observation and not decoded, because the corresponding
+# bit for source 0 falls at [0] bit 7, inside the three bits at the top of that
+# byte that no reading here explains.
+#
+# WHERE THE TAIL STARTS is what makes the block look like several unrelated
+# fields when it is one. It begins after the last operand byte, so an fma --
+# whose third source is byte[5] and whose byte[6] carries that source's own
+# flags -- starts its tail two bytes later than an add or a multiply:
+#
+#   a*b + c                  09 05 1e 01 81 08 02 | c0                size 1
+#   saturate(a*b + c)        09 01 1e 05 82 08 02 | 00 00 82          size 3
+#   fma(-fabs(a), b, c)      09 05 1e 01 83 08 02 | 08 00 80 02 00    size 5
+#
+# and float multiply alone carries two further bytes AFTER the tail, zero in
+# every observation, which is why the tail is located from the start and not
+# from the end. `saturates` was previously read at byte[7] and scoped to the
+# 12-byte form, which is that position for a float multiply and for a plain
+# add, and the wrong byte for every fma; `src_modifier_mask` was read at
+# byte[8], right for the add and two bytes short for the fma.
+#
+# Sizes 1, 3 and 5 are the only ones that occur: over the 534-shader corpus
+# and the thirteen M4 binaries, every opcode-4/5/6 instruction of six bytes or
+# more lands on one of them, and the size-5 witnesses have byte[4] of the tail
+# zero 15 times out of 15.
+def alu_tail(raw):
+    """(start, size) of the modifier tail, or None if the form has none.
+
+    None covers the six-byte fma -- `39 07 2e c1 a0 08`, whose byte[3] is a
+    literal and whose byte[5] is the third source -- where the tail would start
+    past the end of the instruction. Thirteen such forms occur in the corpus
+    and none carries a modifier.
+    """
+    if len(raw) < 6:
+        return None
+    kind, width = classify(raw[0])
+    if kind != "alu":
+        return None
+    opc = raw[2] & 0x07
+    if opc not in (4, 5, 6):
+        return None
+    start = 7 if opc == 6 else 5
+    # The same two bytes insn_len() appends for a float multiply that carries
+    # the modifier block. They sit past the tail, not inside it.
+    pad = 2 if (opc == 5 and width != "f16" and (raw[4] & 0x02)) else 0
+    size = len(raw) - pad - start
+    return (start, size) if size in (1, 3, 5) else None
+
+
 class Insn:
     def __init__(self, kind, off, raw):
         self.kind, self.off, self.raw = kind, off, raw
@@ -1972,9 +2107,7 @@ class Insn:
                 # so it is a different sub-form and is not named here.
                 return f"math?b1={self.raw[1]:#04x},b6={self.raw[6]:#04x}"
             if fam == (False, 0x00):
-                return {0x00: "rint", 0x02: "floor", 0x04: "ceil", 0x06: "trunc"}.get(
-                    self.raw[8], f"round?sel={self.raw[8]:#04x}"
-                )
+                return ROUND_MODE.get(self.raw[8], f"round?sel={self.raw[8]:#04x}")
             return {
                 (True, 0x01): "rsqrt",
                 (True, 0x02): "exp2",
@@ -2632,10 +2765,17 @@ class Insn:
             )
         if w == "f16":  # noqa: SIM102
             # At f16 the field IS the register and may be odd, so the f32 mask
-            # would corrupt it: 0x03 is register 3, not register 2. The bit-7
-            # live flag has NOT been observed at this width -- no half build so
-            # far puts a source above 0x7f -- so it is decoded on the same
-            # position but should be treated as unconfirmed.
+            # would corrupt it: 0x03 is register 3, not register 2.
+            #
+            # The bit-7 live flag is now measured at this width, not assumed
+            # from float. `half (a+b)*c * ((a+b)+d)` is
+            # `18 05 3c 03 00 c0 | 10 83 35 02 00 20 | ...`: byte[1] of the
+            # middle instruction is 0x83, the first half source above 0x7f in
+            # any build here, and it names register 3 -- which is what the
+            # instruction before it wrote and the instruction after it reads
+            # again. byte[2] there is 0x35, whose last-use bit for source 0 is
+            # clear, so the two fields agree that the register survives. The
+            # mask stays 0x7f: 0x83 & 0x7f is 3, the right register.
             return tuple(
                 (b & 0x7F, bool(b & 0x80))
                 for b in (self.raw[1], self.raw[3], *extra)
@@ -2645,9 +2785,30 @@ class Insn:
 
     @property
     def last_use(self):
+        """Per-source "this read is the register's last", or ().
+
+        byte[2] bits 3 and 4 for sources 0 and 1, byte[4] bit 7 for an fma's
+        third source. The flag is the complement of the live-after bit the
+        operand field itself carries, and the two were measured against each
+        other rather than assumed: in `(a+b)*c * ((a+b)+d)` the middle
+        instruction is `09 85 35 01 00 20`, where byte[1] is 0x85 -- register
+        4 with bit 7 set, the sum still needed by the instruction after -- and
+        byte[2] is 0x35, whose bit 3 is CLEAR. Every other instruction in that
+        stream has bit 3 set and bit 7 clear.
+
+        The pair is complementary, not redundant, and it is not an identity
+        the decoder may lean on: across the thirteen M4 binaries the two
+        disagree for source 0 in 4 of 39 arithmetic instructions and for
+        source 1 in 17 of 39, so neither field can be derived from the other.
+        Both are reported.
+        """
         if self.kind != "alu":
             return ()
-        return (bool(self.raw[2] & 0x08), bool(self.raw[2] & 0x10))
+        out = [bool(self.raw[2] & 0x08), bool(self.raw[2] & 0x10)]
+        t = self.third_last_use
+        if t is not None:
+            out.append(t)
+        return tuple(out)
 
     @property
     def feeds_alu(self):
@@ -2655,11 +2816,21 @@ class Insn:
 
     @property
     def third_src(self):
-        """Third source of an 8-byte FMA, or None.
+        """Third source of an FMA, or None.
 
         byte[5] carries the RAW register field -- no bit-0 tag, unlike the two
         6-byte-form sources. Established 12/12 across a systematic sweep, in
         every case naming a register a load or an earlier ALU actually wrote.
+
+        Bit 7 is the live-after flag, exactly as it is on byte[1] and byte[3],
+        and it has to be masked off: `fma(a,b,c) * (c + d)` compiles to
+        `09 01 3e 09 01 84 02 c0` followed by the add that reads c again, and
+        reading byte[5] whole names register 0x84. The register is 0x04, and
+        the same sweep that fixes it fixes the reader set realcov builds --
+        c looked unread, so the load that produced it looked dead.
+
+        The mask is 0x7f rather than 0x7e at both widths: this field is the
+        destination field unchanged, with no width tag in bit 0.
         """
         # Any fma, not only the 8-byte one. Once the base length was corrected
         # to 6 the short fmas stopped reporting a third operand, and the
@@ -2668,20 +2839,68 @@ class Insn:
             return None
         if (self.raw[2] & 0x07) != 6:
             return None
-        return None if _immediate(self.raw[5]) else self.raw[5]
+        return None if _immediate(self.raw[5]) else self.raw[5] & 0x7F
+
+    @property
+    def third_live_after(self):
+        """byte[5] bit 7 -- an fma's third source is read again later."""
+        if self.kind != "alu" or len(self.raw) < 6 or (self.raw[2] & 0x07) != 6:
+            return None
+        return None if _immediate(self.raw[5]) else bool(self.raw[5] & 0x80)
+
+    @property
+    def third_last_use(self):
+        """byte[4] bit 7 -- an fma's third source dies here.
+
+        Minimal pair: `a*b + c` is `09 05 1e 01 81 08 02 c0` and
+        `fma(a,b,c) * (c + d)`, where the same c is read again, is
+        `09 01 3e 09 01 84 02 c0` -- byte[4] loses bit 7 exactly as byte[5]
+        gains it.
+
+        Measured against that complement over the corpus and the thirteen M4
+        binaries: of 132 fma instructions, 130 set exactly one of the two and
+        none sets both. The two that set neither are `29 83 36 05 21 0c 02 00`
+        and `09 85 26 0b 21 0e 02 c2`, and both carry byte[4] bit 5, which
+        nothing here explains -- so that bit gates the claim rather than being
+        decoded through.
+        """
+        if self.kind != "alu" or len(self.raw) < 6 or (self.raw[2] & 0x07) != 6:
+            return None
+        if self.raw[4] & 0x20:
+            return None
+        return bool(self.raw[4] & 0x80)
 
     @property
     def negate_third(self):
-        """byte[4] bit 4 negates the third operand (8-byte form).
+        """byte[4] bit 4 negates an fma's third operand.
 
         Clean minimal pair: (a*b)+c has byte[4]=81, (a*b)-c has 91, and the
-        same single bit separates (a*b)+(c-d) from (a*b)-(c-d).
+        same single bit separates (a*b)+(c-d) from (a*b)-(c-d). Also 81 -> 91
+        between `fma(a,b,c)` and `fma(a,b,-(c))`, and 89 -> 99 with fabs on
+        the same operand, so it is independent of bit 3.
+
+        Scoped to the opcode rather than to eight bytes: `-fma(fabs(a),b,c)`
+        is twelve bytes, `09 01 1e 05 93 08 02 08 00 80 01 00`, and carries it
+        at the same position.
         """
-        return (
-            bool(self.raw[4] & 0x10)
-            if self.kind == "alu" and len(self.raw) == 8
-            else None
-        )
+        if self.kind != "alu" or len(self.raw) < 6 or (self.raw[2] & 0x07) != 6:
+            return None
+        return bool(self.raw[4] & 0x10)
+
+    @property
+    def abs_third(self):
+        """byte[4] bit 3 takes the absolute value of an fma's third operand.
+
+        `fma(a,b,c)` is byte[4]=0x81 and `fma(a,b,fabs(c))` is 0x89; adding the
+        negate on top gives 0x99, and neither bit moves the instruction's
+        length. The two sources in bytes 1 and 3 carry their absolute value in
+        the modifier tail instead (see `src_abs`) -- the third operand does not
+        appear there at all, which is what separates the two fields rather
+        than merging them.
+        """
+        if self.kind != "alu" or len(self.raw) < 6 or (self.raw[2] & 0x07) != 6:
+            return None
+        return bool(self.raw[4] & 0x08)
 
     @property
     def cond_byte(self):
@@ -2706,6 +2925,65 @@ class Insn:
         if len(self.raw) >= 8:
             return self.raw[6]
         return None
+
+    @property
+    def cond_invert(self):
+        """byte[4] bit 0 -- the condition byte's test is used negated, or None.
+
+        Sits on top of `cond_byte` on the class-2 SELECT forms, the ones whose
+        byte[4] has bit 7 set. Swept as four scalar types crossed with the six
+        relational operators, `select(c, d, a OP b)`, with every other byte
+        held fixed:
+
+            int  a >  b   byte[4]=0x81  cond=0x06 sgt
+            int  a <= b   byte[4]=0x80  cond=0x06 sgt      -- not greater
+            int  a <  b   byte[4]=0x81  cond=0x07 slt
+            int  a >= b   byte[4]=0x80  cond=0x07 slt      -- not less
+            int  a == b   byte[4]=0x85  cond=0x07
+            int  a != b   byte[4]=0x84  cond=0x07
+
+        so four operators are reached from two condition codes, and `!=` from
+        `==`, by this one bit. Without it `a > b` and `a <= b` are the same
+        instruction to this decoder.
+
+        None off the select forms rather than False: the compare-to-value forms
+        carry the same condition byte and have no polarity bit at all --
+        `(a >= b) ? 1 : 0` is `... 22 80 07 c0 20 81` against `(a < b) ? 1 : 0`
+        `... 22 b0 07 c0 20 80`, which is the two select VALUES exchanging
+        places, not a flag moving.
+        """
+        if self.cond_byte is None or len(self.raw) < 8:
+            return None
+        return not (self.raw[4] & 0x01) if self.raw[4] & 0x80 else None
+
+    @property
+    def cond_or_equal(self):
+        """byte[4] bit 2 -- the comparison admits equality, or None.
+
+        The other half of the same 48-build sweep, and it is set on exactly the
+        operators that include equality:
+
+            float  a >  b   byte[4]=0x81      float  a >= b   byte[4]=0x85
+            float  a <  b   byte[4]=0x81      float  a <= b   byte[4]=0x85
+            float  a == b   byte[4]=0x85      float  a != b   byte[4]=0x84
+
+        with the condition byte unchanged inside each pair, so it is this bit
+        and not the code that separates `>` from `>=`. Float needs it because
+        `>=` is not "not less" once NaN exists; integer reaches `>=` through
+        `cond_invert` instead and sets this bit only for `==` and `!=`.
+
+        The compare-to-value forms carry it at the same position, which is
+        what makes it one field across both populations rather than a flag of
+        the select. They also show that it is not a property of the OPERATOR
+        but of the route the compiler took to it: `(a OP b) ? 1 : 0` is byte[4]
+        0x22 for float `>` and `<` and 0x26 for float `>=`, `<=`, `==` and
+        `!=`, while at int and uint only `==` and `!=` reach 0x26 -- `>=` and
+        `<=` stay at 0x22 and exchange the two select values instead, exactly
+        as they exchange them on that form rather than setting `cond_invert`.
+        """
+        if self.cond_byte is None or len(self.raw) < 8:
+            return None
+        return bool(self.raw[4] & 0x04)
 
     @property
     def minmax_type(self):
@@ -2741,44 +3019,209 @@ class Insn:
         )
 
     @property
-    def saturates(self):
-        """byte[7] bit 1 -- saturating output. Scoped to the 12-byte form.
+    def src_clamp(self):
+        """(clamp source 0, clamp source 1) on an add or a multiply, or None.
 
-        Minimal pair: fabs(a)*b has byte[7]=0x80, saturate(fabs(a)*b) has 0x82,
-        and clamp(x,0,1) lowers to the same encoding as saturate. Not checked
-        in the 8-byte FMA, where byte[7] takes 20/28/c0.
+        byte[4] bits 3 and 4 clamp a SOURCE to [0,1] before the operation --
+        the same clamp `saturate` applies to a result, applied on the way in.
+        Not a length extension: bits 0 and 1 are, and these three forms are all
+        six bytes.
+
+            half  a + b                    10 03 1c 02 00 c0
+            half  saturate(a) + b          10 03 1c 02 10 c0
+            half  a + saturate(b)          10 03 1c 02 08 c0
+            half  saturate(a) + saturate(b) 10 03 1c 02 18 c0
+
+        The loads say which bit is which rather than the source order written:
+        a lands in register 2 and b in register 3, and byte[1] is 3 in all four
+        -- so bit 4 is the operand in byte[3] and bit 3 the one in byte[1]. The
+        conjunction at 0x18 is what makes it two bits and not one field.
+
+        `clamp(a, 0.0h, 1.0h) + b` is byte-identical to `saturate(a) + b`, and
+        `min(a, 1.0h) + b` is not -- that one emits a separate class-2 min --
+        so it is the [0,1] clamp specifically and not a general min or max.
+        Independent of the negate: `saturate(a) - b` is `10 02 1c 03 08 c8`,
+        carrying both.
+
+        NOT applicable to an fma, where byte[4] bits 3 and 4 are the third
+        operand's absolute value and negate. Reported only for opcodes 4 and 5
+        for that reason.
+
+        Reached only at half by this compiler: at float `saturate(a) + b`
+        becomes two instructions, a saturating add against a literal and then
+        the add. The single float witness in the corpus is inside `half
+        pow(a,b)`, `19 03 2d 84 10 20`, and the widths are otherwise clean --
+        3 of 289 half instructions carry it, 1 of 304 float.
         """
-        if self.kind != "alu" or len(self.raw) != 12:
+        if self.kind != "alu" or len(self.raw) < 6:
             return None
-        return bool(self.raw[7] & 0x02)
+        if (self.raw[2] & 0x07) not in (4, 5):
+            return None
+        return (bool(self.raw[4] & 0x08), bool(self.raw[4] & 0x10))
+
+    @property
+    def modifier_tail(self):
+        """(start, size) of this instruction's modifier tail, or None."""
+        return alu_tail(self.raw) if self.kind == "alu" else None
+
+    @property
+    def modifiers(self):
+        """Every established per-instruction modifier, as a dict.
+
+        Only keys the form actually establishes appear, so an empty dict means
+        "this form carries no modifier", and a missing key means the field is
+        not established here -- the same distinction `None` and `()` carry
+        elsewhere in this file.
+        """
+        out = {}
+        for name in (
+            "saturates",
+            "src_negate",
+            "src_abs",
+            "src_clamp",
+            "negate_third",
+            "abs_third",
+            "third_last_use",
+            "cond_invert",
+            "cond_or_equal",
+        ):
+            v = getattr(self, name)
+            if v is not None:
+                out[name] = v
+        lu = self.last_use
+        if lu:
+            out["last_use"] = lu
+        if self.kind == "minmax" and self.cond_byte is not None:
+            out["condition"] = CLASS2_REL[self.cond_byte & 0x07]
+        if self.kind == "math" and len(self.raw) >= 9 and self.raw[6:8] == b"\xb0\x40":
+            if not (self.raw[0] & 0x80) and self.raw[1] == 0x00:
+                out["round_mode"] = ROUND_MODE.get(self.raw[8])
+        return out
+
+    @property
+    def saturates(self):
+        """Whether the result is clamped to [0,1]: tail byte [2], bit 1.
+
+        Minimal pairs at every opcode and both widths, each one bit apart from
+        its unmodified self:
+
+            float  a + b            00 c0  ->  saturate  01 | 00 00 82
+            float  a * b            00 c0  ->  saturate  01 | 00 00 82
+            float  a * b + c        02 c0  ->  saturate  02 | 00 00 82
+            half   a + b            00 c0  ->  saturate  01 | 00 00 82
+            float  fabs(a) + b   00 80 02 00 -> saturate 00 82 02 00
+
+        `clamp(x, 0.0f, 1.0f)` and `min(max(x, 0.0f), 1.0f)` compile byte for
+        byte to the `saturate(x)` encoding, so all three are one modifier.
+
+        The previous reading, byte[7] of a 12-byte form, is this byte for a
+        float multiply and for a plain add and is two bytes short for every
+        fma: `saturate(fma(a,b,c))` is `09 01 1e 05 82 08 02 00 00 82`, where
+        byte[7] is 0x00 and the flag is at byte[9].
+
+        False at tail size 1 is a claim, not a default: saturation needs the
+        flags byte, and it forces the length extension that supplies it in all
+        eight witnesses -- `a + b` is six bytes and `saturate(a + b)` is eight.
+        """
+        t = self.modifier_tail
+        if t is None:
+            return None
+        s, n = t
+        return bool(self.raw[s + 2] & 0x02) if n >= 3 else False
+
+    @property
+    def src_negate(self):
+        """(negate source 0, negate source 1), or None.
+
+        Source 1 is tail byte [0] bit 3, source 0 tail byte [1] bit 1 -- bits 3
+        and 9 of the halfword the two make, six apart, one per source.
+
+        Derived one position at a time, with the loads read to say which buffer
+        landed in which field rather than assuming the compiler keeps the
+        source order written:
+
+            a - b                09 01 1c 05 00 c8      byte[5] bit 3
+            -fabs(a) + b         09 05 1c 01 02 08 ...  byte[5] bit 3
+            saturate(-(a))       09 01 1c 81 01 02 02 82   byte[6] bit 1
+            -(a + b)             09 05 1c 01 01 08 02 80   both
+            -fabs(a) + -fabs(b)  09 05 1c 01 02 08 02 80 03 00   both
+
+        `-(a+b)`, `-(a) + -(b)` and `(0.0f-a) + (0.0f-b)` are byte-identical,
+        which is what shows the second bit is a source negate and not a negate
+        of the result.
+
+        At tail size 1 there is no byte for source 0's group and the compiler
+        lengthens the instruction instead: `a + b` stays six bytes when one
+        operand is negated and becomes eight when both are. So False there is
+        the same kind of claim `saturates` makes.
+        """
+        t = self.modifier_tail
+        if t is None:
+            return None
+        s, n = t
+        return (
+            bool(self.raw[s + 1] & 0x02) if n >= 3 else False,
+            bool(self.raw[s] & 0x08),
+        )
+
+    @property
+    def src_abs(self):
+        """(abs source 0, abs source 1), or None.
+
+        Tail byte [3]: bit 0 for the source in byte[1], bit 1 for the source in
+        byte[3]. Each position established alone and then together, with the
+        loads read to fix which is which:
+
+            fabs(a) + b          ... 00 80 02 00
+            a + fabs(b)          ... 00 80 01 00
+            fabs(a) + fabs(b)    ... 00 80 03 00
+            fabs(a) * fabs(b)    ... 00 80 03 00
+
+        The conjunction is what makes it a measurement rather than an
+        inference: 03 appears exactly when both operands are modified.
+
+        It is absolute value specifically, not "carries some modifier":
+        `-fabs(a) + b` sets this bit AND the negate bit in tail byte [0], and
+        `-(a) + b` sets the negate bit with no mask byte present at all.
+
+        Absolute value always forces the five-byte tail, so False at the
+        shorter sizes is the same claim as in `saturates`. An fma's third
+        operand is not in this mask -- it carries its own bit in byte[4], see
+        `abs_third`.
+        """
+        t = self.modifier_tail
+        if t is None:
+            return None
+        s, n = t
+        if n < 5:
+            return (False, False)
+        return (bool(self.raw[s + 3] & 0x01), bool(self.raw[s + 3] & 0x02))
 
     @property
     def src_modifier_mask(self):
-        """byte[8]: one bit per source, set when that source carries a modifier.
+        """The raw absolute-value mask byte, or None.
 
-            fabs(a) + b        byte[8] = 02
-            b + fabs(a)        byte[8] = 01
-            fabs(a) + fabs(b)  byte[8] = 03
-            fabs(a) * fabs(b)  byte[8] = 03
-
-        The conjunction case is what makes this a measurement rather than an
-        inference: 03 appears exactly when both operands are modified.
+        Kept as the byte for callers that want it whole; `src_abs` decodes it.
+        Read at the tail rather than at byte[8], which is the same byte for an
+        add and two bytes short for an fma.
         """
-        if self.kind != "alu" or len(self.raw) < 10:
+        t = self.modifier_tail
+        if t is None:
             return None
-        return self.raw[8]
+        s, n = t
+        return self.raw[s + 3] if n >= 5 else None
 
     @property
     def negate_src1(self):
-        """byte[5] bit 3 negates a source, in the 6- and 10-byte forms.
+        """Whether source 1 is negated -- tail byte [0] bit 3.
 
-        Same bit position in both, so it generalises rather than being specific
-        to the short form. NOT applicable to the 8-byte FMA, where byte[5] is
-        the third source itself and byte[4] bit 4 carries its negate.
+        Kept for callers that predate `src_negate`, which reports both sources.
+        Now located through the tail: byte[5] is that byte for an add or a
+        multiply and is the third SOURCE of an fma, where the flag sits at
+        byte[7] instead.
         """
-        if self.kind != "alu" or len(self.raw) not in (6, 10):
-            return None
-        return bool(self.raw[5] & 0x08)
+        n = self.src_negate
+        return None if n is None else n[1]
 
     def __repr__(self):
         d = "" if self.dest is None else f" ->{self.dest:02x}"

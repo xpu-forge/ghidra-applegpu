@@ -97,6 +97,9 @@ class Encoding:
             raise NotEstablished(f"{why}: byte[{i}] is past the end of the form")
         if value is None:
             raise NotEstablished(f"{why}: byte[{i}] field is None")
+        # bool is fine here; put() is the single place that turns a decoded
+        # field into bits, so it is also the single place that has to decide
+        # what an unestablished one means -- and it refuses, above.
         value = int(value)
         if value < 0 or value >> width:
             raise NotEstablished(
@@ -135,6 +138,7 @@ _SEMANTIC = (
     "opcode",
     "srcs",
     "third_src",
+    "third_live_after",
     "negate_third",
     "negate_src1",
     "saturates",
@@ -463,7 +467,7 @@ def _enc_alu(r, e):
         lu = r["last_use"]
         e.put(2, 3, 1, int(lu[0]), "byte[2] bit 3: last use of source 0")
         e.put(2, 4, 1, int(lu[1]), "byte[2] bit 4: last use of source 1")
-        e.put(2, 5, 1, int(r["feeds_alu"]), "byte[2] bit 5: feeds another ALU")
+        e.put(2, 5, 1, r["feeds_alu"], "byte[2] bit 5: feeds another ALU")
         e.note(2, "byte[2] bits 6-7 are not modelled")
 
     srcs = list(r["srcs"] or ())
@@ -497,13 +501,26 @@ def _enc_alu(r, e):
             raise NotEstablished(f"class-9 length {n} is not in the extension rule")
         e.put(4, 0, 2, ext, "byte[4] bits 0-1: the length extension flags")
         if n == 8:
-            e.put(4, 4, 1, int(r["negate_third"]), "byte[4] bit 4 negates operand 3")
+            e.put(4, 4, 1, r["negate_third"], "byte[4] bit 4 negates operand 3")
         e.note(4, "the remaining bits of byte[4] are not modelled")
 
     if n >= 6 and op == 6 and r["third_src"] is not None:
-        e.put(5, 0, 8, r["third_src"], "byte[5]: the fma's third source, raw")
+        # byte[5] is two fields, not one. It used to be placed whole because
+        # third_src returned the raw byte including bit 7 -- which was the bug
+        # that named a register 0x84. With third_src masked to 0x7f, bit 7 is
+        # the third operand's live-after flag and has to be placed from the
+        # field that actually models it, or the encoder claims a bit it cannot
+        # reconstruct and reports the hardware as disagreeing with itself.
+        e.put(5, 0, 7, r["third_src"], "byte[5] bits 0-6: the fma's third source")
+        e.put(
+            5,
+            7,
+            1,
+            r["third_live_after"],
+            "byte[5] bit 7: the third operand is live after this instruction",
+        )
     elif n in (6, 10) and r["negate_src1"] is not None:
-        e.put(5, 3, 1, int(r["negate_src1"]), "byte[5] bit 3 negates a source")
+        e.put(5, 3, 1, r["negate_src1"], "byte[5] bit 3 negates a source")
         e.note(5, "the rest of byte[5] is not modelled")
     elif n >= 6:
         e.note(5, "byte[5] is not modelled on this form")
@@ -511,7 +528,7 @@ def _enc_alu(r, e):
     if n >= 10:
         e.put(8, 0, 8, r["src_modifier_mask"], "byte[8]: one bit per modified source")
     if n == 12 and r["saturates"] is not None:
-        e.put(7, 1, 1, int(r["saturates"]), "byte[7] bit 1: saturating output")
+        e.put(7, 1, 1, r["saturates"], "byte[7] bit 1: saturating output")
         e.note(7, "the rest of byte[7] is not modelled")
     if n == 8:
         e.note(7, "byte[7] 'varies over 20, 28 and c0 and is not established'")
