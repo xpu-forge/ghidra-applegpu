@@ -33,8 +33,9 @@ Fields:
     load[3]   destination register field
     load[4]   argument-table slot -- a dense index in ascending binding order,
               NOT the raw buffer index
-    alu[1]    source 0  ) at f32 selector = src & 0x7e, bit 0 a width tag;
-    alu[3]    source 1  ) at f16 selector = src & 0x7f, the field IS the
+    alu[1]    source 0  ) on class 9 selector = src & 0x7e, bit 0 the
+    alu[3]    source 1  ) OPERAND's own 32-bit tag -- see `src_widths`;
+                          on class 0 selector = src & 0x7f, the field IS the
                           register and may be odd. bit 7 set when the operand
                           is live after this instruction (observed at f32only)
     alu[2]    & 0x07  opcode: 4 fadd, 5 fmul, 6 fma
@@ -66,7 +67,9 @@ a chained one -- at 18/18 and 18/18 across both widths, covering destinations
 It replaces an earlier rule, (byte[0] >> 4) * 2, which is a float-only special
 case: it agrees at f32 and collapses two distinct destinations onto one at f16,
 where 0x10 and 0x18 are registers 2 and 3. Decoding the field requires the
-width, because bit 0 is only a tag at 32 bits.
+class, because bit 0 is only a tag on class 9 -- and there it tags the OPERAND
+rather than the instruction, so a class-9 instruction with a 16-bit operand
+carries no tag on that field. See `src_widths` and `dest_width`.
 
 In the 8-byte FMA, byte[5] is the third source and carries the RAW register
 field with no bit-0 tag; byte[4] bit 4 negates it. An earlier note here read
@@ -74,10 +77,12 @@ byte[4] itself as a source, which is why 81 looked like a selector and 91 did
 not -- 91 is 81 with the negate bit set. byte[7] varies over 20, 28 and c0 and
 is not established.
 
-At f32 a source selector equals the destination field of the load that produced
-it with bit 0 set; at f16 it equals that field unchanged. Either way an operand
-is traceable back to a named variable without asking the compiler to reallocate
-anything, which is what makes load correlation work.
+A source selector equals the destination field of the load that produced it,
+with bit 0 set when the operand is 32 bits and unchanged when it is 16. Either
+way an operand is traceable back to a named variable without asking the
+compiler to reallocate anything, which is what makes load correlation work --
+and, run the other way, that same correlation is what established the tag:
+517/517 class-9 source fields agree with their producing load's access width.
 
 NOT established: what byte[0]'s low three bits mean beyond arithmetic. 0x2 is
 a whole COMPARE family -- min/max, the divergent compare, and the two- to
@@ -2166,10 +2171,17 @@ class Insn:
         it: in half (a+b)*(c+d) the third instruction reads 03 and 02, which
         are the two temporaries.
 
-        Decoding the field needs the width, because the bit-0 tag is only a tag
-        at 32 bits. At f32 the field is the register with bit 0 set, so the
-        register is field & ~1. At f16 the field IS the register and may be
-        odd. Applying the f32 rule to f16 silently halves the register space.
+        Decoding the field needs byte[0]'s class, because bit 0 is only a tag
+        on class 9. There the field is the register with bit 0 set WHEN THE
+        DESTINATION IS 32 BITS, so the register is field & ~1; a 16-bit
+        destination on the same class carries no tag and the field is the
+        register. `& ~1` is right either way -- it strips a tag that is present
+        and does nothing to a field that has none -- and `dest_width` reports
+        which case it was, so the bit is no longer discarded unrecorded.
+        Superseded here: "at f32 the field is the register with bit 0 set",
+        stated unconditionally. Two destinations in the corpus have it clear.
+        At f16 the field IS the register and may be odd. Applying the f32 rule
+        to f16 silently halves the register space.
 
         Measured against the store's source field across 26 builds spanning
         both widths. Classes 0x7 and 0xf do NOT follow it -- see below.
@@ -2758,12 +2770,21 @@ class Insn:
 
         FLOAT ONLY, and it refuses rather than guessing at any other width.
 
-        At f32 a source field is the producing load's destination field with
-        bit 0 set (00 -> 01, 04 -> 05). At f16 it is the destination field
-        UNCHANGED (02 -> 02, 03 -> 03), and load destinations are spaced
-        consecutively (02, 03, 04) rather than by two (00, 04, 06, 08, 0a). So
-        `& 0x7e` is a float rule, and applying it to half code yields register
-        names that are plausible and wrong -- without raising.
+        On class 9 a source field is the producing load's destination field
+        with bit 0 set (00 -> 01, 04 -> 05) WHEN THAT OPERAND IS 32 BITS. The
+        bit is the operand's own tag, not the instruction's: a class-9
+        instruction reading a 16-bit register carries the field unchanged, and
+        `float(h[idx]) * f[idx]` shows it in a single-instruction body --
+        `09 01 1d 04 00 c0`, tagged 0x01 for the float and untagged 0x04 for
+        the half. `& 0x7e` is correct in both cases, because a field with no
+        tag has bit 0 clear already; `src_widths` reports which case each
+        operand was, and carries the measurements.
+
+        On class 0 the field is the destination field UNCHANGED (02 -> 02,
+        03 -> 03), and load destinations are spaced consecutively (02, 03, 04)
+        rather than by two (00, 04, 06, 08, 0a). So `& 0x7e` is a class-9 rule,
+        and applying it to half code yields register names that are plausible
+        and wrong -- without raising.
 
         That is the same hazard class as the nested Mach-O and the 10-byte
         fabs form: it decodes, it looks right, it is not. Hence returning None
@@ -3211,9 +3232,11 @@ class Insn:
         if self.kind != "alu":
             return ()
         w = self.width
-        if len(self.raw) < 4:
+        got = self._alu_src_fields()
+        if got is None:
             return None
-        if len(self.raw) == 4 and (self.raw[2] & 0x07) == 2 and self.dest is not None:
+        fields, accumulates = got
+        if accumulates:
             # The 4-byte form with opcode 2 accumulates into its destination.
             # In `(a*b) + sqrt(c+d)` the final `09 09 1a 05` writes register 0,
             # where a*b already is: without the implicit read the product is
@@ -3221,14 +3244,46 @@ class Insn:
             # applying it to every 4-byte form gains nothing further.
             m = 0x7E if w == "f32" else 0x7F
             return tuple(
-                [
-                    (b & m, bool(b & 0x80))
-                    for b in (self.raw[1], self.raw[3])
-                    if not _immediate(b)
-                ]
-                + [(self.dest, False)]
+                [(b & m, bool(b & 0x80)) for b, _ in fields] + [(self.dest, False)]
             )
-        extra = []
+        if w == "f32":
+            # `& 0x7e` strips the operand's own 32-bit tag where the operand
+            # carries one and is a no-op where it does not, so the mask is
+            # correct at both operand widths -- see `src_widths`, which reports
+            # the bit rather than discarding it.
+            return tuple(((b & 0x7E) | e, bool(b & 0x80)) for b, e in fields)
+        if w == "f16":  # noqa: SIM102
+            # At f16 the field IS the register and may be odd, so the f32 mask
+            # would corrupt it: 0x03 is register 3, not register 2.
+            #
+            # The bit-7 live flag is now measured at this width, not assumed
+            # from float. `half (a+b)*c * ((a+b)+d)` is
+            # `18 05 3c 03 00 c0 | 10 83 35 02 00 20 | ...`: byte[1] of the
+            # middle instruction is 0x83, the first half source above 0x7f in
+            # any build here, and it names register 3 -- which is what the
+            # instruction before it wrote and the instruction after it reads
+            # again. byte[2] there is 0x35, whose last-use bit for source 0 is
+            # clear, so the two fields agree that the register survives. The
+            # mask stays 0x7f: 0x83 & 0x7f is 3, the right register.
+            return tuple((b & 0x7F, bool(b & 0x80)) for b, _ in fields)
+        return None
+
+    def _alu_src_fields(self):
+        """([(field byte, register-extension bit), ...], accumulates), or None.
+
+        The single place a class-9/0 form's operand BYTE POSITIONS are chosen.
+        `srcs` and `src_widths` both read it, so a source can never be present
+        in one and absent from the other -- which matters because the encoder
+        pairs them positionally to place each operand's tag bit.
+        """
+        if self.kind != "alu" or len(self.raw) < 4:
+            return None
+        if len(self.raw) == 4 and (self.raw[2] & 0x07) == 2 and self.dest is not None:
+            return [
+                (b, 0) for b in (self.raw[1], self.raw[3]) if not _immediate(b)
+            ], True
+        e0, e1 = self.src_ext
+        fields = [(self.raw[1], e0), (self.raw[3], e1)]
         if (
             self.raw[2] == 0x10
             and (self.raw[4] & 0x02)
@@ -3244,33 +3299,99 @@ class Insn:
             # keeps this scoped: byte[7] as a third source on every extended
             # arithmetic form wins the same stream but costs nine valid
             # operands, and here it costs none.
-            extra = [self.raw[7]]
-        if w == "f32":
-            e0, e1 = self.src_ext
-            fields = [(self.raw[1], e0), (self.raw[3], e1)]
-            fields += [(b, 0) for b in extra]
-            return tuple(
-                ((b & 0x7E) | e, bool(b & 0x80)) for b, e in fields if not _immediate(b)
-            )
-        if w == "f16":  # noqa: SIM102
-            # At f16 the field IS the register and may be odd, so the f32 mask
-            # would corrupt it: 0x03 is register 3, not register 2.
-            #
-            # The bit-7 live flag is now measured at this width, not assumed
-            # from float. `half (a+b)*c * ((a+b)+d)` is
-            # `18 05 3c 03 00 c0 | 10 83 35 02 00 20 | ...`: byte[1] of the
-            # middle instruction is 0x83, the first half source above 0x7f in
-            # any build here, and it names register 3 -- which is what the
-            # instruction before it wrote and the instruction after it reads
-            # again. byte[2] there is 0x35, whose last-use bit for source 0 is
-            # clear, so the two fields agree that the register survives. The
-            # mask stays 0x7f: 0x83 & 0x7f is 3, the right register.
-            return tuple(
-                (b & 0x7F, bool(b & 0x80))
-                for b in (self.raw[1], self.raw[3], *extra)
-                if not _immediate(b)
-            )
-        return None
+            fields.append((self.raw[7], 0))
+        return [(b, e) for b, e in fields if not _immediate(b)], False
+
+    @property
+    def src_widths(self):
+        """Each source operand's own DATA WIDTH, parallel to `srcs`, or None.
+
+        Bit 0 of an arithmetic operand field is that OPERAND's 32-bit tag, not
+        the instruction's. byte[0]'s class bit says what the operation is; each
+        field says what its own operand is, and the two can disagree -- a
+        class-9 instruction may read a 16-bit register, and then its field
+        carries no tag and is the register unchanged.
+
+        This is the field `dest` and `srcs` mask away. They are right to: at 32
+        bits the register is even, so `& 0x7e` strips a tag that is there and
+        does nothing to a field that has none. But masking it made the rule
+        untestable, and stated as "at f32 the field is the register with bit 0
+        set" it was simply false -- 18 fields across the corpus and the
+        thirteen binaries have it clear.
+
+        Established three ways, and the last two can fail:
+
+        * SINGLE-INSTRUCTION BODY, which is the strongest evidence here.
+          `float(h0[idx]) * f0[idx]` over a half buffer and a float buffer
+          compiles to one arithmetic instruction, `09 01 1d 04 00 c0`. Its two
+          loads differ only in the access-width byte the memory class already
+          carries -- 0x46 at 32 bits for f0, 0x44 at 16 for h0 -- and the
+          operand fields differ the same way: 0x01 for the float in register 0,
+          TAGGED, and 0x04 for the half in register 4, UNTAGGED. The same pair
+          with `+` gives `09 01 1c 04 00 c0`. One instruction, one difference,
+          no allocation to argue about.
+
+        * The producing load says the same, 517/517. Over the corpus and the
+          thirteen binaries, every class-9 source field whose register was last
+          written by a load was checked against that load's own access width:
+          511 tagged fields read a 32-bit load and 6 untagged fields read a
+          16-bit one, with no disagreement in either direction. The load's
+          width byte is derived separately from anything here, so this could
+          have come out mixed and did not.
+
+        * The consuming store says the same, 132/132. For a final arithmetic
+          instruction whose result a store reads, the DESTINATION field's bit 0
+          matches the store's own 32/16-bit register-stride bit: 130 tagged to
+          a 32-bit store, 2 untagged to a 16-bit store. See `dest_width`.
+
+        And it settles the other candidate: bit 0 is NOT part of the register
+        number. If it were, the 895 odd class-9 source fields would name odd
+        registers, and the register each one names is fixed independently by
+        the load that wrote it -- even in all 511 cases. Directly, too: in
+        `uint a/b` the fma `19 03 3e 0d 80 10` and the fadd `19 03 2c 0c 00 02`
+        that follows it read the same value, as 0x0d and as 0x0c.
+
+        f16 is reported as f16 throughout: at that width bit 0 is the
+        register's own low bit and there is no tag to read.
+        """
+        got = self._alu_src_fields()
+        if got is None:
+            return None
+        fields, accumulates = got
+        f32 = self.width == "f32"
+        out = ["f32" if (f32 and b & 1) else "f16" for b, _ in fields]
+        if accumulates:
+            out.append(self.dest_width)
+        return tuple(out)
+
+    @property
+    def dest_width(self):
+        """The destination operand's own data width, or None.
+
+        The destination field carries the same per-operand tag its sources do
+        -- see `src_widths` for the derivation. Measured against the store that
+        reads the result, whose 32/16-bit register-stride bit is an
+        independently derived field: 130 tagged destinations feed a 32-bit
+        store and 2 untagged ones feed a 16-bit store, 132/132 with no
+        disagreement, over both byte[0] classes.
+
+        Both untagged witnesses are half shaders whose transcendental helpers
+        Apple compiles as class-9 work on 16-bit registers -- `half sqrt`
+        closes with `11 03 19 04` and `half fmod` with `11 03 38 04`, byte[0]
+        carrying the class bit for 32-bit arithmetic and a destination field
+        that is register 2 with no tag on it.
+
+        NOT established: a 16-bit destination at an ODD register inside a
+        class-9 instruction. There is no witness, and `dest` would drop the low
+        bit if there were one, so this reports what the two observed
+        populations support and no more.
+        """
+        if self.kind != "alu":
+            return None
+        f = self.dest_field
+        if f is None:
+            return None
+        return "f32" if (self.width == "f32" and f & 1) else "f16"
 
     @property
     def last_use(self):

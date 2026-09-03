@@ -23,7 +23,18 @@ accessors are deliberately excluded:
   * `dest_field` and `insn_class`, which are `raw[0] >> 3` and `raw[0] & 0x0f`
     -- raw slices wearing a field's name. Admitting either would make byte[0]
     reconstruct by construction and hide exactly the width-tag question this
-    check is here to ask.
+    check was here to ask.
+
+    That question is now answered, and the answer is admitted: `dest_width` and
+    `src_widths` report the per-operand 32-bit tag in bit 0 of each register
+    field, and `_enc_alu` places bit 0 from them instead of asserting a
+    constant 1. The distinction from `dest_field` is that this is one bit with
+    a MEANING that two independent fields can contradict -- the producing
+    load's access width and the consuming store's register stride -- and
+    neither does, 517/517 and 132/132. A claim that other fields could falsify
+    and do not is evidence; a slice renamed is not. `dest_field` and
+    `insn_class` stay excluded: byte[0]'s remaining bits are still placed from
+    `dest` and the class, and still have to agree.
 
 Mnemonics that mark themselves unknown -- anything containing `?`, such as
 `math?b1=0x00,b6=0xb0` -- are also refused as an encoding source even though
@@ -135,6 +146,8 @@ _SEMANTIC = (
     "mnemonic",
     "dest",
     "width",
+    "dest_width",
+    "src_widths",
     "opcode",
     "srcs",
     "third_src",
@@ -446,11 +459,19 @@ def _enc_ctrl(r, e):
 
 
 def _src_field(e, i, reg, live, width, why):
-    """A general source operand, in the shared split-field convention."""
+    """A general source operand, in the shared split-field convention.
+
+    `width` is the OPERAND's width, from `src_widths`, not the instruction's.
+    It used to be the instruction's, and bit 0 was placed as a constant 1 on
+    every class-9 source -- which is where 17 of this module's round-trip
+    misreads came from. A class-9 instruction can read a 16-bit register, and
+    then the field is the register with no tag on it.
+    """
     if width == "f32":
-        # The field is the producing load's destination field with bit 0 set,
-        # so `srcs` masks with 0x7e and the tag is recoverable.
-        e.put(i, 0, 1, 1, f"{why}: f32 width tag")
+        # A 32-bit operand sits at an even register and the field is that
+        # register with bit 0 set, so `srcs` masks with 0x7e and the tag is
+        # recoverable from `src_widths`.
+        e.put(i, 0, 1, 1, f"{why}: 32-bit operand tag")
         e.put(i, 1, 6, (reg >> 1) & 0x3F, why)
     else:
         e.put(i, 0, 7, reg & 0x7F, why)
@@ -462,11 +483,17 @@ def _enc_alu(r, e):
     if w is None or dest is None:
         raise NotEstablished("class-9/0 destination or width not established")
     e.put(0, 0, 3, 1 if w == "f32" else 0, "byte[0] bits 0-2: class and width")
+    # byte[0] bit 3 is the destination field's bit 0, and that bit is the
+    # DESTINATION's own 32-bit tag rather than the instruction's -- `dest_width`
+    # carries the derivation and the 132/132 that establishes it. Placing a
+    # constant 1 here whenever byte[0]'s class bit was set is what made four
+    # half-shader instructions round-trip as byte[0] misreads.
+    dw = r["dest_width"]
     e.put(
         0,
         3,
         5,
-        ((dest | 1) if w == "f32" else dest) & 0x1F,
+        ((dest | 1) if dw == "f32" else dest) & 0x1F,
         "byte[0] destination field, bits 0-4",
     )
     # byte[2]'s top two bits are destination bits 5-6, so they invert here
@@ -489,17 +516,24 @@ def _enc_alu(r, e):
         e.put(2, 5, 1, r["feeds_alu"], "byte[2] bit 5: feeds another ALU")
 
     srcs = list(r["srcs"] or ())
+    # `src_widths` is positionally parallel to `srcs` -- the decoder builds both
+    # from one field list so they cannot drift -- and gives each operand's own
+    # width. Without it every class-9 field was encoded with bit 0 set.
+    sw = list(r["src_widths"] or ())
+    if len(sw) != len(srcs):
+        sw = [w] * len(srcs)
     if n == 4 and op == 2:
         # This form appends its own destination as an implicit third source.
         srcs = srcs[:-1]
+        sw = sw[:-1]
     positions = [1, 3]
     if len(srcs) == 3 and n > 4:
         # byte[2] == 0x10 with byte[4]'s bit-1 extension carries a third source
         # in byte[7]; three reported sources on a long form is that shape.
         positions.append(7)
     if len(srcs) == len(positions):
-        for i, (reg, live) in zip(positions, srcs):
-            _src_field(e, i, reg, live, w, f"byte[{i}] source operand")
+        for i, (reg, live), ow in zip(positions, srcs, sw):
+            _src_field(e, i, reg, live, ow, f"byte[{i}] source operand")
     else:
         for i in positions[: 2 if len(srcs) < 2 else len(srcs)]:
             e.note(
