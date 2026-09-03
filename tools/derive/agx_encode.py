@@ -650,11 +650,20 @@ def _enc_unary(r, e):
     e.put(0, 4, 4, (dest >> 1) & 0x0F, "byte[0] bits 4-7: destination >> 1")
     e.put(2, 6, 2, (dest >> 5) & 3, "byte[2] bits 6-7: destination bits 5-6")
     e.note(0, "byte[0] bit 3 is the destination's width tag; `dest` masks it away")
+    lu = r["last_use"]
+    if len(lu) == 2:
+        e.put(2, 3, 1, int(lu[0]), "byte[2] bit 3: last use of source 0")
+        e.put(2, 4, 1, int(lu[1]), "byte[2] bit 4: last use of source 1")
+        if len(srcs) > 1:
+            # Pass the value through rather than int() it: put() refuses on an
+            # unestablished field, and class-3 opcode 7 is one.
+            e.put(2, 5, 1, r["feeds_alu"], "byte[2] bit 5: feeds another")
     e.note(
         2,
-        "byte[2] selects the class-3 form (fabs, negate, the bitwise ops, the "
-        "moves and copies) and no property reports it; `mnemonic` returns "
-        "'unary?b2=...' for everything outside CLASS3_MOV and CLASS3_COPY",
+        "byte[2] bits 0-2 select the class-3 operation and no property reports "
+        "them; `mnemonic` returns 'unary?b2=...' for everything outside "
+        "CLASS3_MOV and CLASS3_COPY. Bits 3-5 are the flag bits, claimed above "
+        "wherever they are established",
     )
     if srcs:
         e.put(1, 1, 6, (srcs[0][0] >> 1) & 0x3F, "byte[1]: operand 0, bits 1-6")

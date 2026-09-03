@@ -803,8 +803,119 @@ CLASS2_BYTE9_SRC = frozenset(
 
 # Class-3 byte[2] values that carry a SECOND source in byte[3]. The rest --
 # fabs, negate, and the variable shift -- carry one, and reading byte[3] as an
-# operand there names registers nothing wrote.
+# operand there names registers nothing wrote. Consulted directly only for the
+# 4-byte members, which have no byte[5]; the 10-byte members are reached
+# through CLASS3_TWO_SRC_ID below, because this set is keyed on a byte that
+# carries two different things at once.
 CLASS3_TWO_SRC = frozenset((0x1E, 0x1F, 0x3A, 0x3B, 0x3C, 0x3E, 0x3F))
+
+# byte[2] bits 3 and 4 are the two sources' LAST-USE flags, not part of the
+# form's identity -- the same reading already established for the arithmetic
+# class, now measured directly on class 3. Holding the operation, the types and
+# the register allocation fixed and changing only whether an operand is read
+# again afterwards moves exactly these two bits:
+#
+#     int a^b, neither operand used again      0b 05 1e 01 02 08 00 80 00 00
+#     ... a stored alongside the result        2b 05 0e 01 02 08 00 80 00 00
+#     ... b stored alongside the result        2b 01 16 05 02 08 00 80 00 00
+#     ... both stored alongside the result     3b 01 06 05 02 08 00 80 00 00
+#
+# byte[1] is source 0 and byte[3] source 1 throughout; in the third and fourth
+# builds the allocator swapped which register holds which value, and the flag
+# followed the OPERAND SLOT, not the value -- bit 3 is clear exactly when the
+# register named by byte[1] is read again, bit 4 exactly when byte[3]'s is.
+# The same 4-way sweep over twelve two-source logic operations at int -- and,
+# or, xor, nand, nor, xnor, and every orientation of andnot and of xor with a
+# complemented input, 48 builds -- moves the same two bits and nothing else, as
+# does and/or/xor at uint, short and ushort (36 more). One-source forms --
+# `~a`, float fabs, negate and -fabs -- move bit 3 alone and hold bit 4 clear,
+# which is what a missing second operand should do.
+#
+# So a table keyed on the whole byte keys on the form AND on the liveness of
+# the code around it, and misses the same instruction whenever an operand
+# happens to be reused. In the 534-shader corpus every class-3 logic form is
+# written with both operands dead, which is why this never surfaced there. The
+# real binaries carry 0x06, 0x26, 0x27, 0x33 and 0x36 as well, the live-operand
+# variants of 0x0e, 0x3e, 0x3f, 0x3b and 0x3e; of those only 0x33 is reached by
+# the existing bit-3 mask.
+CLASS3_LIVE_BITS = 0x18
+
+# What is left of byte[2] once the flags are removed: the low three bits, which
+# are the opcode, and bit 5, which is the established feeds-another-instruction
+# flag and is kept in the key because the tables were measured with it. Bits 6
+# and 7 are the destination's high bits (see Insn.reg_ext) and were already
+# masked off in the length path; masking them here too is the same fact applied
+# to the operand path. The high-pressure streams are where it bites -- their
+# allocator runs past register 63, so the same int xor presents as 0x46, 0x86
+# and 0xc6 as well as 0x06.
+CLASS3_ID_MASK = 0x27
+
+# The class-3 logic family's length, keyed on that identity instead of on the
+# whole byte. FORM_LEN was measured over a corpus whose operands are all dead
+# and whose allocator never left the low registers, so it carries one key per
+# (form, liveness, destination-high-bits) combination that happened to occur --
+# 0x06, 0x0e, 0x1e, 0x0f, 0x1f, 0x27, 0x2f, 0x3e, 0x3f, all at ten bytes -- and
+# misses the rest of the same form. The high-pressure streams present 0x07,
+# 0x16, 0x17, 0x26, 0x2e, 0x36, 0x37 and, with the destination past register
+# 63, 0x46, 0x47, 0x86 and 0xc6; the generic class-3 extension rule then sizes
+# the byte[4]=0x00 half of them at SIX, which is where those streams lost their
+# framing. `fb 5d 47 0b 00 14` is an `and` in the same shape as
+# `0b 05 1f 01 00 00 00 80 00 00`, ten bytes, not six.
+#
+# Consulted after the exact key and after the destination-masked key, so every
+# entry that was actually measured keeps the length it was measured at. Only
+# the ten-byte logic family is folded this way: the 4- and 8-byte class-3
+# entries have one or two witnesses each, and generalising those over the flag
+# bits would admit two dozen further byte[2] values on no evidence.
+CLASS3_LOGIC_LEN = {
+    (0x06, 0x00): 10,
+    (0x06, 0x20): 10,
+    (0x07, 0x00): 10,
+    (0x26, 0x00): 10,
+    (0x27, 0x00): 10,
+}
+
+# Masking those two bits off makes 0x1e and 0x06 the same key, and 0x06 is
+# ALSO what a one-source float form presents: `fabs(a)` is
+# `0b 01 0e 09 02 02 00 80 00 00`, whose byte[3] is not a register at all.
+# byte[5] bit 1 separates them, and it is derived rather than assumed:
+#
+#     uint a & b            0b 05 1f 01 00 00 ...   byte[5] 0x00
+#     uint a | b            0b 05 1f 01 02 08 ...   byte[5] 0x08
+#     uint a ^ b            0b 05 1e 01 02 08 ...   byte[5] 0x08
+#     uint a & 7            0b 01 0f 87 10 02 ...   byte[5] 0x02
+#     uint a & 0xff         0b 01 1f ff 10 02 ...   byte[5] 0x02
+#     uint a ^ 0x80000000   0b 01 0e 09 02 0a ...   byte[5] 0x0a
+#     float -a              0b 01 0e 09 02 0a ...   byte[5] 0x0a
+#
+# The last two are byte-for-byte identical, which is what says the float sign
+# operations ARE this integer form and not a separate one. Across every pair
+# the register/immediate distinction moves byte[5] bit 1 and leaves bit 3 --
+# the negate modifier already established on the arithmetic class -- to track
+# whether the second input is complemented. So bit 1 set means byte[3] is an
+# immediate; it is a register only when bit 1 is clear.
+#
+# This is a correction as well as an extension: `0b 03 3f ff 10 02 00 00 00 00`
+# in bitwise_ops has byte[2] 0x3f, which the exact-match table admits, and
+# byte[5] 0x02 -- an immediate 0xff, which the table was reading as register
+# 0x3e.
+CLASS3_SRC1_IMM = 0x02
+
+# The same set keyed on identity rather than identity-plus-liveness. The 4-byte
+# members are kept out: they have no byte[5] to gate on, and 0x23 -- which is
+# 0x3b with both flags clear -- has never been observed with a second register
+# operand.
+CLASS3_TWO_SRC_ID = frozenset(x & CLASS3_ID_MASK for x in (0x1E, 0x1F, 0x3E, 0x3F))
+
+
+def _c3_two_src(raw):
+    """Whether a class-3 instruction carries a second REGISTER source."""
+    if len(raw) < 6:
+        return raw[2] in CLASS3_TWO_SRC
+    if raw[5] & CLASS3_SRC1_IMM:
+        return False
+    return (raw[2] & CLASS3_ID_MASK) in CLASS3_TWO_SRC_ID
+
 
 # Class-3 byte[2] values that do NOT carry the class-7 slot@50 source.
 CLASS3_NO_SLOT50 = frozenset((0x3A, 0x3B, 0x3C))
@@ -1524,6 +1635,9 @@ def insn_len(text, i):
                 alt = (text[i] & 0x07, text[i + 2] ^ flip, text[i + 4] & 0xA0)
                 if alt in FORM_LEN:
                     return FORM_LEN[alt]
+            lk = (text[i + 2] & CLASS3_ID_MASK, text[i + 4] & 0xA0)
+            if lk in CLASS3_LOGIC_LEN:
+                return CLASS3_LOGIC_LEN[lk]
         if kind == "minmax":
             # Class 2 follows the same extension structure as arithmetic:
             # 6 + 2*(byte[4] bit 0) + 4*(byte[4] bit 1). The exception is the
@@ -2888,10 +3002,18 @@ class Insn:
                 return ()
             # The binary logic forms carry a second source in byte[3]; fabs,
             # negate and the shift do not, and byte[3] there names a register
-            # nothing wrote. Measured: byte[3] is a written register 100% of
-            # the time on 0x1e, 0x1f, 0x3a, 0x3b, 0x3c, 0x3e and 0x3f (80
-            # instances) and 0% on 0x0e, 0x0f and 0x2f (8 instances).
-            if self.raw[2] in CLASS3_TWO_SRC:
+            # nothing wrote. The earlier reading of that -- byte[3] is a
+            # written register 100% of the time on 0x1e, 0x1f, 0x3a, 0x3b,
+            # 0x3c, 0x3e and 0x3f, and 0% on 0x0e, 0x0f and 0x2f -- was
+            # measured on a corpus in which every logic operand is dead, so it
+            # attributed to the FORM what was really a property of byte[2]'s
+            # flag bits plus the register/immediate choice. Re-keyed on the
+            # form's identity with byte[5] deciding the second operand's kind
+            # (see CLASS3_TWO_SRC_ID): byte[3] is a written register 157/157
+            # times where byte[5] bit 1 is clear, and dropping the byte[5]
+            # condition adds four byte[3] fields on the real binaries, four of
+            # which name a register nothing wrote.
+            if _c3_two_src(self.raw):
                 e0, e1 = self.src_ext
                 out = [
                     ((b & 0x7E) | e, bool(b & 0x80))
@@ -3010,7 +3132,23 @@ class Insn:
         disagree for source 0 in 4 of 39 arithmetic instructions and for
         source 1 in 17 of 39, so neither field can be derived from the other.
         Both are reported.
+
+        The same two bits carry the same two flags on CLASS 3, measured the
+        same way and directly: holding `int a^b` fixed and changing only
+        whether each operand is stored alongside the result walks byte[2]
+        through 0x1e, 0x0e, 0x16 and 0x06 -- bit 3 clear exactly when byte[1]'s
+        register is read again, bit 4 exactly when byte[3]'s is. A 4-way sweep
+        over and, or, xor, nand, nor, xnor and both andnot orientations, at
+        int, uint, short and ushort, moves these two bits and nothing else.
+        One-source forms -- `~a`, float fabs, negate, -fabs -- move bit 3 and
+        hold bit 4 clear, which is what an absent second operand should do.
+        Reported only at ten bytes, the length every one of those witnesses
+        has; the 4-byte class-3 forms were never swept this way.
         """
+        if self.kind == "unary":
+            if len(self.raw) < 10:
+                return ()
+            return (bool(self.raw[2] & 0x08), bool(self.raw[2] & 0x10))
         if self.kind != "alu":
             return ()
         out = [bool(self.raw[2] & 0x08), bool(self.raw[2] & 0x10)]
@@ -3021,6 +3159,37 @@ class Insn:
 
     @property
     def feeds_alu(self):
+        """byte[2] bit 5: the result is consumed by an instruction, not stored.
+
+        Class 3 carries it in the same bit, on the same evidence shape:
+        `out = a & b` is `0b 05 1f 01 00 00 00 80 00 00` and
+        `out = (a & b) + c` is `0b 09 3f 01 00 00 00 80 00 00`, one bit apart,
+        and `a ^ b` against `(a ^ b) + c` moves 0x1e to 0x3e the same way.
+
+        Reported for class 3 only where a second REGISTER source is present.
+        The immediate forms do not follow it -- `out = a & 7` and
+        `out = (a & 7) + c` are both `0b 01 0f 87 10 02 00 80 00 00`, bit 5
+        clear in each, with the difference appearing in the CONSUMER's byte[7]
+        (0x88 against the register form's 0xa8) instead. Whatever bit 5 selects
+        on those, it is not this, and it is left unreported rather than guessed.
+        """
+        if self.kind == "unary":
+            # Not established for class-3 opcode 7, the variable shift: bit 5
+            # is set there whether or not the result feeds another instruction --
+            # `a << (b & 7)`, whose result goes straight to a store, and
+            # `(a << (b & 3)) + c`, whose result feeds an add, both carry it. So
+            # on that opcode the bit means something else, and saying so is
+            # better than reporting a flag that is wrong twelve times.
+            # Also unestablished on the immediate forms, which byte[5] bit 1
+            # marks: `4b 81 36 ff 12 02 ...` in bitwise_ops carries bit 5 set
+            # while its result goes straight to a store. Same conclusion as
+            # the shift, reached from the other direction.
+            if self.kind == "unary" and (
+                (self.raw[2] & 0x07) == 7
+                or (len(self.raw) > 5 and (self.raw[5] & 0x02))
+            ):
+                return None
+            return bool(self.raw[2] & 0x20) if _c3_two_src(self.raw) else False
         return bool(self.raw[2] & 0x20) if self.kind == "alu" else False
 
     @property
