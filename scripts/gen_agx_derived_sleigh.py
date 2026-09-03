@@ -14,13 +14,15 @@ recognises.  The derived decoder frames all thirteen end to end.  Its framing
 rules live in Python tables that are edited as evidence arrives, so the grammar
 has to be regenerated from them rather than transcribed once by hand.
 
-SOURCE OF TRUTH: tools/derive/agx_decode.py.  Every byte value, mask and length
-in the output is read out of that module at generation time -- this file
-imports it and never restates a constant.  What IS transcribed here is the
-module's *dispatch order*: `decode()` and `insn_len()` are an if/elif chain,
-and the order in which their tables are consulted is control flow, not data.
-The chain is reproduced in `build_rules()` below, one commented block per
-branch, in the same order.
+SOURCE OF TRUTH: tools/derive/agx_decode.py.  Every byte value, mask, length
+AND MNEMONIC in the output is read out of that module at generation time --
+this file imports it and never restates a constant or an operation name.  What
+IS transcribed here is the module's *dispatch order*: `decode()` and
+`insn_len()` are an if/elif chain, and the order in which their tables are
+consulted is control flow, not data.  The chain is reproduced in
+`build_rules()` below, one commented block per branch, in the same order.  The
+`tag` a rule carries there is a label for this file's own notes and is itself
+read off `agx_decode`; it is never emitted as a mnemonic.
 
 HOW VARIABLE LENGTH IS HANDLED.  Same scheme as scripts/gen_agx2_sleigh.py:
 one 16-bit token per even byte position (w0 = bytes 0..1, w1 = bytes 2..3, ...
@@ -50,16 +52,24 @@ is a set of constructors that are pairwise DISJOINT, so the compiler has
 nothing to arbitrate and the decode is the derived decoder's decode by
 construction.
 
-MNEMONICS AND OPERANDS are only as good as the derivation: a form whose
-operand layout `agx_decode.py` declines to report gets no operand here either.
+MNEMONICS come from `Insn.mnemonic`, evaluated on bytes the constructor
+matches -- see the "Mnemonics" section below for how a rectangle covering
+several of them is handled, and why a placeholder loses its byte values to the
+operand list.  This file used to spell the names out itself, which is how a
+Ghidra user came to read `minmax` for bytes the decoder had renamed
+`csel.flt.32`.  `tests/test_grammar_names.py` fails if the two drift again.
+
+OPERANDS are only as good as the derivation: a form whose operand layout
+`agx_decode.py` declines to report gets no operand here either.
 
 Usage:  gen_agx_derived_sleigh.py [--out FILE] [--report]
 Requires AGX_DERIVE_DIR (default ~/Development/ghidra-applegpu/tools/derive).
 """
 
 import os
+import random
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 DERIVE_DIR = os.environ.get(
     "AGX_DERIVE_DIR",
@@ -69,6 +79,7 @@ if DERIVE_DIR not in sys.path:
     sys.path.insert(0, DERIVE_DIR)
 
 import agx_decode as D  # noqa: E402
+from grammar_names import payload_bytes, stem  # noqa: E402
 
 MAX_BYTES = 16
 MAX_WORDS = MAX_BYTES // 2
@@ -110,12 +121,19 @@ def fbits(byte, lo, hi):
 
 
 class Rule:
-    """One branch of the derived decoder's if/elif chain, as fixed bits."""
+    """One branch of the derived decoder's if/elif chain, as fixed bits.
 
-    __slots__ = ("pri", "n", "mn", "ops", "src", "mask", "val")
+    `tag` is NOT a mnemonic.  It is a label for the generator's own notes, and
+    the one place it is load-bearing is picking the branch form out for its
+    displacement operand -- where it is the name `agx_decode.CTRL_FORMS` gives
+    that form, not a name this file chose.  Mnemonics are asked of
+    `Insn.mnemonic` after the rules are resolved; see `name_pieces`.
+    """
 
-    def __init__(self, pri, n, mn, pos, ops, src):
-        self.pri, self.n, self.mn, self.ops, self.src = pri, n, mn, ops, src
+    __slots__ = ("pri", "n", "tag", "ops", "src", "mask", "val")
+
+    def __init__(self, pri, n, tag, pos, ops, src):
+        self.pri, self.n, self.tag, self.ops, self.src = pri, n, tag, ops, src
         self.mask = 0
         self.val = 0
         for b, lo, hi, v in pos:
@@ -137,10 +155,16 @@ class Piece:
     bit of f, of "the bits above it match v and this one does not".
     """
 
-    __slots__ = ("rule", "mask", "val")
+    __slots__ = ("rule", "mask", "val", "mn", "ops", "split")
 
-    def __init__(self, rule, mask, val):
+    def __init__(self, rule, mask, val, mn=None, ops=None, split=False):
         self.rule, self.mask, self.val = rule, mask, val
+        self.mn = mn  # filled in by name_pieces(), asked of the decoder
+        self.ops = rule.ops if ops is None else ops
+        self.split = split  # pinned further than resolve() left it
+
+    def refine(self, mask, val):
+        return Piece(self.rule, mask, val, self.mn, self.ops, self.split)
 
     @property
     def n(self):
@@ -167,15 +191,14 @@ def diff(p, e):
     for i in bits:
         if i // 8 >= p.n:
             NOTES.append(
-                f"cannot express: {p.rule.mn} (len {p.n}, {p.rule.src}) must be "
-                f"separated from {e.mn} ({e.src}) by byte {i // 8}, which lies "
+                f"cannot express: {p.rule.tag} (len {p.n}, {p.rule.src}) must be "
+                f"separated from {e.tag} ({e.src}) by byte {i // 8}, which lies "
                 f"beyond its own length"
             )
             continue
         b = (e.val >> i) & 1
         out.append(
-            Piece(
-                p.rule,
+            p.refine(
                 p.mask | prefix_mask | (1 << i),
                 p.val | prefix_val | ((b ^ 1) << i),
             )
@@ -185,7 +208,7 @@ def diff(p, e):
     return out
 
 
-def merge(pieces):
+def merge(pieces, key=lambda p: id(p.rule)):
     """Collapse a rule's rectangles back into as few as possible.
 
     Complementing a byte one bit at a time is exact but verbose: excluding a
@@ -201,7 +224,7 @@ def merge(pieces):
     while True:
         groups = defaultdict(dict)
         for p in cur:
-            groups[(id(p.rule), p.mask)][p.val] = p
+            groups[(key(p), p.mask)][p.val] = p
         out = []
         merged = False
         for (_, mask), d in groups.items():
@@ -215,7 +238,7 @@ def merge(pieces):
                     if w in d and w not in done:
                         done.add(v)
                         done.add(w)
-                        out.append(Piece(d[v].rule, mask & ~(1 << i), v & ~(1 << i)))
+                        out.append(d[v].refine(mask & ~(1 << i), v & ~(1 << i)))
                         merged = True
                         break
                 else:
@@ -254,10 +277,46 @@ def resolve(rules):
         if not cur:
             NOTES.append(
                 f"shadowed (unreachable in the derived decoder too): "
-                f"{r.mn} len {r.n} -- {r.src}"
+                f"{r.tag} len {r.n} -- {r.src}"
             )
         pieces.extend(cur)
     return merge(dedup(pieces))
+
+
+def reresolve(pieces, rules):
+    """Re-subtract the higher-priority rules from every rectangle a split
+    narrowed.
+
+    `diff` leaves a rectangle alone when the higher-priority rule fixes
+    everything it fixes and more, because that is the one overlap SLEIGH
+    resolves by itself.  Pinning extra bits to carry a mnemonic can break that
+    relation -- the rectangle now fixes a bit the other rule does not -- and
+    the compiler answers with "constructor patterns cannot be distinguished".
+    Rectangles the naming pass did not narrow are already resolved and are
+    passed through untouched.
+    """
+    out = []
+    for p in pieces:
+        if not p.split:
+            out.append(p)
+            continue
+        cur = [p]
+        while True:
+            changed = False
+            for e in rules[: p.rule.pri]:
+                nxt = []
+                for q in cur:
+                    d = diff(q, e)
+                    if len(d) != 1 or d[0] is not q:
+                        changed = True
+                    nxt.extend(d)
+                cur = nxt
+                if not cur:
+                    break
+            if not changed or not cur:
+                break
+        out.extend(cur)
+    return out
 
 
 def dedup(pieces):
@@ -322,7 +381,7 @@ def build_rules():
     R = []
     ctr = [0]
 
-    def add(n, mn, cons, ops=OPS_NONE, src=""):
+    def add(n, tag, cons, ops=OPS_NONE, src=""):
         pos = []
         for byte, mask, value in cons:
             pos.extend(atoms(byte, mask, value))
@@ -330,12 +389,12 @@ def build_rules():
         if len(keep) != len(pos):
             dropped = sorted({a[0] for a in pos if a[0] >= n})
             NOTES.append(
-                f"approximated: {mn} len {n} ({src}) is selected by byte(s) "
+                f"approximated: {tag} len {n} ({src}) is selected by byte(s) "
                 f"{dropped} in the derived decoder, beyond its own length; the "
                 f"constructor drops that test and claims the form on the "
                 f"remaining bytes"
             )
-        R.append(Rule(ctr[0], n, mn, keep, ops, src))
+        R.append(Rule(ctr[0], n, tag, keep, ops, src))
         ctr[0] += 1
 
     # -- decode(): b in (LOAD, STORE) --------------------------------------
@@ -347,12 +406,16 @@ def build_rules():
             kind = D.mem_kind(b0, lo2)
             tg = "tg." if (lo2 & D.MEM_THREADGROUP) else ""
             if kind == "atomic":
-                mn = f"atomic.{tg}op"
                 ops = ("f_atm_tg", "f_b3") if n == 12 else ("f_atm_dev", "f_b3")
             else:
-                mn = f"{tg}{kind}"
                 ops = OPS_MEM
-            add(n, mn, [(0, 0xFF, b0), (1, 0x03, lo2)], ops, "mem_len/mem_kind")
+            add(
+                n,
+                f"{tg}{kind}",
+                [(0, 0xFF, b0), (1, 0x03, lo2)],
+                ops,
+                "mem_len/mem_kind",
+            )
 
     # -- decode(): b == IMAGE_WRITE ----------------------------------------
     add(16, "imgwrite", [(0, 0xFF, D.IMAGE_WRITE)], OPS_NONE, "IMAGE_WRITE")
@@ -369,23 +432,18 @@ def build_rules():
     # refinement of the two-byte pattern where the two overlap, which is the
     # one relation SLEIGH resolves in the direction the decoder wants.
     for b2, n in sorted(D.CLASS4_LEN.items()):
-        if b2 in (0x10, 0x11, 0x14):
-            mn, ops = "get_sr", ("f_dst", "f_sr")
-        elif b2 == 0x02:
-            mn, ops = "mov.imm32", OPS_DST
-        else:
-            mn, ops = f"mov.m{b2:02x}", OPS_DST
+        ops = ("f_dst", "f_sr") if b2 in (0x10, 0x11, 0x14) else OPS_DST
         for b1hi in (0x00, 0x80):
             add(
                 n,
-                mn,
+                f"class4[{b2:#04x}]",
                 [(0, 0x07, 0x04), (2, 0xDF, b2), (1, 0x80, b1hi)],
                 ops,
                 f"CLASS4_LEN[{b2:#04x}]",
             )
     add(
         2,
-        "mov.imm7",
+        "class4.short",
         [(0, 0x07, 0x04), (1, 0x80, 0x00)],
         ("f_dst", "f_b1"),
         "imm_form 2-byte",
@@ -415,16 +473,17 @@ def build_rules():
 
     # -- insn_len(): kind == "tex" -----------------------------------------
     # The texture class reports no destination field: `dest` is None for it.
-    add(14, "tex", [(0, 0x07, 0x05)], ("f_tex",), "classify tex = 14")
+    add(14, D.CLASS3[0x05], [(0, 0x07, 0x05)], ("f_tex",), "classify tex = 14")
 
     # -- insn_len(): kind == "minmax" (class 2) ----------------------------
     C2 = 0x02
+    C2TAG = D.CLASS3[C2]
     for b2 in sorted(D.CLASS2_FOUR_BYTE):
         # Established to have NO register destination: byte[0] and byte[2] are
         # the opcode, byte[1] and byte[3] the two operands.
         add(
             4,
-            "minmax.cmp",
+            C2TAG,
             [(0, 0x07, C2), (2, 0xFF, b2)],
             OPS_SRC2,
             "CLASS2_FOUR_BYTE",
@@ -433,7 +492,7 @@ def build_rules():
         if c == C2:
             add(
                 n,
-                "minmax",
+                C2TAG,
                 [(0, 0x07, C2), (2, 0xFF, b2), (4, 0xFF, b4)],
                 OPS_DST,
                 f"FORM_LEN_B4[{c:#04x},{b2:#04x},{b4:#04x}]",
@@ -442,7 +501,7 @@ def build_rules():
         if c == C2:
             add(
                 n,
-                "minmax",
+                C2TAG,
                 [(0, 0x07, C2), (2, 0xFF, b2), (4, 0xA0, b4a)],
                 OPS_DST,
                 f"FORM_LEN[{c:#04x},{b2:#04x},{b4a:#04x}]",
@@ -450,14 +509,14 @@ def build_rules():
     for v in (2, 4, 6):
         add(
             6,
-            "minmax",
+            C2TAG,
             [(0, 0x07, C2), (2, 0x07, v)],
             OPS_DST,
             "class 2 even-low-three-bits family = 6",
         )
     add(
         10,
-        "minmax",
+        C2TAG,
         [(0, 0x07, C2), (4, 0x02, 0x02)],
         OPS_DST,
         "class 2 fallback byte[4] bit 1",
@@ -465,7 +524,7 @@ def build_rules():
     for b0bit in (0, 1):
         add(
             6 + 2 * b0bit,
-            "minmax",
+            C2TAG,
             [(0, 0x07, C2), (4, 0x03, b0bit)],
             OPS_DST,
             "class 2 fallback 6 + 2*byte[4] bit 0",
@@ -473,12 +532,13 @@ def build_rules():
 
     # -- insn_len(): kind == "unary" (class 3) -----------------------------
     C3 = 0x03
+    C3TAG = D.CLASS3[C3]
     for b2 in sorted(D.CLASS3_MOV):
-        add(4, "unary.mov", [(0, 0x07, C3), (2, 0xFF, b2)], OPS_DST, "CLASS3_MOV")
+        add(4, C3TAG, [(0, 0x07, C3), (2, 0xFF, b2)], OPS_DST, "CLASS3_MOV")
     for b2 in sorted(D.CLASS3_COPY):
         add(
             4,
-            "unary.copy",
+            C3TAG,
             [(0, 0x07, C3), (2, 0xFF, b2)],
             ("f_dst", "f_b1"),
             "CLASS3_COPY",
@@ -486,7 +546,7 @@ def build_rules():
     for b2 in sorted(D.CLASS3_FOUR_BYTE_EXACT):
         add(
             4,
-            "unary",
+            C3TAG,
             [(0, 0x07, C3), (2, 0xFF, b2)],
             ("f_dst", "f_b1"),
             "CLASS3_FOUR_BYTE_EXACT",
@@ -495,7 +555,7 @@ def build_rules():
     for v in sorted({x & m for x in D.CLASS3_FOUR_BYTE}):
         add(
             4,
-            "unary",
+            C3TAG,
             [(0, 0x07, C3), (2, m, v)],
             OPS_DST,
             "CLASS3_FOUR_BYTE via _b2set",
@@ -504,7 +564,7 @@ def build_rules():
         if c == C3:
             add(
                 n,
-                "unary",
+                C3TAG,
                 [(0, 0x07, C3), (2, 0xFF, b2), (4, 0xFF, b4)],
                 OPS_DST,
                 f"FORM_LEN_B4[{c:#04x},{b2:#04x},{b4:#04x}]",
@@ -513,7 +573,7 @@ def build_rules():
         if c == C3:
             add(
                 n,
-                "unary",
+                C3TAG,
                 [(0, 0x07, C3), (2, 0xFF, b2), (4, 0xA0, b4a)],
                 OPS_DST,
                 f"FORM_LEN[{c:#04x},{b2:#04x},{b4a:#04x}]",
@@ -526,7 +586,7 @@ def build_rules():
             if c == C3:
                 add(
                     n,
-                    "unary",
+                    C3TAG,
                     [(0, 0x07, C3), (2, 0xFF, b2 ^ flip), (4, 0xA0, b4a)],
                     OPS_DST,
                     f"FORM_LEN[{c:#04x},{b2:#04x},{b4a:#04x}] via flip {flip:#04x}",
@@ -534,7 +594,7 @@ def build_rules():
     for b4 in range(4):
         add(
             6 + 2 * (b4 & 1) + 4 * ((b4 >> 1) & 1),
-            "unary",
+            C3TAG,
             [(0, 0x07, C3), (4, 0x03, b4)],
             OPS_DST,
             "class 3 fallback 6 + 2*bit0 + 4*bit1",
@@ -546,14 +606,14 @@ def build_rules():
         if c == 0x00:
             add(
                 4,
-                "alu.zero",
+                D.CLASS3[c],
                 [(0, 0xFF, 0x00), (1, 0xFF, 0x00)],
                 OPS_NONE,
                 "byte[0]==0 and byte[1]==0",
             )
         add(
             4,
-            f"alu.{w}",
+            D.CLASS3[c],
             [(0, 0x07, c), (2, 0x9C, 0x18)],
             OPS_DST,
             "(byte[2] & 0x9c) == 0x18",
@@ -561,7 +621,7 @@ def build_rules():
         for b2, n in D.ARITH_FORM_LEN.items():
             add(
                 n,
-                f"alu.{w}",
+                D.CLASS3[c],
                 [(0, 0x07, c), (2, 0xFF, b2)],
                 OPS_DST,
                 f"ARITH_FORM_LEN[{b2:#04x}]",
@@ -569,7 +629,7 @@ def build_rules():
         for b2 in D.IMMEDIATE_FORMS:
             add(
                 6,
-                f"{D.OPCODE[b2 & 7]}.{w}.imm",
+                D.CLASS3[c],
                 [(0, 0x07, c), (2, 0xFF, b2)],
                 ("f_dst", "f_b1", "f_b3"),
                 f"IMMEDIATE_FORMS {b2:#04x}",
@@ -583,7 +643,7 @@ def build_rules():
                         n += 2
                 add(
                     n,
-                    f"{D.OPCODE[opc]}.{w}",
+                    D.CLASS3[c],
                     [(0, 0x07, c), (2, 0x07, opc), (4, 0x03, b4)],
                     OPS_ALU,
                     "byte[4] extension rule",
@@ -591,9 +651,10 @@ def build_rules():
 
     # -- insn_len(): kind == "math" (class 7) ------------------------------
     C7 = 0x07
+    C7TAG = D.CLASS3[C7]
     add(
         6,
-        "barrier",
+        C7TAG,
         [(0, 0xFF, 0x07), (1, 0xFF, 0x04), (2, 0xFF, 0x54)],
         OPS_NONE,
         "threadgroup barrier 07 04 54",
@@ -601,7 +662,7 @@ def build_rules():
     for (b2, b7), n in D.SIMD_LEN.items():
         add(
             n,
-            "simd",
+            C7TAG,
             [(0, 0x07, C7), (2, 0xFF, b2), (7, 0xFF, b7)],
             OPS_MATH,
             f"SIMD_LEN[{b2:#04x},{b7:#04x}]",
@@ -613,7 +674,7 @@ def build_rules():
         # form -- as a 12-byte math instruction.
         add(
             n,
-            "math",
+            C7TAG,
             [(0, 0x07, C7), (0, 0xF8, fam), (1, 0x0F, b1lo)],
             OPS_MATH,
             f"MATH_LEN_FAM[{fam:#04x},{b1lo:#x}]",
@@ -621,7 +682,7 @@ def build_rules():
     for (b1, b2, b4, b6), n in D.MATH_LEN_B2.items():
         add(
             n,
-            "math",
+            C7TAG,
             [(0, 0x07, C7), (1, 0xFF, b1), (2, 0xFF, b2), (4, 0xFF, b4), (6, 0xFF, b6)],
             OPS_MATH,
             "MATH_LEN_B2",
@@ -629,7 +690,7 @@ def build_rules():
     for (b1, b4, b6), n in D.MATH_LEN_B4.items():
         add(
             n,
-            "math",
+            C7TAG,
             [(0, 0x07, C7), (1, 0xFF, b1), (4, 0xFF, b4), (6, 0xFF, b6)],
             OPS_MATH,
             "MATH_LEN_B4",
@@ -637,7 +698,7 @@ def build_rules():
     for (b1, b6), n in D.MATH_LEN.items():
         add(
             n,
-            "math",
+            C7TAG,
             [(0, 0x07, C7), (1, 0xFF, b1), (6, 0xFF, b6)],
             OPS_MATH,
             f"MATH_LEN[{b1:#04x},{b6:#04x}]",
@@ -645,20 +706,469 @@ def build_rules():
     for b1 in (0x00, 0x01, 0x02, 0x11, 0x21):
         add(
             10,
-            "math",
+            C7TAG,
             [(0, 0x07, C7), (1, 0xFF, b1)],
             OPS_MATH,
             "math byte[1] fallback = 10",
         )
     add(
         8,
-        "math",
+        C7TAG,
         [(0, 0x07, C7), (1, 0xFF, 0x07)],
         OPS_MATH,
         "math byte[1] == 0x07 fallback = 8",
     )
 
     return R
+
+
+# ---------------------------------------------------------------------------
+# Mnemonics.  Asked of the decoder; never restated here.
+# ---------------------------------------------------------------------------
+# The rules above say WHERE an instruction ends.  What it is CALLED is a second
+# question, and this file used to answer it with string literals of its own --
+# which is how a Ghidra user came to read `minmax` for bytes `tools/derive`
+# calls `csel.flt.32`.  Nothing below writes an operation name.  Every mnemonic
+# is `agx_decode.Insn.mnemonic` evaluated on bytes the constructor matches, so
+# a name learned in the decoder appears here on the next regeneration with no
+# edit to this file.
+#
+# A CONSTRUCTOR IS A SET.  `Insn.mnemonic` names one encoding; a constructor
+# claims a rectangle of them, and several mnemonics can fall inside one.  Each
+# rectangle is therefore SAMPLED -- random draws inside its fixed bits, plus a
+# full 0..255 sweep of the bytes its rule showed the name to depend on -- and
+# the set of names that come back decides what is emitted:
+#
+#   one name                 emit it;
+#   several, separable       SPLIT the rectangle on the bits the name depends
+#                            on, so each piece carries one name.  The pieces
+#                            are refinements of an already-disjoint rectangle,
+#                            so they stay disjoint, and same-named neighbours
+#                            are merged straight back together;
+#   several, not separable   emit a name that is true of the WHOLE set: the
+#                            longest common prefix cut at a `.`, or, when even
+#                            that is empty, the decoder's own class label with
+#                            a `?`.  Never one member of the set chosen over
+#                            the others.
+#
+# PLACEHOLDERS.  The decoder marks a form whose operation it has not
+# established by ending the name at a `?` and listing the bytes it could not
+# read -- `math?b1=0x01,b2=0x0c`.  Those digits are encoding, not an operation:
+# put them in a mnemonic and the .sinc churns whenever an unrelated byte moves,
+# and a rectangle spanning 256 values of byte[2] has no single such name
+# anyway.  So a name is cut at its `?` -- `math?`, `unary?`, `alu4?`, `logic4?`
+# -- which is stable, is one name per family, and becomes the real mnemonic by
+# itself the moment `agx_decode.py` learns one.  The bytes are not lost: the
+# ones the placeholder names are emitted as OPERANDS, so the reader still sees
+# exactly what the decoder was looking at.  Likewise the operand text a
+# mnemonic carries -- `mov #0x1f`, `endif 3` -- is cut at the first space,
+# because SLEIGH renders operands itself out of the fields.
+_END4 = bytes((D.END, 0, 0, 0))  # a four-byte `end`
+_TAIL = bytes(MAX_BYTES)
+
+# How many sub-rectangles one split may be scored over.  A split is followed by
+# a name-aware Quine-McCluskey merge, so splitting on n bits costs far fewer
+# than 2**n constructors whenever the names repeat; this caps the SAMPLING
+# work, not the output.
+SPLIT_MAX = 256
+# How many distinct mnemonics a split may introduce.  A field that answers with
+# more names than this is not selecting an operation, it is an OPERAND being
+# rendered into the name -- `Insn.mnemonic` writes the cross-lane forms as
+# `quad_shuffle.86`, one name per lane.  Splitting on such a field would put 128
+# "mnemonics" in the grammar for one operation and multiply the constructor
+# count; the rectangle keeps the common `quad_shuffle` instead, and the lane
+# stays where it belongs, in the bytes.
+NAME_MAX = 16
+_PROBE_TRIES = 40  # random draws per rectangle
+_SPLIT_TRIES = 12  # random draws per candidate sub-rectangle while scoring
+_BACKGROUNDS = 4  # independent backgrounds for the per-rule hot-byte sweep
+
+
+def decode_one(sample):
+    """The Insn `agx_decode.decode` frames at the start of `sample`.
+
+    Prefixed with a four-byte `end` so offset 0 is not read as the entry
+    special-register preamble, and tailed with zeros so a form longer than the
+    sample still slices.
+    """
+    it = D.decode(_END4 + bytes(sample) + _TAIL, 0)
+    next(it)
+    return next(it)
+
+
+# `stem` and `payload_bytes` live in tools/derive/grammar_names.py, beside the
+# check that the shipped grammar still agrees with the decoder.  One definition
+# of the rule, imported by both, so the generator and the guard cannot drift
+# apart about what a mnemonic is even in principle.
+def name_and_payload(sample, n):
+    """(stem, payload text) for one sample, or (None, None) if it disagrees."""
+    try:
+        ins = decode_one(sample)
+        if len(ins.raw) != n:
+            return None, None
+        m = ins.mnemonic
+    except Exception:
+        return None, None
+    q = (m or "").find("?")
+    return stem(m, ins.kind), (m[q:] if q >= 0 else "")
+
+
+def payload_probe(mask, val, n, rng, rounds=2, tries=3):
+    """Bytes a placeholder's payload moves with, found by mutating each one.
+
+    `payload_bytes` reads the `b<N>=` keys the decoder writes, which covers
+    `math?b1=..,b6=..` but not `alu4?op=N`, `get_sr?sel=..` or `round?sel=..`,
+    where the key names a derived field rather than a byte offset.  Mutating a
+    byte and watching the payload text move finds those without this file
+    having to know what `op` or `sel` is read from -- and finds a key the
+    decoder has not invented yet.
+    """
+    out = set()
+    for _ in range(rounds):
+        b = draw(mask, val, rng)
+        s0, p0 = name_and_payload(b, n)
+        if s0 is None or not p0:
+            continue
+        for byte in range(n):
+            m = (mask >> (byte * 8)) & 0xFF
+            if byte in out or m == 0xFF:
+                continue
+            c = bytearray(b)
+            for _t in range(tries):
+                c[byte] = (rng.randrange(256) & ~m) | (b[byte] & m)
+                s1, p1 = name_and_payload(c, n)
+                if s1 == s0 and p1 != p0:
+                    out.add(byte)
+                    break
+    return out
+
+
+def draw(mask, val, rng):
+    """A 16-byte sample inside the rectangle (mask, val)."""
+    b = bytearray(rng.randrange(256) for _ in range(MAX_BYTES))
+    for i in range(MAX_BYTES):
+        m = (mask >> (i * 8)) & 0xFF
+        if m:
+            b[i] = (b[i] & ~m) | ((val >> (i * 8)) & m)
+    return b
+
+
+class Obs:
+    """What the decoder says inside one rectangle."""
+
+    __slots__ = ("stems", "kinds", "pbytes", "hits", "misses")
+
+    def __init__(self):
+        self.stems, self.kinds, self.pbytes = set(), set(), set()
+        self.hits = self.misses = 0
+
+    def feed(self, sample, n):
+        try:
+            ins = decode_one(sample)
+        except Exception:
+            self.misses += 1
+            return None
+        if ins.kind:
+            self.kinds.add(ins.kind)
+        if len(ins.raw) != n:
+            # The decoder frames these bytes at another length, so this draw is
+            # not an encoding the constructor and the decoder agree about.  A
+            # rectangle that is ALL like this is one of the "approximated" or
+            # "cannot express" rectangles --report lists.
+            self.misses += 1
+            return None
+        try:
+            m = ins.mnemonic
+        except Exception:
+            self.misses += 1
+            return None
+        self.hits += 1
+        s = stem(m, ins.kind)
+        self.stems.add(s)
+        self.pbytes |= payload_bytes(m)
+        return s
+
+    def absorb(self, other):
+        self.stems |= other.stems
+        self.kinds |= other.kinds
+        self.pbytes |= other.pbytes
+
+    def name(self):
+        """One mnemonic true of everything in the rectangle."""
+        fallback = "?"
+        for k in sorted(self.kinds):
+            fallback = f"{k}?"
+            break
+        st = sorted(self.stems)
+        if not st:
+            return fallback
+        if len(st) == 1:
+            return st[0]
+        lcp = os.path.commonprefix(st)
+        if lcp in self.stems:
+            # Every other name extends one the decoder itself gives, so that
+            # one is true of all of them -- `get_sr` under `get_sr?`.
+            return lcp
+        if lcp + "?" in self.stems:
+            # The decoder's own marked-unknown form of exactly this family is
+            # in the set, and it is true of the named members too: `barrier?`
+            # over `barrier.threadgroup` says a barrier whose parameters this
+            # rectangle does not pin, which is the fact.
+            return lcp + "?"
+        # Cut at a `.` only.  `csel.` covers `csel.flt` and `csel.ugt`, but
+        # `simd_shuffle_` does not cover `simd_shuffle_up` and
+        # `simd_shuffle_down` with anything a reader would not take for the
+        # distinct operation `simd_shuffle`.
+        cut = lcp.rfind(".")
+        return lcp[:cut] if cut > 0 else fallback
+
+
+def hot_bytes(rule, rng):
+    """Bytes whose value moves the mnemonic, found by sweeping each one.
+
+    Computed once per rule and reused by every rectangle the rule produces: the
+    rectangles differ from the rule only by extra fixed bits, so a byte that
+    cannot move the name inside the rule cannot move it inside a subset either.
+    """
+    hot = set()
+    bases = []
+    for _ in range(_BACKGROUNDS):
+        b = draw(rule.mask, rule.val, rng)
+        o = Obs()
+        s = o.feed(b, rule.n)
+        if s is not None:
+            bases.append((b, s))
+    for byte in range(rule.n):
+        m = (rule.mask >> (byte * 8)) & 0xFF
+        if m == 0xFF:
+            continue
+        for b, s0 in bases:
+            c = bytearray(b)
+            base = b[byte] & m
+            o = Obs()
+            for v in range(256):
+                c[byte] = (v & ~m) | base
+                if o.feed(c, rule.n) not in (None, s0):
+                    hot.add(byte)
+                    break
+            if byte in hot:
+                break
+    return hot
+
+
+def observe(mask, val, n, hot, rng, tries, sweep=True):
+    """Sample a rectangle: random draws, plus a sweep of each hot byte."""
+    o = Obs()
+    for _ in range(tries):
+        o.feed(draw(mask, val, rng), n)
+    if sweep:
+        for byte in sorted(hot):
+            m = (mask >> (byte * 8)) & 0xFF
+            if m == 0xFF or byte >= n:
+                continue
+            b = draw(mask, val, rng)
+            base = (val >> (byte * 8)) & m
+            for v in range(256):
+                b[byte] = (v & ~m) | base
+                o.feed(b, n)
+    return o
+
+
+def relevant_bits(mask, val, n, hot, rng):
+    """{hot byte: [bit-set, ...]} -- the ways one byte may be split.
+
+    Two granularities, because the decoder reads its bytes both ways and only
+    one of them fits under SPLIT_MAX at a time:
+
+      the bits a single flip moves the name over -- the narrow set.  The
+        cross-lane forms take their mode from three scattered bits of byte[1]
+        and their lane from all of byte[6]; splitting byte[1] three bits wide
+        leaves room to split byte[0]'s family beside it, and eight bits wide
+        does not.
+      every free bit of the byte -- the wide set.  `Insn.mnemonic` also tests
+        whole bytes against whole table keys, and byte[2] == 0x05 is the
+        condition-combine form where byte[2] & 7 == 5 is not, so the narrow
+        set can split a rectangle in the wrong place and lose the name.
+    """
+    bases = []
+    for _ in range(_BACKGROUNDS):
+        b = draw(mask, val, rng)
+        o = Obs()
+        s = o.feed(b, n)
+        if s is not None:
+            bases.append((b, s))
+    out = {}
+    for byte in sorted(hot):
+        m = (mask >> (byte * 8)) & 0xFF
+        if m == 0xFF or byte >= n:
+            continue
+        free = [i for i in range(8) if not (m >> i) & 1]
+        found = []
+        for i in free:
+            for b, s0 in bases:
+                c = bytearray(b)
+                c[byte] ^= 1 << i
+                o = Obs()
+                if o.feed(c, n) not in (None, s0):
+                    found.append(i)
+                    break
+        out[byte] = [found, free] if found and found != free else [free]
+    return out
+
+
+def _pin(mask, val, byte, bits, code):
+    for j, i in enumerate(bits):
+        g = byte * 8 + i
+        mask |= 1 << g
+        val = (val & ~(1 << g)) | (((code >> j) & 1) << g)
+    return mask, val
+
+
+def _rectangles(mask, val, choice):
+    """Every refinement of (mask, val) that pins the chosen bits."""
+    out = [(mask, val)]
+    for byte, bits in choice:
+        out = [
+            _pin(m, v, byte, bits, code)
+            for m, v in out
+            for code in range(1 << len(bits))
+        ]
+    return out
+
+
+def _subsets(seq, k):
+    if k == 0:
+        yield ()
+        return
+    for i in range(len(seq) - k + 1):
+        for rest in _subsets(seq[i + 1 :], k - 1):
+            yield (seq[i],) + rest
+
+
+def split_choice(piece, rel, hot, rng):
+    """Which bits to split on: the option that names the most of the space.
+
+    Candidates are the subsets of the relevant BYTES whose value space fits
+    under SPLIT_MAX.  Each is scored by the share of its sub-rectangles that
+    come out with a name the decoder actually gives rather than a `?` marked
+    unknown, then by how many distinct names it separates.  Doing nothing is
+    the baseline, so a split that names nothing extra is not taken.
+    """
+    order = sorted(rel)
+    best = None
+    for k in range(1, len(order) + 1):
+        for combo in _subsets(order, k):
+            for choice in _choices([(b, rel[b]) for b in combo]):
+                span = 1
+                for _b, bits in choice:
+                    span <<= len(bits)
+                if span > SPLIT_MAX:
+                    continue
+                rects = _rectangles(piece.mask, piece.val, choice)
+                names = [
+                    observe(m, v, piece.n, hot, rng, _SPLIT_TRIES, sweep=False)
+                    for m, v in rects
+                ]
+                distinct = {o.name() for o in names}
+                if len(distinct) > NAME_MAX:
+                    continue
+                spec = sum(1 for o in names if not o.name().endswith("?"))
+                score = (spec / len(names), len(distinct), -span)
+                if spec and (best is None or score > best[0]):
+                    best = (score, choice, rects)
+    return (best[1], best[2]) if best else None
+
+
+def _choices(items):
+    """One bit-set per byte: the cartesian product of each byte's options."""
+    if not items:
+        yield []
+        return
+    (byte, options), rest = items[0], items[1:]
+    for tail in _choices(rest):
+        for bits in options:
+            yield [(byte, bits)] + tail
+
+
+def op_bits(name):
+    """Global bit mask of an operand field."""
+    if name in OPERAND_FIELDS:
+        b, lo, hi, _ = OPERAND_FIELDS[name]
+        return fbits(b, lo, hi)
+    w, lo, hi, _ = WORD_OPERAND_FIELDS[name]
+    return ((1 << (hi - lo + 1)) - 1) << (w * 16 + lo)
+
+
+def name_pieces(pieces, seed=20240917):
+    """Give every rectangle a mnemonic, splitting it where one will not do."""
+    rng = random.Random(seed)
+    hot, stats, out = {}, Counter(), []
+    for p in pieces:
+        if id(p.rule) not in hot:
+            hot[id(p.rule)] = hot_bytes(p.rule, rng)
+    for p in pieces:
+        h = hot[id(p.rule)]
+        o = observe(p.mask, p.val, p.n, h, rng, _PROBE_TRIES)
+        if o.hits == 0:
+            stats["rectangles with no agreeing encoding"] += 1
+        if len(o.stems) <= 1:
+            stats["one mnemonic"] += 1
+            out.append(_finish(p, p.mask, p.val, o, rng=rng))
+            continue
+        rel = relevant_bits(p.mask, p.val, p.n, h, rng)
+        chosen = split_choice(p, rel, h, rng) if rel else None
+        if chosen is None:
+            stats["several mnemonics, generic name"] += 1
+            stats[f"  generic {o.name()}"] += 1
+            out.append(_finish(p, p.mask, p.val, o, rng=rng))
+            continue
+        choice, rects = chosen
+        stats["several mnemonics, split"] += 1
+        stats["  sub-rectangles before merge"] += len(rects)
+        pinned = 0
+        for byte, bits in choice:
+            for i in bits:
+                pinned |= 1 << (byte * 8 + i)
+        # An operand whose every bit the split now pins is the name: the
+        # atomic-op field under `atomic.add` says `add` a second time.
+        drop = tuple(f for f in p.ops if op_bits(f) and not (op_bits(f) & ~pinned))
+        nsub = len(rects)
+        for m, v in rects:
+            so = observe(
+                m, v, p.n, h, rng, max(_SPLIT_TRIES, 2048 // nsub), sweep=nsub <= 32
+            )
+            if not so.stems:
+                so.absorb(o)  # nothing decodes here; inherit the parent's set
+            if len(so.stems) > 1:
+                stats["  sub-rectangles still carrying several"] += 1
+            out.append(_finish(p, m, v, so, drop, split=True, rng=rng))
+    for p in out:
+        stats[f"mnemonic {p.mn}"] += 1
+    return out, stats
+
+
+def _finish(piece, mask, val, obs, drop=(), split=False, rng=None):
+    """One named rectangle, with a placeholder's own bytes added as operands.
+
+    Only the bytes the pattern leaves FREE: an operand is there to show what
+    the constructor does not already say.  Where the pattern pins the byte the
+    value is a constant of the pattern, printed in the .sinc beside the
+    mnemonic and sitting in the listing's byte column either way, and an
+    operand repeating it would cost a field on every one of some sixteen
+    thousand `math?` constructors to say nothing new.
+    """
+    name = obs.name()
+    ops = tuple(o for o in piece.ops if o not in drop)
+    if name.endswith("?"):
+        pb = obs.pbytes | payload_probe(mask, val, piece.n, rng)
+        for b in sorted(pb):
+            f = f"f_b{b}"
+            if b >= piece.n or f not in OPERAND_FIELDS or f in ops:
+                continue
+            if ((mask >> (b * 8)) & 0xFF) == 0xFF:
+                continue
+            ops += (f,)
+    return Piece(piece.rule, mask, val, name, ops, split)
 
 
 # ---------------------------------------------------------------------------
@@ -685,6 +1195,11 @@ WORD_OPERAND_FIELDS = {
     "f_atm_dev": (6, 1, 4, "atm"),
     "f_atm_tg": (5, 6, 9, "atm"),
 }
+# One whole-byte field per byte position, for the bytes a placeholder mnemonic
+# names: `math?b1=..,b6=..` becomes the mnemonic `math?` with byte 1 and byte 6
+# as operands, so cutting the raw values out of the name does not hide them.
+for _b in range(MAX_BYTES):
+    OPERAND_FIELDS.setdefault(f"f_b{_b}", (_b, 0, 7, None))
 
 
 def name_table(kind):
@@ -776,14 +1291,14 @@ def emit(pieces):
 
     ctors = []
     for p in pieces:
-        if p.rule.mn == "br" and bit_bytes(p.mask) <= {0, 1, 2} and p.n == 10:
+        if p.rule.tag == "br" and bit_bytes(p.mask) <= {0, 1, 2} and p.n == 10:
             f = mask_fields(p.mask, p.val)
             w0 = " & ".join(
                 f"{fname(b, lo, hi)}=0x{v:x}" for b, lo, hi, v in f if b < 2
             )
             b2v = [v for b, lo, hi, v in f if b == 2]
             ctors.append(
-                f":br brdest is {w0} ; br_b2=0x{b2v[0]:x} ; brdest ; br_b9 "
+                f":{p.mn} brdest is {w0} ; br_b2=0x{b2v[0]:x} ; brdest ; br_b9 "
                 f"{{ goto brdest; }}"
             )
             continue
@@ -792,7 +1307,7 @@ def emit(pieces):
         for b, lo, hi, v in mask_fields(p.mask, p.val):
             terms[b // 2].append(f"{fname(b, lo, hi)}=0x{v:x}")
         ops = []
-        for o in p.rule.ops:
+        for o in p.ops:
             if o in OPERAND_FIELDS:
                 w = OPERAND_FIELDS[o][0] // 2
                 if OPERAND_FIELDS[o][0] >= p.n:
@@ -807,7 +1322,7 @@ def emit(pieces):
         for w in range(nwords):
             parts.append(" & ".join(terms[w]) if terms.get(w) else f"wf{w}")
         pat = " ; ".join(parts)
-        disp = p.rule.mn + (" " + ", ".join(ops) if ops else "")
+        disp = p.mn + (" " + ", ".join(ops) if ops else "")
         ctors.append(f":{disp} is {pat} {{ agx_op(); }}")
     return "\n".join(lines), ctors
 
@@ -850,6 +1365,20 @@ HEADER = """# ==================================================================
 # the p-code is one opaque op.  No semantics are claimed.  The one exception is
 # the branch: byte[3..8] is a signed byte displacement from the branch's own
 # first byte, so `br` exports a real target and emits a goto.
+#
+# WHERE THE NAMES COME FROM.  Every mnemonic below is agx_decode.Insn.mnemonic
+# evaluated on bytes the constructor matches, cut at the first space (operand
+# text SLEIGH renders itself) and at the first `?` (raw bytes the decoder could
+# not read).  A constructor claims a SET of encodings, so where several names
+# fall inside one it is split until each piece carries one, or -- where the
+# discriminating field is too wide to split on, or is plainly an operand rather
+# than an opcode -- given a name true of the whole set: a common prefix cut at
+# a `.`, the decoder's own `family?` marker, or the class label with a `?`.
+# Never one member of the set chosen over the others.  A trailing `?` is the
+# decoder saying the operation is not established, and it is left standing:
+# an honest `math?` beats a plausible invented name.  The bytes such a name
+# would have carried are emitted as operands instead, wherever the constructor
+# does not already pin them.
 #
 # WHAT COULD NOT BE EXPRESSED (run the generator with --report for the list):
 #   * A constructor cannot test a byte beyond its own length.  The derived
@@ -919,7 +1448,13 @@ def main():
             report = True
     rules = build_rules()
     pieces = resolve(rules)
-    fields, ctors = emit(pieces)
+    named, stats = name_pieces(pieces)
+    named = dedup(reresolve(named, rules))
+    # A second Quine-McCluskey pass, this time keyed on the mnemonic and the
+    # operand list as well as the rule, so a split that gave two neighbouring
+    # rectangles the same name collapses straight back into one constructor.
+    named = merge(named, key=lambda p: (id(p.rule), p.mn, p.ops))
+    fields, ctors = emit(named)
     head = (
         HEADER.replace("%R%", regblock("r", 128))
         .replace("%U%", regblock("u", 64))
@@ -930,11 +1465,22 @@ def main():
         with open(out_path, "w") as f:
             f.write(text.rstrip("\n") + "\n")
         sys.stderr.write(
-            f"wrote {out_path}: {len(rules)} rules -> {len(ctors)} constructors\n"
+            f"wrote {out_path}: {len(rules)} rules -> {len(pieces)} rectangles "
+            f"-> {len(ctors)} constructors\n"
         )
     else:
         sys.stdout.write(text)
     if report:
+        sys.stderr.write("\n--- mnemonics (asked of agx_decode.Insn.mnemonic) ---\n")
+        for k, v in sorted(stats.items()):
+            if not k.startswith("mnemonic "):
+                sys.stderr.write(f"  {k}: {v}\n")
+        sys.stderr.write("\n--- mnemonics emitted ---\n")
+        for k, v in sorted(
+            ((k[9:], v) for k, v in stats.items() if k.startswith("mnemonic ")),
+            key=lambda kv: (-kv[1], kv[0]),
+        ):
+            sys.stderr.write(f"  {v:6d}  {k}\n")
         seen = set()
         sys.stderr.write("\n--- generator notes ---\n")
         for nt in NOTES:
