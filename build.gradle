@@ -32,3 +32,50 @@ if (ghidraInstallDir) {
 else {
     throw new GradleException("GHIDRA_INSTALL_DIR is not defined!")
 }
+
+// WHAT SHIPS, and why this list exists.
+//
+// Ghidra's stock buildExtension task zips the module directory with only its
+// own excludes -- build, dist, src, .gradle and a handful of IDE files. Every
+// other file sitting in the working tree goes into the distributable, so the
+// contents depended on what the last local command happened to leave behind.
+// A zip built here carried local tool files, .pytest_cache and
+// a stale .sla left over from a validation run. A clean CI checkout would not
+// have carried the first two, which is luck rather than design: the release
+// is built by whoever runs gradle.
+//
+// So this is a deny list, not an allow list. An allow list would silently drop
+// a file Ghidra needs the day someone adds one; a deny list fails in the safe
+// direction, and anything genuinely required keeps shipping by default.
+buildExtension {
+    // Local and personal. Never distribute.
+    exclude 'CLAUDE.md'
+    exclude '.claude/**'
+
+    // Development tooling: the derivation harness, its probes, the test
+    // corpus and the CI configuration. None of it is read at runtime, and
+    // test/kernels alone is several hundred kilobytes of shader binaries.
+    exclude 'tests/**'
+    exclude 'tools/**'
+    exclude 'scripts/**'
+    exclude 'test/**'
+    exclude 'derived/**'
+    exclude '.github/**'
+    exclude '.pre-commit-config.yaml'
+    exclude '.mailmap'
+    exclude '.gitignore'
+    exclude '.gitattributes'
+
+    // Caches, which are machine state rather than content.
+    exclude '.pytest_cache/**'
+    exclude '.ruff_cache/**'
+    exclude '**/__pycache__/**'
+    exclude '**/*.pyc'
+
+    // Compiled grammars. These are build output of the .slaspec files beside
+    // them, they are gitignored, and one left over from a local sleigh run is
+    // not necessarily built from the .sinc being shipped -- a stale .sla that
+    // silently disagrees with its source is worse than none. Ghidra compiles
+    // the .slaspec on first use.
+    exclude 'data/languages/*.sla'
+}

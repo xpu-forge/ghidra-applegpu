@@ -15,20 +15,32 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        ghidra-version: ['11.3']
+        # Kept identical to build.yml on purpose. This job used to build
+        # against 11.3 on JDK 17 while CI tested 12.1.3 on JDK 21, so a release
+        # was produced against a Ghidra the test suite had never run on.
+        ghidra-version: ['12.1.3']
+        ghidra-build: ['20260817']
+        java-version: ['21']
 
     steps:
     - uses: actions/checkout@v4
 
-    - name: Set up JDK 17
+    - name: Set up JDK ${{ matrix.java-version }}
       uses: actions/setup-java@v4
       with:
-        java-version: '17'
+        java-version: ${{ matrix.java-version }}
         distribution: 'temurin'
 
     - name: Download Ghidra ${{ matrix.ghidra-version }}
       run: |
-        wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${{ matrix.ghidra-version }}_build/ghidra_${{ matrix.ghidra-version }}_PUBLIC.zip" -O ghidra.zip
+        # Release assets carry a build-date suffix. Without it this URL 404s,
+        # and `wget -q -O` still creates the output file, so the failure only
+        # surfaced as a confusing unzip error two lines later. This workflow
+        # carried the un-suffixed URL after build.yml was fixed, which meant
+        # tagging a release could not succeed at all.
+        set -euo pipefail
+        URL="https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${{ matrix.ghidra-version }}_build/ghidra_${{ matrix.ghidra-version }}_PUBLIC_${{ matrix.ghidra-build }}.zip"
+        wget -q --show-progress "$URL" -O ghidra.zip
         unzip -q ghidra.zip
         echo "GHIDRA_INSTALL_DIR=$(pwd)/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
 
