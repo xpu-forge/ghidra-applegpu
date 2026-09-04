@@ -108,7 +108,7 @@ MISREAD_ALL = {("alu", 0): 4, ("alu", 1): 2, ("alu", 3): 15}
 # They are raised to the measurement rather than left slack, so a later loss
 # lands here. The totals are unchanged: a 16-bit class-3 refusal was tried,
 # moved them, and was reverted -- see the note in agx_decode.Insn.srcs.
-BITS_REAL = (13776, 32400)
+BITS_REAL = (13814, 32400)
 # Lowered from 141328 for the same reason as BITS_REAL above: the class-2
 # byte[4] claim was retracted, not lost. See that comment.
 # Lowered again on 2026-09-03, and again for a reason rather than to make a
@@ -119,7 +119,7 @@ BITS_REAL = (13776, 32400)
 # per-instruction figure went UP (alu 67.2% -> 67.4%), which is the number
 # that reflects understanding; the absolute count fell because the decoder
 # stopped answering questions it cannot answer.
-BITS_ALL = (148827, 470736)
+BITS_ALL = (148871, 470736)
 
 
 @pytest.fixture(scope="module")

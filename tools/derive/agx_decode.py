@@ -2190,6 +2190,52 @@ def _immediate(field):
 # and the thirteen M4 binaries, every opcode-4/5/6 instruction of six bytes or
 # more lands on one of them, and the size-5 witnesses have byte[4] of the tail
 # zero 15 times out of 15.
+def src1_is_literal(raw):
+    """Whether a class-0/1 form's SECOND operand, byte[3], is a literal.
+
+    The modifier tail's byte [0] bit 1 is the marker the comment above records
+    as "an observation and not decoded". Decoded now, but only in combination
+    with byte[3] bit 7, because the bit ALONE is refuted.
+
+    The refutation, by the test that actually discriminates -- move the
+    register allocation and see whether the field follows. Sweeping live
+    values from two to seven across `(a+b+..) / (b|1)`, the tail bit is set
+    every time and byte[3] runs 0x0c, 0x10, 0x14, 0x18, 0x1c, 0x20, exactly
+    tracking the rising allocation. That is a REGISTER, and excluding it on
+    the tail bit alone would have thrown away a correct operand on every
+    integer division. The same sweep over `sign(a+b+..)` holds byte[3] at 0x81
+    while the allocation moves the same distance: that is a literal.
+
+    byte[3] bit 7 is what separates them, and only in the presence of the tail
+    bit -- on its own it is the live-after flag on an ordinary register. Over
+    the 534-shader corpus the pair selects five instructions, `saturate`,
+    `sign` and `fabs`, which is the same family the tail comment names, and it
+    selects nothing at all in the thirteen real binaries.
+
+    Reading those five as registers named register 0x00, which nearly every
+    stream writes, so they scored as VALID operands while being a false claim
+    about a literal. That is the aliasing this repo keeps having to correct
+    for, and it is why the invariance sweep rather than the "names something
+    written" rate is what settles it.
+
+    THE OTHER OPERAND HAS THE SAME PROBLEM AND IS NOT FIXED HERE. In the same
+    division sweep byte[1] holds 0x0d unchanged while byte[3] climbs 0x0c to
+    0x20, so on that form byte[1] is the literal and byte[3] the register --
+    the reverse of the saturate family. `_immediate` misses it because 0x0d
+    has neither top bit set, and the decoder reports both fields as register
+    0x0c, which is why `a / (b|1)` still shows a duplicate source. No marker
+    for byte[1] is established: bit 7 cannot serve there, since `a * 0.5f`
+    carries its literal as 0xa1 with bit 7 set while an ordinary live-after
+    register looks the same.
+    """
+    if len(raw) < 4 or not (raw[3] & 0x80):
+        return False
+    tail = alu_tail(raw)
+    if tail is None or tail[0] >= len(raw):
+        return False
+    return bool(raw[tail[0]] & 0x02)
+
+
 def alu_tail(raw):
     """(start, size) of the modifier tail, or None if the form has none.
 
@@ -3527,7 +3573,14 @@ class Insn:
                 (b, 0) for b in (self.raw[1], self.raw[3]) if not _immediate(b)
             ], True
         e0, e1 = self.src_ext
-        fields = [(self.raw[1], e0), (self.raw[3], e1)]
+        fields = [(self.raw[1], e0)]
+        if not src1_is_literal(self.raw):
+            # byte[3] holds a literal on the unary-with-constant family --
+            # saturate, sign, fabs -- and reading it as a register named
+            # register 0x00. See src1_is_literal for the sweep that separates
+            # that from the integer division, where byte[3] IS a register and
+            # the tail bit is set just the same.
+            fields.append((self.raw[3], e1))
         if (
             self.raw[2] == 0x10
             and (self.raw[4] & 0x02)
