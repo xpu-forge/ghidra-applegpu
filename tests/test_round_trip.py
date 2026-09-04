@@ -369,3 +369,79 @@ def test_the_failure_listing_is_populated(everything):
     assert ignored > 0
     for kind in ("load", "store", "math", "minmax", "unary"):
         assert everything.unclaimed[kind], f"{kind} reports no ignored fields"
+
+
+# ---------------------------------------------------------------------------
+# The class-7 width marker, checked against Apple's own bytes.
+# ---------------------------------------------------------------------------
+
+# Each row is (operation, the f32 encoding, the f16 encoding), both taken from
+# a single-instruction body the Metal compiler produced. They differ in
+# byte[6..7] -- b0 40 against ac 60 -- and in nothing that selects the
+# operation, which is what MATH_UNARY_WIDTH claims.
+WIDTH_PAIRS = (
+    ("rint", "2f0056000200b0400000", "2f0056020204ac600000"),
+    ("floor", "2f0056000200b0400200", "2f0056020204ac600200"),
+    ("ceil", "2f0056000200b0400400", "2f0056020204ac600400"),
+    ("trunc", "2f0056000200b0400600", "2f0056020204ac600600"),
+    ("rsqrt", "af0156000200b0400000", "af0156020204ac600000"),
+    ("exp2", "af0256000200b0400000", "af0256020204ac600000"),
+    ("log2", "2f0256000200b0400000", "2f0256020204ac600000"),
+)
+
+
+def _encoded(hexstr):
+    raw = bytes.fromhex(hexstr)
+    insn = list(agx_decode.decode(raw, start=0))[0]
+    enc = agx_encode.encode_partial(insn)
+    placed = sum(bin(k).count("1") for k in enc.known)
+    data = bytes(enc.data)
+    misread = sum(
+        bin((data[i] ^ raw[i]) & enc.known[i]).count("1") for i in range(len(raw))
+    )
+    return insn.mnemonic, insn.math_unary_width, placed, misread
+
+
+@pytest.mark.parametrize("op,f32,f16", WIDTH_PAIRS)
+def test_half_and_float_are_the_same_instruction_twice(op, f32, f16):
+    """Needs no toolchain: the bytes are compiler output, recorded above.
+
+    The claim under test is not "the decoder emits a name". It is that the
+    two encodings are one operation at two widths, and the way to fail that
+    honestly is to encode BOTH and see whether the modelled bits agree. If
+    byte[6..7] were part of the operation rather than a width marker, the half
+    form would carry fewer placed bits than its float twin -- the encoder
+    would have no rule for it -- or the bits it did place would come back
+    wrong against Apple's output.
+    """
+    n32, w32, placed32, mis32 = _encoded(f32)
+    n16, w16, placed16, mis16 = _encoded(f16)
+
+    assert (w32, w16) == ("f32", "f16")
+    assert n32 == op, f"f32 form is named {n32!r}, expected {op!r}"
+    assert n16 == f"{op}.f16", f"f16 form is named {n16!r}, expected {op}.f16"
+
+    # Symmetry: the same rule reaches both, so it places the same bits.
+    assert placed32 == placed16, (
+        f"{op}: the encoder places {placed32} bits at f32 and {placed16} at "
+        "f16. One width is modelled better than the other, so byte[6..7] is "
+        "not being treated as a pure width marker."
+    )
+    # And every bit it claims is Apple's.
+    assert (mis32, mis16) == (0, 0), (
+        f"{op}: the encoder claimed a bit that comes back different -- "
+        f"{mis32} wrong at f32, {mis16} at f16"
+    )
+
+
+def test_the_unnamed_reciprocal_stays_unnamed():
+    """1.0/a shares byte[6] with the marker and is deliberately excluded.
+
+    Its byte[6..7] is 10 48 at float and 10 46 at half: byte[6] agrees with
+    neither marker and byte[7] disagrees between the widths, so it is a
+    different sub-form. Pinned because widening MATH_UNARY_WIDTH to admit it
+    is the obvious next move and the evidence does not support it.
+    """
+    name, width, _placed, _mis = _encoded("af005600020010482000")
+    assert width is None
+    assert "?" in name, f"the reciprocal is named {name!r} on evidence it lacks"
