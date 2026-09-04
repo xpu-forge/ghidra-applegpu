@@ -1216,6 +1216,33 @@ OPCODE = {4: "fadd", 5: "fmul", 6: "fma"}
 # byte[8]=0x02, the floor, followed by a subtract.
 ROUND_MODE = {0x00: "rint", 0x02: "floor", 0x04: "ceil", 0x06: "trunc"}
 
+# byte[6..7] of a class-7 unary form is a WIDTH marker, not part of the
+# operation. The float group was named first and the half group looked like a
+# different sub-form; they are the same seven operations twice.
+#
+# Every line below is a single-instruction body, and the two columns differ in
+# nothing but byte[6..7] -- same byte[0] bit 7, same byte[1], same byte[8]:
+#
+#                    float (b0 40)              half (ac 60)
+#   rint      2f 00 56 00 02 00 b0 40 00 00   2f 00 56 02 02 04 ac 60 00 00
+#   floor     2f 00 56 00 02 00 b0 40 02 00   2f 00 56 02 02 04 ac 60 02 00
+#   ceil      2f 00 56 00 02 00 b0 40 04 00   2f 00 56 02 02 04 ac 60 04 00
+#   trunc     2f 00 56 00 02 00 b0 40 06 00   2f 00 56 02 02 04 ac 60 06 00
+#   rsqrt     af 01 56 00 02 00 b0 40 00 00   af 01 56 02 02 04 ac 60 00 00
+#   exp2      af 02 56 00 02 00 b0 40 00 00   af 02 56 02 02 04 ac 60 00 00
+#   log2      2f 02 56 00 02 00 b0 40 00 00   2f 02 56 02 02 04 ac 60 00 00
+#
+# Seven operations, one width apart each, and the operation selector is
+# identical down the pair. A second sweep that reaches these forms through a
+# different expression shape moves byte[2] from 0x56 to 0x54 and leaves
+# byte[6..7] alone, so the marker does not track the operand flags byte.
+#
+# `1.0/a` is NOT in this table. It is af 00 56 00 02 00 10 48 20 00 at float
+# and af 00 56 02 02 04 10 46 30 00 at half: byte[6] agrees at 0x10 but
+# byte[7] does not, so whatever distinguishes those two is not the marker
+# below and the form stays unnamed rather than borrowing this one's rule.
+MATH_UNARY_WIDTH = {b"\xb0\x40": "f32", b"\xac\x60": "f16"}
+
 
 # ---------------------------------------------------------------------------
 # Control flow: the execution mask, and one branch form.
@@ -1980,6 +2007,34 @@ def _immediate(field):
     inconsistent.
 
     Bit 7 alone cannot be the marker: it is the live-after flag on a register.
+
+    THIS RULE IS INCOMPLETE, and the gap is measured rather than suspected.
+    The compact literal is a minifloat whose whole payload is byte[1], swept
+    over `a[idx] * K` one build per constant:
+
+        0.125 89   0.25 91   0.5 a1   0.75 a9   1.5 b9   2.0 c1   2.5 c5
+        3.0   c9   3.25 cb   4.0 d1   6.0 d9    8.0 e1   16.0 f1
+
+    Bit 7 is set on every one of them, but bits 7 AND 6 only from 2.0 upward,
+    so the five below it -- 0x89, 0x91, 0xa1, 0xa9, 0xb9 -- are read as
+    registers 0x08, 0x10, 0x20, 0x28 and 0x38. `a[idx] * 0.5f` in a two-buffer
+    shader reports a source of register 0x20, which that shader does not have.
+
+    WHAT IT IS NOT. byte[4] bit 7 looked like the marker: it is set on every
+    literal build above and clear on the register build `a[idx] * w[idx]`,
+    including on the pair whose byte[2] AGREES (`a * -0.5f` and `a * w[idx]`
+    are both byte[2] 0x1d and differ there only in byte[4] bit 7). It is
+    refuted two-sidedly. Over the shader corpus byte[4] bit 7 is set on 104
+    class-0/1 instructions whose byte[1] names a register the stream WROTE,
+    104 of 104; on the real binaries, 25 of 30. Adopting it would discard
+    those to recover five. Scoped by byte[2] the picture does not improve --
+    the scopes where every byte[1] is unwritten hold 1, 2, 1 and 1 witnesses,
+    and byte[2] 0x1d with the bit set does not occur in either corpus at all,
+    which is precisely the combination the probe needs.
+
+    So a literal below 2.0 is still read as a register here. The five encodings
+    are recorded so the next attempt starts from the format rather than from
+    the symptom, and no marker is claimed.
     """
     return (field & 0xC0) == 0xC0
 
@@ -2600,17 +2655,37 @@ class Insn:
             # Metal builtin that produced it, so they are observations rather
             # than invented mnemonics.
             fam = (bool(self.raw[0] & 0x80), self.raw[1])
-            if self.raw[6:8] != b"\xb0\x40":
-                # 1.0f/a is af 00 56 00 02 00 10 48 20 00 -- byte[6..7] differ,
-                # so it is a different sub-form and is not named here.
+            w = MATH_UNARY_WIDTH.get(bytes(self.raw[6:8]))
+            if w is None:
+                # A byte[6..7] outside the width marker is a different
+                # sub-form -- `1.0/a` is one -- and is not named here.
                 return f"math?b1={self.raw[1]:#04x},b6={self.raw[6]:#04x}"
+            # f32 keeps the bare name it has always reported, so the half
+            # forms ADD names rather than renaming anything.
+            #
+            # The suffix is free in the grammar, which is worth stating because
+            # the opposite looks true. Pinning a rectangle to one width means
+            # pinning byte[6] AND byte[7] -- 16 bits, far past the generator's
+            # split budget -- so this whole family renders as the generic
+            # `math?` there. It already did before the half forms were named:
+            # 18 float instructions in the shader corpus were generalised at
+            # the commit before this one, for exactly this reason. So the
+            # suffix costs no exact grammar name that was not already lost,
+            # and `math?` remains an honest generalisation of every name here.
+            sfx = "" if w == "f32" else f".{w}"
             if fam == (False, 0x00):
-                return ROUND_MODE.get(self.raw[8], f"round?sel={self.raw[8]:#04x}")
-            return {
+                nm = ROUND_MODE.get(self.raw[8])
+                if nm is None:
+                    return f"round?sel={self.raw[8]:#04x}"
+                return nm + sfx
+            nm = {
                 (True, 0x01): "rsqrt",
                 (True, 0x02): "exp2",
                 (False, 0x02): "log2",
-            }.get(fam, f"math?b1={self.raw[1]:#04x}")
+            }.get(fam)
+            if nm is None:
+                return f"math?b1={self.raw[1]:#04x}"
+            return nm + sfx
         if self.kind == "unary":
             # byte[2] varies 0e/0f and byte[5] carries bits that do not yet fit
             # one model; recorded as class and length only.
@@ -3217,6 +3292,32 @@ class Insn:
             if self.raw[2] in CLASS3_MOV:
                 # A move: byte[1] is part of the literal, not a register.
                 return ()
+            if len(self.raw) > 1 and not (self.raw[1] & 0x01):
+                # SIXTEEN-BIT OPERANDS, and the layout below is a 32-bit rule.
+                #
+                # Bit 0 of a source field tags that OPERAND's width, so a
+                # 16-bit operand carries the field untagged -- and then bit 0
+                # is a REGISTER bit, which `& 0x7E` throws away. The registers
+                # a 16-bit form uses are spaced by one, not two, so that lost
+                # bit is exactly what separates neighbours.
+                #
+                # `short a[idx] & b[idx]` is the whole demonstration. Its two
+                # loads write r2 and r3 -- adjacent, both odd and even -- and
+                # the operation is `13 02 1f 02 08 00 00 80 00 00`. byte[1] and
+                # byte[3] are both 0x02, so the rule below reports r2 TWICE and
+                # r3 not at all, for an instruction whose own loads say it
+                # reads one of each. The 32-bit build of the same source is
+                # `0b 05 1f 01 00 00 00 80 00 00`, whose fields are 0x05 and
+                # 0x01: tagged, even, and correct.
+                #
+                # Where the 16-bit operands actually sit is NOT established.
+                # byte[4] moves with the form (0x08 here, 0x00 on a three-input
+                # build, 0x12 on the `|` that follows it) but no reading of it
+                # recovers r3 in all three, so nothing is claimed. This refuses
+                # instead of reporting a register the instruction's own loads
+                # contradict -- the two neighbouring 16-bit values are
+                # precisely the case where a wrong answer still looks live.
+                return None
             # The binary logic forms carry a second source in byte[3]; fabs,
             # negate and the shift do not, and byte[3] there names a register
             # nothing wrote. The earlier reading of that -- byte[3] is a
@@ -3788,10 +3889,26 @@ class Insn:
             out["last_use"] = lu
         if self.kind == "minmax" and self.cond_byte is not None:
             out["condition"] = CLASS2_REL[self.cond_byte & 0x07]
-        if self.kind == "math" and len(self.raw) >= 9 and self.raw[6:8] == b"\xb0\x40":
+        if (
+            self.kind == "math"
+            and len(self.raw) >= 9
+            and bytes(self.raw[6:8]) in MATH_UNARY_WIDTH
+        ):
             if not (self.raw[0] & 0x80) and self.raw[1] == 0x00:
                 out["round_mode"] = ROUND_MODE.get(self.raw[8])
         return out
+
+    @property
+    def math_unary_width(self):
+        """The operand width of a named class-7 unary form, or None.
+
+        "f32" or "f16", from the byte[6..7] marker. Reported as a semantic
+        field so the encoder can place those two bytes without reading them
+        back off the instruction. MATH_UNARY_WIDTH holds the evidence.
+        """
+        if self.kind != "math" or len(self.raw) < 9:
+            return None
+        return MATH_UNARY_WIDTH.get(bytes(self.raw[6:8]))
 
     @property
     def saturates(self):

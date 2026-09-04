@@ -60,8 +60,22 @@ SWEEP = ROOT / "scripts" / "validation" / "sweep_shaders.sh"
 REAL_INSNS = 490  # the 13 M4 binaries, less the entry preamble
 REAL_EXACT = 476
 CORPUS_INSNS = 4890  # the 534-shader corpus
-CORPUS_EXACT = 4872
-MNEMONICS = 171  # distinct mnemonics the grammar can emit
+# 4872 before the class-7 half forms were named, and the drop is deliberate.
+# Those 14 instructions used to be `math?` in the decoder AND `math?` in the
+# grammar, which scored as an exact match between two placeholders. The decoder
+# now calls them floor/ceil/rint/trunc/rsqrt/exp2/log2 at .f16, so they score as
+# generalised instead -- the grammar still answers `math?`, which `covers`
+# accepts. Nothing became wrong: `wrong` is pinned at 0 separately, and the 18
+# FLOAT instructions of the same family were already generalised here before
+# this change, for the same reason. Rendering one exactly means pinning byte[6]
+# and byte[7], 16 bits, which is past the generator's split budget -- so it is
+# the CORPUS INSTANCES that generalise, not the vocabulary: MNEMONICS below
+# still gains the three names whose rectangles the budget does reach.
+CORPUS_EXACT = 4858
+# 171 before the class-7 half forms were named. The three added are
+# rsqrt.f16, exp2.f16 and log2.f16: constructors for them exist, even though
+# the corpus instances of the family fall in rectangles that still generalise.
+MNEMONICS = 174  # distinct mnemonics the grammar can emit
 
 
 def _index():

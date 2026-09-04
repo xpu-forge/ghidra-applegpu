@@ -103,7 +103,18 @@ MISREAD_ALL = {("alu", 0): 4, ("alu", 1): 2, ("alu", 3): 15}
 # The ratio ROSE, 30.1% -> 30.2%, which is the figure that reflects
 # understanding. The absolute count is a ratchet against silent loss, not a
 # target; a fall still has to come with an account like this one.
-BITS_REAL = (13215, 32400)
+#
+# 2026-09-04: the totals fall again, by 160 bits on each side, and for the
+# same kind of reason. Class-3 sources are now refused where the operands are
+# 16 bits wide: bit 0 of a source field tags that operand's width, so at 16
+# bits it is a REGISTER bit and the `& 0x7E` reading throws it away. `short
+# a[idx] & b[idx]` loads r2 and r3 and the old reading reported r2 twice. The
+# encoder refuses the three affected forms and their bits leave both sides.
+#
+# The floors move UP, not down, because the same change placed more than it
+# withdrew: 13215 -> 13725 here and 141972 -> 148776 below. They are raised to
+# the measured value rather than left slack, so a later loss lands here.
+BITS_REAL = (13725, 32240)
 # Lowered from 141328 for the same reason as BITS_REAL above: the class-2
 # byte[4] claim was retracted, not lost. See that comment.
 # Lowered again on 2026-09-03, and again for a reason rather than to make a
@@ -114,7 +125,7 @@ BITS_REAL = (13215, 32400)
 # per-instruction figure went UP (alu 67.2% -> 67.4%), which is the number
 # that reflects understanding; the absolute count fell because the decoder
 # stopped answering questions it cannot answer.
-BITS_ALL = (141972, 470736)
+BITS_ALL = (148776, 470576)
 
 
 @pytest.fixture(scope="module")

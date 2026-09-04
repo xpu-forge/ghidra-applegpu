@@ -171,6 +171,7 @@ _SEMANTIC = (
     "addr_src",
     "math_imms",
     "dest_regs",
+    "math_unary_width",
 )
 
 
@@ -805,6 +806,11 @@ def _enc_math(r, e):
         e.note(1, "byte[1] bits 3-7 are not modelled")
         e.note(6, "byte[6] is 'a constant operand-type selector, not a source'")
     elif not _unknown_mnemonic(mn) and n >= 9:
+        # The name may carry a width suffix; the operation is the rest of it.
+        # Splitting here rather than keeping two tables is what lets the half
+        # forms reuse the float encoding: they differ in the byte[6..7] marker
+        # and in nothing else.
+        base, _, sfx = mn.partition(".")
         fam = {
             "rint": (False, 0x00, 0x00),
             "floor": (False, 0x00, 0x02),
@@ -813,14 +819,24 @@ def _enc_math(r, e):
             "rsqrt": (True, 0x01, None),
             "exp2": (True, 0x02, None),
             "log2": (False, 0x02, None),
-        }.get(mn)
+        }.get(base)
         if fam is None:
             raise NotEstablished(f"class-7 operation {mn!r} has no encoding")
+        width = r["math_unary_width"]
+        marker = {"f32": (0xB0, 0x40), "f16": (0xAC, 0x60)}.get(width)
+        if marker is None:
+            raise NotEstablished(
+                f"class-7 form {mn!r}: operand width {width!r} has no byte[6..7] marker"
+            )
+        if sfx and sfx != width:
+            raise NotEstablished(
+                f"class-7 form {mn!r} disagrees with its width {width!r}"
+            )
         hi, b1, sel = fam
         e.put(0, 7, 1, int(hi), "byte[0] bit 7: half the operation family")
         e.put(1, 0, 8, b1, "byte[1]: the rest of the operation family")
-        e.put(6, 0, 8, 0xB0, "byte[6..7] must be b0 40 for a named class-7 form")
-        e.put(7, 0, 8, 0x40, "byte[6..7] must be b0 40 for a named class-7 form")
+        e.put(6, 0, 8, marker[0], "byte[6..7]: the operand-width marker")
+        e.put(7, 0, 8, marker[1], "byte[6..7]: the operand-width marker")
         if sel is not None:
             e.put(8, 0, 8, sel, "byte[8]: the rounding mode")
         e.note(0, "byte[0] bits 3-6 are not modelled on this form")

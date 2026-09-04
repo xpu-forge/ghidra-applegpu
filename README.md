@@ -55,14 +55,16 @@ one-to-one on mnemonics):
   |---|---|
   | the 13 genuine Apple M4 binaries in `test/kernels/`, which the derivation never sees | **13/13 framed end to end, 4110/4110 bytes (100%)** |
   | of those, also dataflow-consistent | **11/13** |
-  | source fields naming a register something wrote | **453/495 (91.5%)** |
+  | source fields naming a register something wrote | **448/488 (91.8%)** |
   | the 534 self-compiled shaders | 534/534 framed, 534/534 consistent |
 
   **What "100%" means here, and what it does not.** Every instruction in every
   real binary is framed: the stream divides exactly, with nothing left over.
   That is *not* the same as decoding them correctly, and the 11/13 beside it is
-  the honest counterweight — only four of the thirteen additionally satisfy the
-  dataflow check that every value produced is consumed.
+  the honest counterweight — only eleven of the thirteen additionally satisfy
+  the dataflow check that every value produced is consumed, and the other two
+  contain compiler dead code, which is a fact about those binaries rather than
+  a gap in the decoder.
 
   The framing is corroborated by evidence the decoder cannot manufacture:
   **17 of 17 branch displacements, written by Apple's compiler, land exactly on
