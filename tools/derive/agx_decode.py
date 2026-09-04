@@ -506,12 +506,48 @@ FORM_LEN = {
 #                   multiply is signedness-agnostic -- int a*b and uint a*b are
 #                   byte-for-byte the same instruction.
 #
-# Six keys ARE unambiguous over the probes run so far and could be named on
-# this evidence: (b1=0x00,b6=0x0c) uint a>>3, (b1=0x01,b6=0x0c) int a>>3,
-# (b1=0x00,b6=0x10) float 1.0/a, (b1=0x01,b6=0xac) half rsqrt,
-# (b1=0x07,b2=0x56) float as_type<int>, and class-3 byte[2]=0x1e int xor.
-# They are left unnamed here only because naming is owned elsewhere and a new
-# mnemonic has to land together with the encoder's named-form table.
+# Six keys LOOKED unambiguous over the probes run at the time. A wider sweep
+# -- 114 single-instruction bodies over four scalar types -- has since refuted
+# two of them outright, and the list is kept here as a record of how thin
+# "unambiguous over the probes run so far" is as a warrant:
+#
+#   (b1=0x00,b6=0x0c)  NOT uint a>>3 alone. `extract_bits(a,3,5)` lands on the
+#                      same key: a7 00 56 00 02 00 0c 00 f0 11 51 00 against
+#                      the shift's a7 00 56 00 02 00 0c 00 f0 11 01 00. Naming
+#                      it a shift would have named every extract wrong.
+#   (b1=0x07,b2=0x56)  NOT one operation. `float(as_type<int>(a))` is
+#                      a7 07 56 00 02 00 ac 60 and the uint form is
+#                      a7 07 56 00 02 00 ac 20 -- these are the signed and
+#                      unsigned integer-to-float conversions and byte[7]
+#                      separates them.
+#   (b1=0x01,b6=0xac)  CONFIRMED, and now named: it is half rsqrt, and
+#                      MATH_UNARY_WIDTH carries the derivation.
+#   the remaining three are neither confirmed nor refuted.
+#
+# byte[6] IS OFTEN AN OPERAND, which is the root of all of this: it holds
+# slot@50, so a placeholder key that prints it is printing a register number
+# on every form where that slot is live. The largest such cluster in the real
+# binaries makes the point. Nine instructions render as
+# `math?b1=0x00,b6=0x08`, which invites the reading "b6=0x08 selects mulhi" --
+# and it is wrong. Over SINGLE-INSTRUCTION bodies the multiply family is
+# selected by byte[8], not byte[6]:
+#
+#   byte[8] 0xd0   mul, madd, msub      (the low multiply, with an addend)
+#   byte[8] 0xe0   mulhi                (the widening multiply, both signs)
+#   byte[8] 0xf0   extract_bits
+#
+# and byte[8] holds across reallocation while byte[5] and byte[6] move: `a*b`
+# and `(a+b)*(c+d)` are both 0xd0 with different slots, `mulhi(a,b)` and
+# `mulhi(a+b,c+d)` both 0xe0. All nine real instructions carry byte[8] 0xd0
+# (one carries 0x50), so they are low multiplies whose byte[6] happens to hold
+# the operand 0x08 -- exactly what the note beside MATH_SELECTOR_B6 already
+# says that value is.
+#
+# Measuring this over whole shaders instead of single-instruction bodies gives
+# the opposite answer and is a trap worth naming: `a/7` lowers to a widening
+# multiply, so a division shader CONTAINS a mulhi and scores as reaching
+# byte[8] 0xe0. Ten operations appeared to reach it that way. Only a body that
+# IS one instruction identifies an operation.
 
 MATH_LEN_FAM = {
     # (byte[0] & 0xf8, byte[1] & 0x0f) -> length. byte[0]'s upper five bits
@@ -3292,32 +3328,35 @@ class Insn:
             if self.raw[2] in CLASS3_MOV:
                 # A move: byte[1] is part of the literal, not a register.
                 return ()
-            if len(self.raw) > 1 and not (self.raw[1] & 0x01):
-                # SIXTEEN-BIT OPERANDS, and the layout below is a 32-bit rule.
-                #
-                # Bit 0 of a source field tags that OPERAND's width, so a
-                # 16-bit operand carries the field untagged -- and then bit 0
-                # is a REGISTER bit, which `& 0x7E` throws away. The registers
-                # a 16-bit form uses are spaced by one, not two, so that lost
-                # bit is exactly what separates neighbours.
-                #
-                # `short a[idx] & b[idx]` is the whole demonstration. Its two
-                # loads write r2 and r3 -- adjacent, both odd and even -- and
-                # the operation is `13 02 1f 02 08 00 00 80 00 00`. byte[1] and
-                # byte[3] are both 0x02, so the rule below reports r2 TWICE and
-                # r3 not at all, for an instruction whose own loads say it
-                # reads one of each. The 32-bit build of the same source is
-                # `0b 05 1f 01 00 00 00 80 00 00`, whose fields are 0x05 and
-                # 0x01: tagged, even, and correct.
-                #
-                # Where the 16-bit operands actually sit is NOT established.
-                # byte[4] moves with the form (0x08 here, 0x00 on a three-input
-                # build, 0x12 on the `|` that follows it) but no reading of it
-                # recovers r3 in all three, so nothing is claimed. This refuses
-                # instead of reporting a register the instruction's own loads
-                # contradict -- the two neighbouring 16-bit values are
-                # precisely the case where a wrong answer still looks live.
-                return None
+            # SIXTEEN-BIT OPERANDS ARE MISREAD HERE, and the discriminator
+            # that would let this refuse them is NOT established.
+            #
+            # Bit 0 of a source field tags that operand's width, so at 16 bits
+            # it is a REGISTER bit and the `& 0x7E` below throws it away. The
+            # registers a 16-bit form uses are spaced by one, not two, so that
+            # lost bit is exactly what separates neighbours. `short a[idx] &
+            # b[idx]` is the demonstration: its loads write r2 and r3, the
+            # operation is `13 02 1f 02 08 00 00 80 00 00`, byte[1] and byte[3]
+            # are both 0x02, and the rule below reports r2 TWICE for an
+            # instruction whose own loads say it reads one of each. The 32-bit
+            # build of the same source is `0b 05 1f 01 00 00 00 80 00 00`,
+            # whose fields are 0x05 and 0x01: tagged, even, correct.
+            #
+            # Refusing on "byte[1] bit 0 is clear" was tried and is WRONG. That
+            # proxy fires on 32-bit code: Apple's tiled matmul has
+            # `83 08 05 22 20 81`, whose byte[1] is 0x08 with bit 0 clear and
+            # which names register 8, a register that stream writes -- the very
+            # witness _reg_ext_byte above is derived from. Over the thirteen
+            # binaries the proxy refused four instructions, and three of them
+            # were reading correctly; it raised the operand RATE by dropping
+            # five right answers along with two wrong ones, which is the metric
+            # moving in the absence of understanding.
+            #
+            # Reading the field unmasked does not fix it either: on the `short`
+            # pair above that still yields r2 twice. Where a 16-bit form's
+            # operands sit is simply not established, and neither is a test for
+            # being in one, so nothing is refused and the misread stands
+            # recorded rather than papered over.
             # The binary logic forms carry a second source in byte[3]; fabs,
             # negate and the shift do not, and byte[3] there names a register
             # nothing wrote. The earlier reading of that -- byte[3] is a

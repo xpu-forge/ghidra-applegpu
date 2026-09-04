@@ -299,7 +299,7 @@ measured instead is **internal consistency against the compiler's own output**:
 | self-compiled corpus, fully verified | 534/534 (100%) |
 | **13 real M4 binaries, framed end to end** | **13/13, 4110/4110 bytes (100%)** |
 | **of those, also dataflow-consistent** | **11/13** |
-| sources naming a register something wrote (real binaries) | 448/488 (91.8%) |
+| sources naming a register something wrote (real binaries) | 453/495 (91.5%) |
 | cross-lane holdout, 340 shaders | 312/340 consistent, 97.7% operands |
 | arithmetic instructions with a known mnemonic | 815/1748 (46.6%) |
 
@@ -352,7 +352,7 @@ how much of the instruction it had to understand to get there, and an encoder
 does: `tools/derive/agx_encode.py` takes a decoded instruction back to bytes
 and refuses on any form whose layout is not established.
 
-    bits placed by an established rule   148776/470576  (31.6%)
+    bits placed by an established rule   148827/470736  (31.6%)
 
 Framing is complete; the encoding is about a third modelled. Every instruction
 that decodes but will not re-encode names a field the decoder is ignoring or
