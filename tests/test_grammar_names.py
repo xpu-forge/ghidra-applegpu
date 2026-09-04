@@ -58,7 +58,10 @@ SWEEP = ROOT / "scripts" / "validation" / "sweep_shaders.sh"
 # scores means a harness that silently drops binaries lands here as a shape
 # mismatch rather than as a better-looking score.
 REAL_INSNS = 490  # the 13 M4 binaries, less the entry preamble
-REAL_EXACT = 476
+# 476 before `mulhi` was named. The two instructions it names in the real
+# binaries moved from exact (`math?` on both sides) to generalised (`mulhi`
+# against `math?`), which `covers` accepts and `wrong` still pins at 0.
+REAL_EXACT = 474
 CORPUS_INSNS = 4890  # the 534-shader corpus
 # 4872 before the class-7 half forms were named, and the drop is deliberate.
 # Those 14 instructions used to be `math?` in the decoder AND `math?` in the
@@ -71,11 +74,12 @@ CORPUS_INSNS = 4890  # the 534-shader corpus
 # and byte[7], 16 bits, which is past the generator's split budget -- so it is
 # the CORPUS INSTANCES that generalise, not the vocabulary: MNEMONICS below
 # still gains the three names whose rectangles the budget does reach.
-CORPUS_EXACT = 4858
-# 171 before the class-7 half forms were named. The three added are
-# rsqrt.f16, exp2.f16 and log2.f16: constructors for them exist, even though
-# the corpus instances of the family fall in rectangles that still generalise.
-MNEMONICS = 174  # distinct mnemonics the grammar can emit
+CORPUS_EXACT = 4856
+# 171 before the class-7 half forms were named; 174 with them; 173 now.
+# The one that went is `quad_shuffle.r8` -- a name with a LANE NUMBER in it,
+# which is a rectangle-sampling artefact rather than a lost operation, and the
+# reason this count wobbles by one when the decoder changes at all.
+MNEMONICS = 173  # distinct mnemonics the grammar can emit
 
 
 def _index():

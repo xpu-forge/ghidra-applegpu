@@ -1279,6 +1279,62 @@ ROUND_MODE = {0x00: "rint", 0x02: "floor", 0x04: "ceil", 0x06: "trunc"}
 # below and the form stays unnamed rather than borrowing this one's rule.
 MATH_UNARY_WIDTH = {b"\xb0\x40": "f32", b"\xac\x60": "f16"}
 
+# The widening multiply, selected by byte[8] on the 12-byte class-7 form.
+#
+# Established over SINGLE-INSTRUCTION bodies, which is the only tier that
+# identifies an operation here: a shader that divides contains a mulhi whether
+# or not it is "a mulhi shader", so measuring over whole streams says ten
+# operations reach this value and means nothing.
+#
+#   byte[8] 0xd0   mul, madd, msub -- the low multiply, with an optional addend
+#   byte[8] 0xe0   mulhi           -- both signednesses
+#   byte[8] 0xf0   extract_bits    -- and byte[0] & 0xf8 is 0xa0 there, not 0x98
+#
+# byte[8] survives reallocation, which byte[5] and byte[6] do not: `a*b` and
+# `(a+b)*(c+d)` are both 0xd0 with different operand slots, `mulhi(a,b)` and
+# `mulhi(a+b,c+d)` both 0xe0.
+#
+# Corroborated in Apple's own code, independently of the probes. The two
+# instructions this names across the thirteen binaries both sit in the
+# unsigned divide-by-constant idiom -- widening multiply, then a low multiply
+# (byte[8] 0xd0 or 0x50), then two `csel.ult` corrections -- in
+# atomic_histogram and shared_reduce, which share no source. That is where a
+# widening multiply belongs and it is not where anything else does.
+#
+# Signedness is NOT claimed. byte[10] is 0x1e for int and 0x0a for uint on the
+# probes, but the two real instructions carry 0x02 and 0x0a, so whatever that
+# byte holds is not a signedness bit alone.
+# byte[8]'s low two bits belong to slot@59 -- (byte[7] >> 3) | ((byte[8] & 3)
+# << 5) -- so the selector is bits 2-7 and not the whole byte. Claiming the
+# byte outright would contradict the operand model a few hundred lines below,
+# and would silently stop naming a mulhi whose third slot names a register
+# above 31. Masking admits nothing new on either corpus (2 real and 2 corpus
+# instructions either way); it is a consistency fix, not a widening.
+# WHY THE GRAMMAR CANNOT RENDER THIS NAME, measured rather than assumed,
+# because two plausible fixes were tried and neither worked.
+#
+# The generator names a rectangle by splitting it until one name covers it.
+# Isolating a mulhi means pinning byte[1] to 0x00 AND byte[8] to this
+# selector: whole bytes, because flipping any bit of either leaves the corner,
+# so the "bits that move the name" set IS the whole byte in both cases. That
+# is a span near 2**14, against a sampling budget of 2**8.
+#
+#   raising SPLIT_MAX 256 -> 1024   no change. Same 173 mnemonics, same 474
+#                                   and 4856 exact, still no mulhi, and 1591
+#                                   MORE constructors. Pure cost.
+#   seeding the hot-byte sweep      byte[1] becomes hot, which it was not
+#   with real instructions          before, and nothing else moves: same exact
+#                                   counts, three FEWER names, no mulhi.
+#
+# So this is structural, not a tuning knob, and the two obvious fixes are
+# recorded as failures so the next person does not re-run them. Ghidra's
+# output is unchanged either way -- it reads `math?` before and after -- and
+# `covers` treats that as an honest generalisation, so the decoder gets the
+# name and the grammar keeps a true weaker one.
+MULHI_FAM = 0x98
+MULHI_SEL_MASK = 0xFC
+MULHI_SEL = 0xE0
+
 
 # ---------------------------------------------------------------------------
 # Control flow: the execution mask, and one branch form.
@@ -2686,6 +2742,16 @@ class Insn:
                 )
             if len(self.raw) < 9:
                 return f"math?b1={self.raw[1]:#04x},b2={self.raw[2]:#04x}"
+            if (
+                len(self.raw) == 12
+                and (self.raw[0] & 0xF8) == MULHI_FAM
+                and self.raw[1] == 0x00
+                and (self.raw[8] & MULHI_SEL_MASK) == MULHI_SEL
+            ):
+                # The widening multiply. byte[8] selects it, NOT byte[6] --
+                # see the note above MATH_LEN_FAM for why the byte[6] key that
+                # invites this reading is an operand.
+                return "mulhi"
             # Operation family from byte[0] bit 7 and byte[1]; within the
             # rounding family byte[8] selects the mode. Each name below is the
             # Metal builtin that produced it, so they are observations rather

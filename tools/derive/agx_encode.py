@@ -805,6 +805,14 @@ def _enc_math(r, e):
         e.put(1, 0, 3, low, "byte[1] bits 0-2: the rest of the operation")
         e.note(1, "byte[1] bits 3-7 are not modelled")
         e.note(6, "byte[6] is 'a constant operand-type selector, not a source'")
+    elif mn == "mulhi":
+        # The widening multiply. byte[8] is the selector; byte[6] is an
+        # operand on this form, which is why it is not placed here.
+        e.put(0, 3, 5, D.MULHI_FAM >> 3, "byte[0] bits 3-7: the multiply family")
+        e.put(1, 0, 8, 0x00, "byte[1]: the multiply sub-family")
+        e.put(8, 2, 6, D.MULHI_SEL >> 2, "byte[8] bits 2-7: widening, not low")
+        e.note(8, "byte[8] bits 0-1 are slot@59's, not the selector")
+        e.note(10, "byte[10] is not a signedness bit alone; see MULHI_SEL")
     elif not _unknown_mnemonic(mn) and n >= 9:
         # The name may carry a width suffix; the operation is the rest of it.
         # Splitting here rather than keeping two tables is what lets the half

@@ -301,7 +301,7 @@ measured instead is **internal consistency against the compiler's own output**:
 | **of those, also dataflow-consistent** | **11/13** |
 | sources naming a register something wrote (real binaries) | 453/495 (91.5%) |
 | cross-lane holdout, 340 shaders | 312/340 consistent, 97.7% operands |
-| arithmetic instructions with a known mnemonic | 815/1748 (46.6%) |
+| arithmetic instructions with a known mnemonic | 817/1748 (46.7%) |
 
 **Verified** means: the stream divides into instructions with nothing left
 over, *and* something wrote the register the store reads, *and* every

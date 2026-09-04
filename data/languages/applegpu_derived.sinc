@@ -270,7 +270,6 @@ define token w3 (16)
     b6_3_7 = (3,7)
     b6_4_4 = (4,4)
     b6_4_5 = (4,5)
-    b6_4_6 = (4,6)
     b6_4_7 = (4,7)
     b6_5_5 = (5,5)
     b6_5_6 = (5,6)
@@ -4424,25 +4423,7 @@ attach names f_atm_tg [
 :simd_fmax f_b3 is b0_0_7=0xbf & b1_0_3=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b7_0_4=0x12 & b7_6_7=0x2 { agx_op(); }
 :simd_fmax f_b3 is b0_0_7=0xbf & b1_0_3=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b7_0_7=0xac { agx_op(); }
 :simd_fmax f_b3 is b0_0_7=0xbf & b1_0_3=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b7_0_5=0xc { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_4_4=0x0 & b6_6_7=0x0 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_5_6=0x2 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_6_7=0x2 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_4_6=0x6 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_3_5=0x6 & b6_7_7=0x0 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_3_7=0x1e ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_2_4=0x6 & b6_6_7=0x0 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_2_6=0x1e ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_1_2=0x2 & b6_4_7=0x1 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_1_5=0x1e & b6_7_7=0x0 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_1_7=0x7e ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_0=0x0 & b6_2_7=0x4 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_1=0x3 & b6_3_7=0x2 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_2=0x6 & b6_4_7=0x1 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_4=0x1f & b6_6_7=0x0 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_5=0x3e & b6_7_7=0x0 ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_6=0x7f ; wf4 { agx_op(); }
-:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_7=0xfe ; wf4 { agx_op(); }
-:quad_shuffle.r8 f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_7=0x11 ; wf4 { agx_op(); }
+:quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; wf3 ; wf4 { agx_op(); }
 :quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; wf3 ; wf4 { agx_op(); }
 :quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x0 & b2_2_3=0x3 & f_b3 ; wf2 ; wf3 ; wf4 { agx_op(); }
 :quad_shuffle f_b3 is b0_0_7=0x47 & b1_0_3=0x0 ; b2_0_0=0x0 & b2_2_4=0x1 & f_b3 ; wf2 ; wf3 ; wf4 { agx_op(); }
@@ -5044,7 +5025,7 @@ attach names f_atm_tg [
 :simd_shuffle_up.86 f_b3 is b0_0_7=0x47 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :simd_shuffle_down.86 f_b3 is b0_0_7=0xc7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_5=0x1f & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_2=0x7 & b0_4_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
+:math? f_b3, f_b7 is b0_0_2=0x7 & b0_4_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & f_b7 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_4=0xf & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_3=0x3 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_3=0x3 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_3=0x3 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
@@ -5073,7 +5054,7 @@ attach names f_atm_tg [
 :simd_shuffle_down.86 f_b3 is b0_0_7=0xc7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_6=0x5 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_5=0x1f & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_6=0x5 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_2=0x7 & b0_4_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_6=0x5 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
-:math? f_b3, f_b7 is b0_0_4=0xf & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x35 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & f_b7 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_4=0xf & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x35 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x35 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x35 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :simd_shuffle_up.86 f_b3 is b0_0_7=0x47 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x35 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac ; wf4 { agx_op(); }
@@ -5089,18 +5070,18 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_2=0x7 & b0_4_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_0=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_4=0xf & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_4=0xf & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
+:math? f_b3, f_b7 is b0_0_7=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 & f_b7 ; wf4 { agx_op(); }
 :simd_shuffle_up.86 f_b3 is b0_0_7=0x47 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
 :simd_shuffle_up.86 f_b3 is b0_0_7=0x47 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
-:math? f_b3, f_b7 is b0_0_7=0x57 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 & f_b7 ; wf4 { agx_op(); }
-:math? f_b3, f_b7 is b0_0_7=0x87 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 & f_b7 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_7=0x87 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
 :simd_shuffle_down.86 f_b3 is b0_0_7=0xc7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
 :simd_shuffle_down.86 f_b3 is b0_0_7=0xc7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_5=0x1f & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_5=0x1f & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_2=0x7 & b0_4_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
+:math? f_b3, f_b7 is b0_0_2=0x7 & b0_4_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x0 & f_b7 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_2=0x7 & b0_4_6=0x7 & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_4=0xf & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_3=0x4 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_4=0xf & b1_0_7=0x7 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; b4_0_7=0x3 ; b6_0_7=0xac & b7_0_3=0xa ; wf4 { agx_op(); }
@@ -6470,8 +6451,8 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_5=0xd & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_5=0xd & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_5=0xd & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_5=0xd & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
-:math? f_b3, f_b7 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_6=0x5 & f_b3 ; wf2 ; b6_0_7=0xac & f_b7 ; wf4 { agx_op(); }
+:math? f_b3, f_b7 is b0_0_6=0x77 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_5=0xd & f_b3 ; wf2 ; b6_0_7=0xac & f_b7 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_6=0x5 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_6=0x5 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_6=0x5 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_6=0x5 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
@@ -6486,7 +6467,7 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
+:math? f_b3, f_b7 is b0_0_6=0x77 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 & f_b7 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_3=0x4 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_3=0xa ; wf4 { agx_op(); }
@@ -6524,7 +6505,7 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x35 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_0=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x0 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_0=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
+:math? f_b3, f_b8 is b0_0_7=0x57 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 ; f_b8 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x0 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x0 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
@@ -6546,7 +6527,7 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x0 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_5=0xc ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x0 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_5=0xc ; wf4 { agx_op(); }
-:math? f_b3, f_b7 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_7=0xb0 & f_b7 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_7=0xb0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_7=0xb0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_7=0xb0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x0 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_7=0xb0 ; wf4 { agx_op(); }
@@ -6577,7 +6558,7 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_0=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_0=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_0=0x1 ; wf4 { agx_op(); }
-:math? f_b3, f_b8 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 ; f_b8 { agx_op(); }
+:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x0 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x6 ; wf4 { agx_op(); }
@@ -7029,7 +7010,7 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
-:math? f_b3, f_b7 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_3=0x3 & f_b3 ; wf2 ; b6_0_7=0xac & f_b7 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_3=0x3 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_3=0x3 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_3=0x3 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_3=0x3 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
@@ -7120,7 +7101,7 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x35 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_0=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_0=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 ; wf4 { agx_op(); }
+:math? f_b3, f_b7 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 & f_b7 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 & b7_6_6=0x0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xac & b7_0_2=0x0 & b7_5_6=0x2 ; wf4 { agx_op(); }
@@ -7179,13 +7160,8 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_0=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_0=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_0=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_6_6=0x0 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_5_7=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_4_6=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x10 & b7_6_7=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_7=0x2 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xac ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xf0 ; wf4 { agx_op(); }
+:math? f_b3, f_b7 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & f_b7 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_6_6=0x0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_5_7=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_4_6=0x6 ; wf4 { agx_op(); }
@@ -7198,31 +7174,10 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_3=0xf & b0_6_7=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x18 & b7_6_7=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_7=0x3 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_6=0x78 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_7=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xf8 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_7=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_4_7=0x4 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_7=0x4 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_3=0x8 & b7_5_7=0x2 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_7=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x18 & b7_6_7=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_7=0x4 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_6=0x78 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_7=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xf8 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_6_6=0x0 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_5_7=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_4_6=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x10 & b7_6_7=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_7=0x2 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xac ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xf0 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_4_7=0x4 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0xf7 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_3=0x8 & b7_5_7=0x2 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x18 & b7_6_7=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_7=0x2 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_6=0x6c ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0xf7 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_6=0x78 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xac ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xf8 ; wf4 { agx_op(); }
-:rsqrt f_b3 is b0_0_3=0x7 & b0_5_7=0x4 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0x40 ; wf4 { agx_op(); }
 :rsqrt f_b3 is b0_0_3=0xf & b0_6_7=0x3 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0x40 ; wf4 { agx_op(); }
-:rsqrt f_b3 is b0_0_7=0xf7 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0x40 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x6 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_3=0x4 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_3=0xa ; wf4 { agx_op(); }
@@ -7242,6 +7197,10 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_6=0x6c ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_6=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_6=0x6c ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_7=0x2 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xac ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_7=0x2 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_5=0xc ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_3=0xf & b0_6_6=0x1 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_5=0xc ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0x77 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_5=0xc ; wf4 { agx_op(); }
@@ -7254,21 +7213,9 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x35 & f_b3 ; wf2 ; b6_0_7=0xb0 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_0=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_0=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 ; wf4 { agx_op(); }
+:math? f_b3, f_b7 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & f_b7 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_6_6=0x0 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_5_7=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_4_6=0x6 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x10 & b7_6_7=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_7=0x2 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xac ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xf0 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & b7_4_7=0x4 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x8f & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_3=0x8 & b7_5_7=0x2 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x18 & b7_6_7=0x1 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0x8f & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_6=0x78 ; wf4 { agx_op(); }
-:math? f_b3 is b0_0_7=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xf8 ; wf4 { agx_op(); }
-:rsqrt f_b3 is b0_0_7=0x8f & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0x40 ; wf4 { agx_op(); }
+:math? f_b3, f_b7 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x0 & f_b7 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_2=0x6 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_3=0x4 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_3=0xa ; wf4 { agx_op(); }
@@ -7279,8 +7226,12 @@ attach names f_atm_tg [
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x2 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x1c ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_6=0x1 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_6=0x6c ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_6=0x1 ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_6=0x6c ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_7=0x2 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_4=0x12 & b7_6_7=0x2 ; wf4 { agx_op(); }
+:math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_7=0xac ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_7=0x57 & b1_0_7=0x1 ; b2_0_0=0x0 & b2_2_7=0x15 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_5=0xc ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_6=0xf & b1_0_7=0x1 ; b2_0_7=0x56 & f_b3 ; wf2 ; b6_0_7=0xb0 & b7_0_5=0xc ; wf4 { agx_op(); }
 :math? f_b3 is b0_0_2=0x7 & b0_4_6=0x0 & b1_0_7=0x2 ; b2_0_0=0x1 & f_b3 ; wf2 ; b6_0_7=0xac ; wf4 { agx_op(); }
@@ -21300,7 +21251,7 @@ attach names f_atm_tg [
 :math? f_b3, f_b6 is b0_0_6=0x6f & b1_0_7=0x11 ; b2_0_0=0x1 & f_b3 ; wf2 ; f_b6 ; wf4 { agx_op(); }
 :math? f_b3, f_b6 is b0_0_6=0x77 & b1_0_7=0x11 ; b2_0_0=0x1 & f_b3 ; wf2 ; f_b6 ; wf4 { agx_op(); }
 :math? f_b3, f_b6 is b0_0_5=0xf & b1_0_7=0x11 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; f_b6 ; wf4 { agx_op(); }
-:math? f_b3, f_b6 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x11 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; f_b6 ; wf4 { agx_op(); }
+:math? f_b3, f_b6, f_b7 is b0_0_3=0x7 & b0_5_6=0x0 & b1_0_7=0x11 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; f_b6 & f_b7 ; wf4 { agx_op(); }
 :math? f_b3, f_b6 is b0_0_4=0x1f & b0_6_6=0x1 & b1_0_7=0x11 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; f_b6 ; wf4 { agx_op(); }
 :math? f_b3, f_b6 is b0_0_6=0x6f & b1_0_7=0x11 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; f_b6 ; wf4 { agx_op(); }
 :math? f_b3, f_b6 is b0_0_6=0x77 & b1_0_7=0x11 ; b2_0_0=0x0 & b2_2_2=0x0 & f_b3 ; wf2 ; f_b6 ; wf4 { agx_op(); }
