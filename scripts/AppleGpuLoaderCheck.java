@@ -8,6 +8,7 @@
 // nothing noticed. Run this after an import to see what a user sees.
 //@category AppleGPU
 import ghidra.app.script.GhidraScript;
+import ghidra.program.model.listing.CodeUnit;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.mem.MemoryBlock;
@@ -25,7 +26,12 @@ public class AppleGpuLoaderCheck extends GhidraScript {
         println("DUMPCHECK functions=" + currentProgram.getFunctionManager().getFunctionCount());
         int n = 0;
         for (Instruction i : l.getInstructions(true)) {
-            println("DUMPCHECK insn " + i.getAddress() + "  " + i.toString());
+            // The comment is printed beside the instruction on purpose: an
+            // annotation that contradicts the operand it sits next to is the
+            // failure this exists to make visible.
+            String c = l.getComment(CodeUnit.EOL_COMMENT, i.getAddress());
+            println("DUMPCHECK insn " + i.getAddress() + "  " + i.toString()
+                + (c != null ? "   ; " + c : ""));
             if (++n >= 12) break;
         }
     }

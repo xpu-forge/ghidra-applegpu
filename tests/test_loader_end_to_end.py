@@ -224,3 +224,34 @@ def test_render_shader_instructions_are_not_claimed_wrongly(render):
         "the evidence and this test needs updating -- or something is framing "
         "bytes it does not understand."
     )
+
+
+def test_annotations_do_not_contradict_the_disassembly(one):
+    """An analyzer comment must not disagree with the operand beside it.
+
+    The analyzer used to carry its own special-register table, G13-era and
+    disagreeing with the decoder's, and recompute the register index from the
+    instruction bytes. On a compute kernel that produced
+
+        get_sr 0x3,thread_position_in_grid.x   ; dispatch_quadgroups_per_threadgroup.z
+
+    -- two answers on one line, the comment being the wrong one. It now reads
+    the name the grammar rendered and only adds the CUDA equivalent, so the two
+    cannot drift apart. This asserts the shape of that: wherever a special
+    register is named and commented, the comment is a CUDA note and not a
+    second, different register name.
+    """
+    for line in one.splitlines():
+        if "DUMPCHECK insn" not in line or ";" not in line:
+            continue
+        insn, _, comment = line.partition(";")
+        comment = comment.replace("(GhidraScript)", "").strip()
+        if "get_sr" not in insn:
+            continue
+        assert comment.startswith("CUDA: "), (
+            f"a get_sr annotation is not a CUDA note: {comment!r}"
+        )
+        # And it must not name a register other than the one just printed.
+        assert "_in_" not in comment.replace("CUDA: ", ""), (
+            f"the comment names a second special register: {line.strip()}"
+        )

@@ -12,7 +12,14 @@
  * Pass 7: SIMD operation detection (shuffle, reduce, ballot)
  * Pass 8: Texture operation dimension/LOD annotation
  *
- * Reference: Apple GPU ISA (dougallj/applegpu), Metal Shading Language spec
+ * The special-register and memory passes read what the GRAMMAR rendered rather
+ * than re-deriving it from the bytes. A parallel table here disagreed with the
+ * decoder's and annotated `get_sr ..., thread_position_in_grid.x` with the
+ * comment "dispatch_quadgroups_per_threadgroup.z" -- two answers on one line,
+ * and the comment was the wrong one.
+ *
+ * Reference: Metal Shading Language spec. The register names come from
+ * data/languages, which is generated from tools/derive.
  * ###
  */
 package applegpu;
@@ -46,59 +53,35 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
     // ========================================================================
     // Special register name table
     // ========================================================================
-    private static final Map<Integer, String> SR_NAMES = new HashMap<>();
-    private static final Map<Integer, String> SR_CUDA_EQUIV = new HashMap<>();
+    // CUDA equivalents, keyed on the register NAME the grammar rendered.
+    //
+    // Keyed on the name and not on an index recomputed from the instruction
+    // bytes, which is what the previous version did with a table of its own.
+    // That table was G13-era and disagreed with the decoder's, so the comment
+    // contradicted the operand printed beside it. Anything not listed here
+    // simply gets no comment: the operand already names the register, and a
+    // second opinion is only worth adding when it says something new.
+    private static final Map<String, String> SR_CUDA_EQUIV = new HashMap<>();
     static {
-        SR_NAMES.put(0,   "threadgroup_position_in_grid.x");
-        SR_NAMES.put(2,   "threadgroup_position_in_grid.y");
-        SR_NAMES.put(4,   "threadgroup_position_in_grid.z");
-        SR_NAMES.put(6,   "threads_per_threadgroup.x");
-        SR_NAMES.put(8,   "threads_per_threadgroup.y");
-        SR_NAMES.put(10,  "threads_per_threadgroup.z");
-        SR_NAMES.put(12,  "dispatch_quadgroups_per_threadgroup.x");
-        SR_NAMES.put(14,  "dispatch_quadgroups_per_threadgroup.y");
-        SR_NAMES.put(16,  "dispatch_quadgroups_per_threadgroup.z");
-        SR_NAMES.put(18,  "dispatch_simdgroups_per_threadgroup");
-        SR_NAMES.put(20,  "threadgroups_per_grid.x");
-        SR_NAMES.put(22,  "threadgroups_per_grid.y");
-        SR_NAMES.put(24,  "threadgroups_per_grid.z");
-        SR_NAMES.put(48,  "thread_position_in_threadgroup.x");
-        SR_NAMES.put(50,  "thread_position_in_threadgroup.y");
-        SR_NAMES.put(52,  "thread_index_in_simdgroup");
-        SR_NAMES.put(54,  "thread_index_in_quadgroup");
-        SR_NAMES.put(56,  "simdgroup_index_in_threadgroup");
-        SR_NAMES.put(58,  "threads_per_simdgroup");
-        SR_NAMES.put(60,  "thread_index_in_threadgroup");
-        SR_NAMES.put(62,  "backfacing");
-        SR_NAMES.put(63,  "is_active_thread");
-        SR_NAMES.put(80,  "thread_position_in_grid.x");
-        SR_NAMES.put(82,  "thread_position_in_grid.y");
-        SR_NAMES.put(84,  "thread_position_in_grid.z");
-        SR_NAMES.put(86,  "coverage_mask");
-        SR_NAMES.put(88,  "sample_mask");
-        SR_NAMES.put(100, "dispatch_threads_per_threadgroup.x");
-        SR_NAMES.put(102, "dispatch_threads_per_threadgroup.y");
-        SR_NAMES.put(104, "dispatch_threads_per_threadgroup.z");
-        SR_NAMES.put(114, "total_threadgroups_in_grid");
-        SR_NAMES.put(124, "active_thread_index_in_quad");
-
-        SR_CUDA_EQUIV.put(0,   "blockIdx.x");
-        SR_CUDA_EQUIV.put(2,   "blockIdx.y");
-        SR_CUDA_EQUIV.put(4,   "blockIdx.z");
-        SR_CUDA_EQUIV.put(6,   "blockDim.x");
-        SR_CUDA_EQUIV.put(8,   "blockDim.y");
-        SR_CUDA_EQUIV.put(10,  "blockDim.z");
-        SR_CUDA_EQUIV.put(20,  "gridDim.x");
-        SR_CUDA_EQUIV.put(22,  "gridDim.y");
-        SR_CUDA_EQUIV.put(24,  "gridDim.z");
-        SR_CUDA_EQUIV.put(48,  "threadIdx.x");
-        SR_CUDA_EQUIV.put(50,  "threadIdx.y");
-        SR_CUDA_EQUIV.put(52,  "laneid");
-        SR_CUDA_EQUIV.put(56,  "warpid");
-        SR_CUDA_EQUIV.put(58,  "WARP_SZ (32)");
-        SR_CUDA_EQUIV.put(80,  "globalIdx.x");
-        SR_CUDA_EQUIV.put(82,  "globalIdx.y");
-        SR_CUDA_EQUIV.put(84,  "globalIdx.z");
+        SR_CUDA_EQUIV.put("threadgroup_position_in_grid.x", "blockIdx.x");
+        SR_CUDA_EQUIV.put("threadgroup_position_in_grid.y", "blockIdx.y");
+        SR_CUDA_EQUIV.put("threadgroup_position_in_grid.z", "blockIdx.z");
+        SR_CUDA_EQUIV.put("threads_per_threadgroup.x", "blockDim.x");
+        SR_CUDA_EQUIV.put("threads_per_threadgroup.y", "blockDim.y");
+        SR_CUDA_EQUIV.put("threads_per_threadgroup.z", "blockDim.z");
+        SR_CUDA_EQUIV.put("threadgroups_per_grid.x", "gridDim.x");
+        SR_CUDA_EQUIV.put("threadgroups_per_grid.y", "gridDim.y");
+        SR_CUDA_EQUIV.put("threadgroups_per_grid.z", "gridDim.z");
+        SR_CUDA_EQUIV.put("thread_position_in_threadgroup.x", "threadIdx.x");
+        SR_CUDA_EQUIV.put("thread_position_in_threadgroup.y", "threadIdx.y");
+        SR_CUDA_EQUIV.put("thread_position_in_threadgroup.z", "threadIdx.z");
+        SR_CUDA_EQUIV.put("thread_position_in_grid.x", "globalIdx.x");
+        SR_CUDA_EQUIV.put("thread_position_in_grid.y", "globalIdx.y");
+        SR_CUDA_EQUIV.put("thread_position_in_grid.z", "globalIdx.z");
+        SR_CUDA_EQUIV.put("thread_index_in_simdgroup", "laneid");
+        SR_CUDA_EQUIV.put("simdgroup_index_in_threadgroup", "warpid");
+        SR_CUDA_EQUIV.put("threads_per_simdgroup", "WARP_SZ");
+        SR_CUDA_EQUIV.put("thread_index_in_threadgroup", "threadIdx (linear)");
     }
 
     // Counters for analysis summary
@@ -228,33 +211,41 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
     // Pass 2: Special register annotation
     // ========================================================================
     private void annotateSpecialRegister(Instruction instr, Program program) {
-        try {
-            byte[] bytes = new byte[4];
-            program.getMemory().getBytes(instr.getAddress(), bytes);
-            int srIndex = ((bytes[2] & 0xFF) | ((bytes[3] & 0xFF) << 8)) & 0x7F;
-
-            String name = SR_NAMES.get(srIndex);
-            String cuda = SR_CUDA_EQUIV.get(srIndex);
-
-            if (name != null) {
-                String comment = name;
-                if (cuda != null) {
-                    comment += " (CUDA: " + cuda + ")";
-                }
-                program.getListing().setComment(instr.getAddress(),
-                    CodeUnit.EOL_COMMENT, comment);
-                srAnnotated++;
+        // Read the name the grammar printed. It is generated from
+        // tools/derive/agx_decode.py, so it is the same answer the decoder
+        // gives, and there is no second table here to drift from it.
+        String rendered = null;
+        for (int op = 0; op < instr.getNumOperands(); op++) {
+            String text = instr.getDefaultOperandRepresentation(op);
+            if (text != null && SR_CUDA_EQUIV.containsKey(text.trim())) {
+                rendered = text.trim();
+                break;
             }
-        } catch (MemoryAccessException e) { }
+        }
+        if (rendered == null) {
+            return;
+        }
+        program.getListing().setComment(instr.getAddress(), CodeUnit.EOL_COMMENT,
+            "CUDA: " + SR_CUDA_EQUIV.get(rendered));
+        srAnnotated++;
     }
 
     // ========================================================================
     // Pass 3: Memory access pattern classification
     // ========================================================================
     private boolean isMemoryOp(String mnemonic) {
-        return mnemonic.startsWith("device_") || mnemonic.startsWith("stack_") ||
-               mnemonic.startsWith("local_") || mnemonic.startsWith("atomic") ||
-               "uniform_store".equals(mnemonic);
+        // Both grammars, because they name these differently and this analyzer
+        // is registered for the processor rather than for one variant. G13
+        // emits device_/local_/stack_/uniform_store; the derived G16 grammar
+        // emits load, store, tg.load, tg.store and atomic*. Matching only the
+        // first set meant this pass saw almost nothing on G16, which is the
+        // default variant for M4 binaries.
+        return mnemonic.startsWith("device_") || mnemonic.startsWith("stack_")
+            || mnemonic.startsWith("local_") || mnemonic.startsWith("atomic")
+            || mnemonic.startsWith("async_") || mnemonic.startsWith("tg.")
+            || mnemonic.startsWith("lload") || mnemonic.startsWith("lstore")
+            || "uniform_store".equals(mnemonic)
+            || "load".equals(mnemonic) || "store".equals(mnemonic);
     }
 
     private void annotateMemoryAccess(Instruction instr, Program program, String mnemonic) {
