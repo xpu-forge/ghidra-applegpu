@@ -93,6 +93,15 @@ def extract_text(path: Path) -> bytes:
 
     Descends: fat archive -> APPLEGPU slice -> __TEXT,__compute (a nested
     Mach-O) -> __TEXT,__text with the pure-instructions attribute.
+
+    RETURNS THE FIRST SHADER ONLY. A multi-pipeline archive concatenates one
+    nested Mach-O per pipeline inside that same __TEXT,__compute section, and
+    this parses the object at its start and stops. That is sufficient for the
+    derivation harness, whose probes are single-kernel by construction, and it
+    is why a three-kernel archive reports one shader's worth of instructions
+    here while AppleGpuLoader -- which scans for every nested header -- reports
+    three. If this is ever used on an application's archive, that difference is
+    the thing to fix first.
     """
     buf = path.read_bytes()
     buf, off = _agx_slice(buf)

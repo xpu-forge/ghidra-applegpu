@@ -470,6 +470,27 @@ The first 64 bytes of a nested `__text` are prologue -- `realcov.ENTRY` -- so
 the entry point is created after them. Pointing it at the block start made
 Ghidra render the prologue as seven junk instructions ahead of the real code.
 
+**A multi-pipeline archive was a second gap.** A real application's archive
+holds many shaders, concatenated as separate nested Mach-O objects inside the
+same outer `__TEXT,__compute` — and they are PADDED apart: in a three-kernel
+archive the segments of one object end 0x658 in while the next header begins at
+0x6a0. Stepping by the extent the load commands describe lands in the padding,
+finds no magic and reports one shader. The loader now scans for each header and
+maps one block per shader, filtered by requiring a pure-instruction
+`__TEXT,__text` inside each candidate so a stray magic number cannot pass. A
+three-kernel archive gives three blocks, three entry points and 18 instructions.
+
+`tools/derive/agx_extract.py` still returns only the first shader, which is
+sufficient for a harness whose probes are single-kernel by construction; the
+difference is documented there.
+
+Swept across eleven archive shapes — sizes from 6 to 18 instructions, float,
+half and integer, control flow, threadgroup memory, atomics, cross-lane, and a
+three-kernel library. Every one descends, and Ghidra's instruction count equals
+the derived decoder's on the same bytes. Vertex and fragment pipelines are NOT
+covered: `scripts/generate_binary_archive.swift` builds compute pipelines only,
+so `__TEXT,__vertex` and `__TEXT,__fragment` remain untested through the loader.
+
 `tests/test_loader_end_to_end.py` builds an archive with the Metal toolchain,
 imports it through the actual loader and requires the instructions back. It
 skips without both the toolchain and a Ghidra with the extension installed,

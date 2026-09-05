@@ -408,19 +408,44 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
             // Mach-O and the instructions are __TEXT,__text inside it. Without
             // this the loader maps the inner object's header and Ghidra
             // disassembles the magic number.
-            boolean descended = false;
+            // A multi-shader archive concatenates ONE nested Mach-O per
+            // pipeline inside this same section, so collect all of them. Taking
+            // only the first showed one shader and hid the rest, which is the
+            // normal case for a real application's archive.
+            List<long[]> nested = new ArrayList<>();
             if (isCode && sectSize > 0) {
-                long[] inner = findNestedText(reader, provider, baseOffset + sectFileOff);
-                if (inner != null) {
-                    descended = true;
+                // SCAN for the nested headers rather than stepping by the
+                // extent their load commands describe. The objects are padded
+                // apart -- in a three-shader archive the segments end 0x658
+                // after each header while the next header is 0x6a0 on -- so
+                // stepping by the extent lands in the padding, finds no magic
+                // and stops after the first shader.
+                //
+                // A magic number alone is a weak signal, so a candidate only
+                // counts if findNestedText also finds a pure-instruction
+                // __TEXT,__text inside it. The step is 8 bytes over a section
+                // measured in kilobytes.
+                long secStart = baseOffset + sectFileOff;
+                long secEnd = secStart + sectSize;
+                for (long cursor = secStart; cursor + 32 <= secEnd; cursor += 8) {
+                    if (reader.readUnsignedInt(cursor) != MH_MAGIC_64) {
+                        continue;
+                    }
+                    long[] inner = findNestedText(reader, provider, cursor);
+                    if (inner == null) {
+                        continue;
+                    }
+                    nested.add(new long[] { inner[0], inner[1], cursor });
+                    long extent = nestedExtent(reader, provider, cursor);
+                    if (extent > 8) {
+                        cursor += extent - 8;  // the loop adds 8 back
+                    }
+                }
+                if (!nested.isEmpty()) {
                     log.appendMsg(String.format(
-                        "    Section '%s,%s' is a nested Mach-O; descending to "
-                        + "__TEXT,__text at 0x%X size 0x%X",
-                        sectSegname, sectname, inner[0], inner[1]));
-                    // inner[0] is already absolute, so the baseOffset added
-                    // below must not be applied twice.
-                    sectFileOff = inner[0] - baseOffset;
-                    sectSize = inner[1];
+                        "    Section '%s,%s' is a container of %d nested Mach-O "
+                        + "object(s); descending to __TEXT,__text in each",
+                        sectSegname, sectname, nested.size()));
                 }
             }
 
@@ -457,7 +482,51 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
                     sectSegname, sectname, sectAddr, baseOffset + sectFileOff,
                     sectSize, fileLen, maxAddr + 1));
             }
-            if ((isCode || isData) && sectSize > 0 && inFile) {
+            if (!nested.isEmpty() && inFile) {
+                // One block per shader. The address is offset by the nested
+                // object's own position inside the section, so blocks derived
+                // from disjoint file regions cannot overlap.
+                long secStart = baseOffset + sectFileOff;
+                int k = 0;
+                for (long[] inner : nested) {
+                    long textOff = inner[0];
+                    long textSize = inner[1];
+                    long delta = textOff - secStart;
+                    if (textSize <= 0 || delta < 0
+                            || textOff + textSize > fileLen
+                            || sectAddr + delta + textSize > maxAddr + 1) {
+                        log.appendMsg(String.format(
+                            "      nested object %d does not fit; skipped", k));
+                        k++;
+                        continue;
+                    }
+                    String blockName = nested.size() == 1
+                        ? sectname.trim()
+                        : sectname.trim() + "_" + k;
+                    Address addr = addressSpace.getAddress(sectAddr + delta);
+                    try (InputStream is = provider.getInputStream(textOff)) {
+                        MemoryBlock block =
+                            api.createMemoryBlock(blockName, addr, is, textSize, false);
+                        block.setRead(true);
+                        block.setWrite(false);
+                        block.setExecute(true);
+                        // The first SHADER_ENTRY_OFFSET bytes are prologue;
+                        // pointing the entry at the block start makes Ghidra
+                        // render them as junk instructions ahead of the code.
+                        Address entry = textSize > SHADER_ENTRY_OFFSET
+                            ? addr.add(SHADER_ENTRY_OFFSET) : addr;
+                        api.createFunction(entry, blockName + "_entry");
+                        api.addEntryPoint(entry);
+                        foundCode = true;
+                        log.appendMsg(String.format(
+                            "      shader %d: __TEXT,__text at 0x%X size 0x%X -> %s",
+                            k, textOff, textSize, addr));
+                    } catch (Exception e) {
+                        log.appendMsg("      Failed to create memory block: " + e.getMessage());
+                    }
+                    k++;
+                }
+            } else if ((isCode || isData) && sectSize > 0 && inFile) {
                 Address addr = addressSpace.getAddress(sectAddr);
                 try (InputStream is = provider.getInputStream(baseOffset + sectFileOff)) {
                     String blockName = sectname.trim();
@@ -467,17 +536,8 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
                     block.setExecute(isCode);
 
                     if (isCode) {
-                        // Create entry function — symbol table may rename it later.
-                        // On a nested __text the first SHADER_ENTRY_OFFSET bytes
-                        // are prologue, so the entry belongs after them; pointing
-                        // it at the block start makes Ghidra disassemble the
-                        // prologue as instructions.
-                        Address entry = addr;
-                        if (descended && sectSize > SHADER_ENTRY_OFFSET) {
-                            entry = addr.add(SHADER_ENTRY_OFFSET);
-                        }
-                        api.createFunction(entry, blockName + "_entry");
-                        api.addEntryPoint(entry);
+                        api.createFunction(addr, blockName + "_entry");
+                        api.addEntryPoint(addr);
                         foundCode = true;
                     }
                 } catch (Exception e) {
@@ -706,6 +766,49 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
             cmd += cmdSize;
         }
         return null;
+    }
+
+    /**
+     * Total file extent of the Mach-O at {@code objOffset}, or -1.
+     *
+     * Used to step from one nested object to the next. A multi-shader archive
+     * concatenates one nested Mach-O per pipeline inside the SAME outer
+     * __TEXT,__compute section, so stopping after the first one hides every
+     * shader but the first -- which is the common case for a real application's
+     * archive, not an edge case.
+     */
+    private long nestedExtent(BinaryReader reader, ByteProvider provider, long objOffset)
+            throws IOException {
+        long fileLen = provider.length();
+        if (objOffset < 0 || objOffset + 32 > fileLen
+                || reader.readUnsignedInt(objOffset) != MH_MAGIC_64) {
+            return -1;
+        }
+        int ncmds = reader.readInt(objOffset + 16);
+        if (ncmds < 0 || ncmds > 4096) {
+            return -1;
+        }
+        long end = 0;
+        long cmd = objOffset + 32;
+        for (int c = 0; c < ncmds; c++) {
+            if (cmd + 8 > fileLen) {
+                return -1;
+            }
+            int cmdType = reader.readInt(cmd);
+            int cmdSize = reader.readInt(cmd + 4);
+            if (cmdSize <= 0) {
+                return -1;
+            }
+            if (cmdType == LC_SEGMENT_64 && cmd + 72 <= fileLen) {
+                long segOff = reader.readLong(cmd + 40);
+                long segSize = reader.readLong(cmd + 48);
+                if (segOff >= 0 && segSize >= 0) {
+                    end = Math.max(end, segOff + segSize);
+                }
+            }
+            cmd += cmdSize;
+        }
+        return end > 0 ? end : -1;
     }
 
     private boolean isCodeSection(String segname, String name) {
