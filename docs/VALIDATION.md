@@ -487,9 +487,28 @@ difference is documented there.
 Swept across eleven archive shapes — sizes from 6 to 18 instructions, float,
 half and integer, control flow, threadgroup memory, atomics, cross-lane, and a
 three-kernel library. Every one descends, and Ghidra's instruction count equals
-the derived decoder's on the same bytes. Vertex and fragment pipelines are NOT
-covered: `scripts/generate_binary_archive.swift` builds compute pipelines only,
-so `__TEXT,__vertex` and `__TEXT,__fragment` remain untested through the loader.
+the derived decoder's on the same bytes.
+
+**Render pipelines load, and the grammar does not model them.** These are two
+separate results and only the first is good.
+`scripts/generate_binary_archive.swift` now builds render pipelines as well as
+compute, which it never did before, so `__TEXT,__vertex` and
+`__TEXT,__fragment` exist in an archive here for the first time. The loader
+handles them correctly: both are containers, both are descended into, both get
+their own block and entry point.
+
+The decoder then stalls on both — vertex at byte 110 on an unrecognised
+`0x3c`, fragment at byte 64 on a math form whose length is not established. The
+derivation corpus is entirely `kernel void` compute shaders, so a render shader
+reaches encodings it has never seen. It **refuses** rather than mis-framing,
+which is the designed behaviour, and Ghidra renders the refusal as `UNKNOWN`.
+
+So: a render archive opens, maps and names its stages, and its instructions do
+not decode. `tests/test_loader_end_to_end.py` asserts both halves, including
+that `UNKNOWN` is still present, so a change that starts silently decoding
+render code has to arrive with the evidence rather than as a quiet improvement.
+Closing this needs a derivation pass over vertex and fragment shaders, which is
+new work rather than a fix.
 
 `tests/test_loader_end_to_end.py` builds an archive with the Metal toolchain,
 imports it through the actual loader and requires the instructions back. It

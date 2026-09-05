@@ -67,29 +67,40 @@ def _ghidra():
     return gid
 
 
-def _import_source(src):
-    """Build an archive from Metal source, import it, return the Ghidra log."""
+ARCHIVES = ROOT / "test" / "archives"
+
+
+def _import(fixture, src=None):
+    """Import a checked-in archive through the loader, return the Ghidra log.
+
+    Prefers the fixture under test/archives/ so this runs with only Ghidra --
+    no Metal toolchain, no GPU, which is what lets CI exercise the loader at
+    all. Falls back to building one when the fixture is missing and the
+    toolchain is present.
+    """
     gid = _ghidra()
-    if not shaderbuild.toolchain_available():
-        pytest.skip("Metal toolchain unavailable")
+    archive = ARCHIVES / f"{fixture}.bin"
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
-        msl, air, lib = d / "s.metal", d / "s.air", d / "s.metallib"
-        archive = d / "probe.bin"
-        msl.write_text(src)
-        for cmd in (
-            ["xcrun", "-sdk", "macosx", "metal", "-c", str(msl), "-o", str(air)],
-            ["xcrun", "-sdk", "macosx", "metallib", str(air), "-o", str(lib)],
-            [
-                "swift",
-                str(ROOT / "scripts" / "generate_binary_archive.swift"),
-                str(lib),
-                str(archive),
-            ],
-        ):
-            r = subprocess.run(cmd, capture_output=True, text=True)
-            if r.returncode or (cmd[0] == "swift" and not archive.exists()):
-                pytest.skip(f"could not build an archive: {r.stderr[:160]}")
+        if not archive.exists():
+            if src is None or not shaderbuild.toolchain_available():
+                pytest.skip(f"no fixture {archive.name} and no Metal toolchain")
+            msl, air, lib = d / "s.metal", d / "s.air", d / "s.metallib"
+            archive = d / "probe.bin"
+            msl.write_text(src)
+            for cmd in (
+                ["xcrun", "-sdk", "macosx", "metal", "-c", str(msl), "-o", str(air)],
+                ["xcrun", "-sdk", "macosx", "metallib", str(air), "-o", str(lib)],
+                [
+                    "swift",
+                    str(ROOT / "scripts" / "generate_binary_archive.swift"),
+                    str(lib),
+                    str(archive),
+                ],
+            ):
+                r = subprocess.run(cmd, capture_output=True, text=True)
+                if r.returncode or (cmd[0] == "swift" and not archive.exists()):
+                    pytest.skip(f"could not build an archive: {r.stderr[:160]}")
         proj = d / "proj"
         proj.mkdir()
         r = subprocess.run(
@@ -113,12 +124,17 @@ def _import_source(src):
 
 @pytest.fixture(scope="module")
 def one():
-    return _import_source(ONE_SHADER)
+    return _import("compute_one", ONE_SHADER)
 
 
 @pytest.fixture(scope="module")
 def three():
-    return _import_source(THREE_SHADERS)
+    return _import("compute_three", THREE_SHADERS)
+
+
+@pytest.fixture(scope="module")
+def render():
+    return _import("render_vf")
 
 
 def test_the_archive_imports(one):
@@ -172,3 +188,39 @@ def test_a_multi_shader_archive_exposes_every_shader(three):
     assert len(set(blocks)) == 3, f"block names collide: {blocks}"
     n = int(re.search(r"DUMPCHECK instructions=(\d+)", three).group(1))
     assert n >= 15, f"only {n} instructions across three shaders"
+
+
+def test_render_pipelines_load(render):
+    """__TEXT,__vertex and __TEXT,__fragment, which no compute archive produces.
+
+    Until scripts/generate_binary_archive.swift learned to build render
+    pipelines, no archive this repository could produce contained either
+    section, so the loader's handling of them had never been executed once.
+    """
+    assert "Import succeeded" in render, render[-2000:]
+    blocks = set(re.findall(r"DUMPCHECK block (\S+)", render))
+    assert {"__vertex", "__fragment"} <= blocks, (
+        f"expected a block for each render stage, got {sorted(blocks)}"
+    )
+    # Both stages are containers and both must be descended into.
+    assert render.count("nested Mach-O object(s); descending") >= 2, (
+        "a render stage was mapped without descending into its nested Mach-O"
+    )
+
+
+def test_render_shader_instructions_are_not_claimed_wrongly(render):
+    """The grammar does not model vertex/fragment code, and must not pretend to.
+
+    The derivation corpus is entirely `kernel void` compute shaders, so render
+    shaders reach encodings it has never seen: the decoder stalls on both
+    stages of this fixture -- vertex at byte 110, fragment at byte 64. Ghidra
+    renders what it cannot decode as UNKNOWN, which is the honest outcome and
+    is asserted here so that a future change which starts *silently* decoding
+    render code has to come with evidence.
+    """
+    assert "UNKNOWN" in render, (
+        "no UNKNOWN in a render archive. Either the grammar learned the "
+        "vertex/fragment encodings -- in which case docs/VALIDATION.md needs "
+        "the evidence and this test needs updating -- or something is framing "
+        "bytes it does not understand."
+    )

@@ -192,6 +192,12 @@ caveats when interpreting Ghidra output, and read
   `cpusubtype` matches the chosen GPU family, falling back to the first valid
   one, and logs every slice it saw with the reason. The others are not loaded,
   so a multi-architecture archive shows one architecture per import.
+- **Vertex and fragment shaders load but do not decode.** A render archive's
+  `__TEXT,__vertex` and `__TEXT,__fragment` are mapped, named and given entry
+  points, and then the derived grammar stalls on them: its corpus is entirely
+  compute kernels, so render code reaches encodings it has never seen. They come
+  back as `UNKNOWN` rather than as plausible wrong answers. See
+  [`docs/VALIDATION.md`](docs/VALIDATION.md) §3.3.3.
 - **No ray-tracing, mesh / task shading, or matrix-cooperative instructions
   are modelled.** Earlier releases carried constructors that claimed to; they
   were opcode assignments chosen by hand, and have been withdrawn.

@@ -76,6 +76,26 @@ jobs:
     - name: Build extension
       run: gradle buildExtension
 
+    # The loader had no CI coverage at all, and a bug that made the module
+    # useless -- it mapped a container Mach-O and disassembled its magic number
+    # -- survived a green suite because every decode figure is measured on
+    # bodies extracted beforehand, never through the loader. Building an archive
+    # needs macOS and a GPU, so the archives are checked in under test/archives/
+    # and this needs only the Ghidra downloaded above.
+    - name: Install the built extension into the downloaded Ghidra
+      run: |
+        set -euo pipefail
+        mkdir -p "$GHIDRA_INSTALL_DIR/Ghidra/Extensions"
+        unzip -q dist/*.zip -d "$GHIDRA_INSTALL_DIR/Ghidra/Extensions"
+        ls -d "$GHIDRA_INSTALL_DIR/Ghidra/Extensions/ghidra-applegpu"
+
+    - name: Loader end-to-end (imports a real archive through the loader)
+      env:
+        GHIDRA_TEST_INSTALL: ${{ env.GHIDRA_INSTALL_DIR }}
+      run: |
+        pip install pytest
+        pytest tests/test_loader_end_to_end.py -v
+
     - name: Generate SBOM
       run: |
         python3 -c "

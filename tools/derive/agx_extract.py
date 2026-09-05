@@ -132,6 +132,62 @@ def extract_text(path: Path) -> bytes:
     )
 
 
+CODE_SECTIONS = ("__compute", "__vertex", "__fragment", "__visible", "__kernel")
+
+
+def extract_all(path: Path):
+    """Every native shader body in an archive, as (section, index, bytes).
+
+    `extract_text` answers the single question the derivation harness asks --
+    give me THE shader -- and deliberately returns the first one from
+    __TEXT,__compute. Two things it therefore cannot see:
+
+      a multi-pipeline archive concatenates one nested Mach-O per pipeline
+      inside the SAME outer section, padded apart, so there are usually several
+
+      a render pipeline puts its code in __TEXT,__vertex and __TEXT,__fragment,
+      which __compute never matches at all
+
+    Both were invisible until AppleGpuLoader was taught to walk them, and the
+    difference between the two implementations is exactly the gap that let a
+    loader bug live behind a green test suite. This is the walk, so the Python
+    and the Java can be compared on the same archive.
+    """
+    buf = path.read_bytes()
+    buf, off = _agx_slice(buf)
+    out = []
+    for seg, sect, _flags, data in _sections(buf, off):
+        if seg != "__TEXT" or sect not in CODE_SECTIONS:
+            continue
+        # Scan for each nested object rather than stepping by the extent its
+        # load commands describe: the objects are padded apart, so stepping
+        # lands in the padding and finds only the first.
+        idx = 0
+        pos = 0
+        while pos + 32 <= len(data):
+            if data[pos : pos + 4] != b"\xcf\xfa\xed\xfe":
+                pos += 8
+                continue
+            found = None
+            try:
+                for nseg, nsect, nflags, ndata in _sections(data, pos):
+                    if (
+                        nseg == "__TEXT"
+                        and nsect == "__text"
+                        and (nflags & S_ATTR_PURE_INSTRUCTIONS)
+                        and ndata
+                    ):
+                        found = ndata
+                        break
+            except ExtractError:
+                found = None
+            if found is not None:
+                out.append((sect, idx, found))
+                idx += 1
+            pos += 8
+    return out
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
