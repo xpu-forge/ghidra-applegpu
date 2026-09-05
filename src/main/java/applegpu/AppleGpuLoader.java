@@ -55,6 +55,15 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
 
     // Mach-O load commands
     private static final int LC_SEGMENT_64   = 0x19;
+    // Section flag marking a section as containing only machine instructions.
+    // At the nested level, section NAME alone is not a safe selector: several
+    // metadata sections there are also called __compute.
+    private static final int S_ATTR_PURE_INSTRUCTIONS = 0x80000000;
+    // Bytes of fixed prologue at the head of a nested __TEXT,__text before the
+    // first instruction. tools/derive decodes from exactly this offset
+    // (realcov.ENTRY); disassembling from 0 instead renders the prologue as
+    // seven junk instructions ahead of the real code.
+    private static final int SHADER_ENTRY_OFFSET = 64;
     private static final int LC_SYMTAB       = 0x02;
     private static final int LC_DYSYMTAB     = 0x0B;
     private static final int LC_UUID         = 0x1B;
@@ -394,6 +403,27 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
             boolean isData = sectname.trim().equals("__const") ||
                              sectname.trim().equals("__data");
 
+            // DESCEND ONE LEVEL when this "code" section is really a container.
+            // See findNestedText: the archive's __TEXT,__compute is a nested
+            // Mach-O and the instructions are __TEXT,__text inside it. Without
+            // this the loader maps the inner object's header and Ghidra
+            // disassembles the magic number.
+            boolean descended = false;
+            if (isCode && sectSize > 0) {
+                long[] inner = findNestedText(reader, provider, baseOffset + sectFileOff);
+                if (inner != null) {
+                    descended = true;
+                    log.appendMsg(String.format(
+                        "    Section '%s,%s' is a nested Mach-O; descending to "
+                        + "__TEXT,__text at 0x%X size 0x%X",
+                        sectSegname, sectname, inner[0], inner[1]));
+                    // inner[0] is already absolute, so the baseOffset added
+                    // below must not be applied twice.
+                    sectFileOff = inner[0] - baseOffset;
+                    sectSize = inner[1];
+                }
+            }
+
             log.appendMsg(String.format("    Section '%s,%s': addr=0x%X size=0x%X%s",
                 sectSegname, sectname, sectAddr, sectSize,
                 isCode ? " [CODE]" : (isData ? " [DATA]" : "")));
@@ -437,9 +467,17 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
                     block.setExecute(isCode);
 
                     if (isCode) {
-                        // Create entry function — symbol table may rename it later
-                        api.createFunction(addr, blockName + "_entry");
-                        api.addEntryPoint(addr);
+                        // Create entry function — symbol table may rename it later.
+                        // On a nested __text the first SHADER_ENTRY_OFFSET bytes
+                        // are prologue, so the entry belongs after them; pointing
+                        // it at the block start makes Ghidra disassemble the
+                        // prologue as instructions.
+                        Address entry = addr;
+                        if (descended && sectSize > SHADER_ENTRY_OFFSET) {
+                            entry = addr.add(SHADER_ENTRY_OFFSET);
+                        }
+                        api.createFunction(entry, blockName + "_entry");
+                        api.addEntryPoint(entry);
                         foundCode = true;
                     }
                 } catch (Exception e) {
@@ -594,6 +632,82 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
      * __text; the other names are kept because shader libraries built for other
      * stages do use them (some keep all their code in __visible).
      */
+    /**
+     * Locate __TEXT,__text with the pure-instructions attribute inside a
+     * Mach-O that begins at {@code objOffset}, or return null.
+     *
+     * WHY THIS EXISTS. A Metal Binary Archive nests: the APPLEGPU slice is a
+     * Mach-O whose __TEXT,__compute section is ITSELF a Mach-O, and the native
+     * GPU instructions are __TEXT,__text inside that inner object. Mapping the
+     * outer __compute maps a Mach-O header, its load commands and four
+     * metadata blobs; Ghidra then disassembles the magic number and stops. The
+     * whole grammar decodes the inner bytes perfectly and a user importing an
+     * archive saw one UNKNOWN instruction, because every decode figure in this
+     * repository is measured on already-extracted bodies and none of them went
+     * through this loader.
+     *
+     * Section name is not a safe selector at the nested level -- several
+     * metadata sections there are also called __compute -- so this matches
+     * segment __TEXT, section __text, and requires S_ATTR_PURE_INSTRUCTIONS.
+     * That is the same rule tools/derive/agx_extract.py uses.
+     *
+     * @return {@code {absoluteFileOffset, size, vmAddr}} or null
+     */
+    private long[] findNestedText(BinaryReader reader, ByteProvider provider,
+            long objOffset) throws IOException {
+        long fileLen = provider.length();
+        if (objOffset < 0 || objOffset + 32 > fileLen) {
+            return null;
+        }
+        if (reader.readUnsignedInt(objOffset) != MH_MAGIC_64) {
+            return null;
+        }
+        int ncmds = reader.readInt(objOffset + 16);
+        if (ncmds < 0 || ncmds > 4096) {
+            return null;
+        }
+        long cmd = objOffset + 32;
+        for (int c = 0; c < ncmds; c++) {
+            if (cmd + 8 > fileLen) {
+                return null;
+            }
+            int cmdType = reader.readInt(cmd);
+            int cmdSize = reader.readInt(cmd + 4);
+            if (cmdSize <= 0) {
+                return null;
+            }
+            if (cmdType == LC_SEGMENT_64 && cmd + 72 <= fileLen) {
+                int nsects = reader.readInt(cmd + 64);
+                long so = cmd + 72;
+                for (int i = 0; i < nsects && so + 80 <= fileLen; i++, so += 80) {
+                    String sect = readFixedString(reader, so, 16).trim();
+                    // segname from the SECTION header (+16), not the segment
+                    // command. This nested object has one LC_SEGMENT_64 whose
+                    // command segname is the empty string, with the real names
+                    // carried per section -- reading it from the command yields
+                    // "" for every section and the __TEXT test never matches.
+                    String seg = readFixedString(reader, so + 16, 16).trim();
+                    if (!"__TEXT".equals(seg) || !"__text".equals(sect)) {
+                        continue;
+                    }
+                    int flags = reader.readInt(so + 64);
+                    if ((flags & S_ATTR_PURE_INSTRUCTIONS) == 0) {
+                        continue;
+                    }
+                    long vmAddr = reader.readLong(so + 32);
+                    long size = reader.readLong(so + 40);
+                    long off = reader.readInt(so + 48) & 0xFFFFFFFFL;
+                    if (size <= 0 || objOffset + off + size > fileLen) {
+                        return null;
+                    }
+                    return new long[] { objOffset + off, size, vmAddr };
+                }
+            }
+            cmd += cmdSize;
+        }
+        return null;
+    }
+
     private boolean isCodeSection(String segname, String name) {
         if (!"__TEXT".equals(segname.trim())) {
             return false;

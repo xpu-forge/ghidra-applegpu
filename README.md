@@ -87,6 +87,14 @@ one-to-one on mnemonics):
   It does not touch the G13 figure above: G13 keeps the hand-written grammar,
   and the two are separate languages that share only the pspec and cspec.
 
+  **Those figures are measured on extracted shader bodies, not through the
+  loader.** A Metal Binary Archive nests one Mach-O inside another, and the
+  loader mapped the outer level for some time — so the grammar decoded
+  perfectly while importing an archive in Ghidra produced a single `UNKNOWN`.
+  Fixed, and covered by `tests/test_loader_end_to_end.py`; importing a real
+  archive now yields the whole shader. See
+  [`docs/VALIDATION.md`](docs/VALIDATION.md) §3.3.3.
+
 A low UNKNOWN count is not evidence of correct decoding, and this module is a
 worked example of why — in both directions. G16 reaches 0 UNKNOWN on real M4
 code, and that figure is circular by construction, because its grammar is

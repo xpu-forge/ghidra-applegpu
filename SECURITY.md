@@ -40,9 +40,14 @@ rather than trusted.
 
 ### What is not mitigated
 
-- **The loader has no automated test coverage.** The checks above were verified
-  by hand with the procedure below. Nothing in CI exercises the Java loader, so
-  a regression in it would not be caught by the test suite.
+- **The loader's automated coverage does not run in CI.**
+  `tests/test_loader_end_to_end.py` imports a real archive through the loader
+  and requires instructions back, but it skips without both the Metal toolchain
+  and a Ghidra with the extension installed — neither of which CI has. The
+  bounds checks above are covered only by the manual procedure below. A
+  loader-only regression would not be caught by a green CI run, and one already
+  was not: the loader mapped the wrong Mach-O level for some time while every
+  decode figure stayed at 100%, because those figures never touch it.
 - **Only the first matching fat slice is loaded.** Additional slices are
   reported in the log and skipped. This is a completeness limitation, not a
   safety one.

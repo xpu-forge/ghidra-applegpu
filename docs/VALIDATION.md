@@ -432,6 +432,50 @@ The first two need macOS with the Metal toolchain and a real GPU
 (`MTLBinaryArchive` will not serialise without one). On other platforms the
 end-to-end tests skip rather than fail.
 
+### 3.3.3 The loader path, which none of the figures above exercise
+
+Every number in 3.3 comes from `scripts/validation/sweep_shaders.sh`, which
+sweeps shader bodies that `tools/derive/agx_extract.py` extracted beforehand.
+None of it goes through `AppleGpuLoader`, so the grammar can be perfect and a
+user who opens an archive in Ghidra can still see nothing. For a while that is
+exactly what happened.
+
+A Metal Binary Archive nests. The fat archive holds an APPLEGPU slice; that
+slice is a Mach-O; **its `__TEXT,__compute` section is itself another Mach-O**,
+and the native instructions are `__TEXT,__text` inside that inner object. The
+loader mapped the outer section, so Ghidra was handed the inner object's Mach-O
+header, disassembled the magic number as one `UNKNOWN` and stopped:
+
+| importing a real archive | before | after |
+|---|---|---|
+| instructions disassembled | **1** | **7** |
+| first instruction | `UNKNOWN 0xfacf` | `get_sr 0x3,thread_position_in_grid.x` |
+| bytes mapped as code | 1696 (the container) | 136 (the shader) |
+
+The seven are the whole of `out[idx] = a[idx]*b[idx] + c[idx]`: the thread
+index, three loads, an `fma`, a `store`, an `end`. Their boundaries agree
+exactly with the derived decoder's on the same bytes.
+
+Two details that cost time and are worth writing down. Section NAME is not a
+safe selector at the nested level -- several metadata sections there are also
+called `__compute` -- so the match is segment `__TEXT`, section `__text`, with
+`S_ATTR_PURE_INSTRUCTIONS`. And the segment name must be read from the SECTION
+header at +16, not from the segment command: this nested object has a single
+`LC_SEGMENT_64` whose command segname is the empty string, so reading it there
+yields `""` for every section and the `__TEXT` test never matches.
+`tools/derive/agx_extract.py` documents both; the loader repeated both mistakes
+because nothing compared them.
+
+The first 64 bytes of a nested `__text` are prologue -- `realcov.ENTRY` -- so
+the entry point is created after them. Pointing it at the block start made
+Ghidra render the prologue as seven junk instructions ahead of the real code.
+
+`tests/test_loader_end_to_end.py` builds an archive with the Metal toolchain,
+imports it through the actual loader and requires the instructions back. It
+skips without both the toolchain and a Ghidra with the extension installed,
+which is a lot of preconditions and is why the bug survived; run with them set,
+it fails on the pre-fix loader on three of its four assertions.
+
 ### 3.4.1 The harder negative control: another generation's real code
 
 Random bytes are the easy control. The hard one is real AGX-family code from a
