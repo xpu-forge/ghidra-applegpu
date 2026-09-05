@@ -432,6 +432,48 @@ The first two need macOS with the Metal toolchain and a real GPU
 (`MTLBinaryArchive` will not serialise without one). On other platforms the
 end-to-end tests skip rather than fail.
 
+### 3.4.1 The harder negative control: another generation's real code
+
+Random bytes are the easy control. The hard one is real AGX-family code from a
+generation this decoder does not model, which looks plausible because it is.
+Mesa's 555-case AGX2 corpus is that, and the two encodings do not overlap:
+
+| | Mesa AGX2 | real M4 |
+|---|---|---|
+| whole encodings in common | **0 of 555 × 501** | |
+| class-3 forms (byte[0] & 7 == 3) | 0 | 31 |
+| class-5 forms | 123 | 0 |
+| class-7 forms | 24 | 261 |
+| 14-byte instructions | 0 | 62 |
+
+Run through the same stream-level test as the headline figure:
+
+| | framed end to end | bytes consumed |
+|---|---|---|
+| real M4 shader code | 13/13 (100%) | 4110/4110 (100%) |
+| **foreign AGX code (Mesa)** | **9/200 (4.5%)** | **5444/65378 (8.3%)** |
+| random bytes | 0/200 (0%) | 174/64308 (0.3%) |
+
+Foreign code is consumed an order of magnitude more readily than noise — 8.3%
+against 0.3% — which is the point of having it. A change that began accepting
+another generation's encodings would move this number long before it moved the
+random-byte floor. It is not zero, and the nine bodies that do frame are a
+measured limit on how far the framing claim reaches.
+
+**A gate, not a target.** Tuning the decoder until it rejects this corpus would
+be fitting to Mesa. `tests/test_noisefloor.py` pins the ceiling and also asserts that
+this control stays *harder* than the random one, since otherwise it adds
+nothing.
+
+One caveat the same measurement exposes. This discrimination is **stream
+level**, not instruction level. Asked to decode isolated short buffers with no
+framing requirement, the decoder consumes 73% of Mesa's bytes and 54% of
+length-matched random bytes — a single six-byte buffer carries too little
+context to reject. The strength of the headline figure comes from requiring the
+whole stream to divide exactly and end on an end marker. Anyone decoding
+fragments rather than whole shader bodies should read the 0.3% with that in
+mind.
+
 ### 3.5 The round trip, which measures what the decoder does *not* read
 
 Every figure above scores what the decoder said. None of them can see a field

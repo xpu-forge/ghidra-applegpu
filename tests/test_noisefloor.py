@@ -61,3 +61,79 @@ def test_separation_is_large(measured):
         "AGX models score at or below their own noise floor on M4 code; this "
         "project's figures must not."
     )
+
+
+# ---------------------------------------------------------------------------
+# The harder control: real AGX-family code from a generation this does not model.
+# ---------------------------------------------------------------------------
+
+# Measured 2026-09-05. Ceilings, not equalities: the decoder refusing MORE
+# foreign code is progress and must not fail here.
+FOREIGN_FRAMED_MAX = 12  # of 200 bodies
+FOREIGN_BYTES_MAX = 0.12  # fraction of bytes consumed
+FOREIGN_SEPARATION_MIN = 85.0  # points below real code
+
+
+@pytest.fixture(scope="module")
+def foreign():
+    """Bodies built from Mesa's AGX2 corpus, or skip if it is not present."""
+    import random
+
+    real = noisefloor.real_bodies()
+    if not real:
+        pytest.skip("no *_m4max.bin under test/kernels/")
+    if not noisefloor.mesa_encodings():
+        pytest.skip("tests/corpus/agx2_cases.txt not present")
+    sizes = [len(t) for t in real]
+    import realcov
+
+    bodies = noisefloor.foreign_bodies(
+        sizes, 200, random.Random(noisefloor.SEED + 1), real[0][: realcov.ENTRY]
+    )
+    return noisefloor.measure(real), noisefloor.measure(bodies)
+
+
+def test_foreign_agx_code_is_refused_too(foreign):
+    """Random bytes are the easy control; another generation's code is the hard one.
+
+    Mesa's AGX2 encodings are real AGX-family instructions that this decoder
+    must still refuse -- across 555 of them and 501 real M4 instructions, not
+    one whole encoding is shared. They are structured in a way random bytes are
+    not, so the decoder consumes measurably more of them, and that is exactly
+    why they are worth testing: a change that starts accepting foreign code
+    would move this long before it moved the random-byte floor.
+
+    A GATE, NOT A TARGET. Tuning the decoder against this corpus would be
+    fitting to Mesa.
+    """
+    (_rf, _rn, rd, rt), (ff, fn, fd, ft) = foreign
+    assert fn == 200
+    assert ff <= FOREIGN_FRAMED_MAX, (
+        f"{ff}/200 foreign-ISA bodies framed end to end, above the {FOREIGN_FRAMED_MAX} "
+        "measured. The decoder is accepting code from a generation it does not model."
+    )
+    assert fd / ft <= FOREIGN_BYTES_MAX, (
+        f"{100 * fd / ft:.1f}% of foreign-ISA bytes consumed, above "
+        f"{100 * FOREIGN_BYTES_MAX:.0f}%"
+    )
+    sep = 100 * rd / rt - 100 * fd / ft
+    assert sep >= FOREIGN_SEPARATION_MIN, (
+        f"only {sep:.1f} points between real M4 code and another generation's; "
+        f"was {FOREIGN_SEPARATION_MIN}"
+    )
+
+
+def test_the_foreign_control_is_harder_than_the_random_one(foreign):
+    """If it were not, it would add nothing over the random-byte floor."""
+    import random
+
+    real = noisefloor.real_bodies()
+    sizes = [len(t) for t in real]
+    _, (_ff, _fn, fd, ft) = foreign
+    nf, nn, nd, nt = noisefloor.measure(
+        noisefloor.random_bodies(sizes, 200, random.Random(noisefloor.SEED))
+    )
+    assert fd / ft > nd / nt, (
+        "foreign AGX code is not consumed more readily than random bytes, so it "
+        "is not the harder control this test claims it is"
+    )
