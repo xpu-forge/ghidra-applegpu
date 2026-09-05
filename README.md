@@ -180,9 +180,10 @@ caveats when interpreting Ghidra output, and read
   bytes of p-code where the hardware writes two, because SLEIGH permits one
   export size per table. Most memory and texture operations are opaque
   `agx_*` p-code ops rather than modelled semantics.
-- **Fat-binary loader silently drops slices > 0.** `AppleGpuLoader.java`
-  loads only the first slice of a Metal Binary Archive (`if (i == 0)`).
-  Additional slices are discarded without a warning.
+- **Only one fat slice is loaded.** `AppleGpuLoader` picks the slice whose
+  `cpusubtype` matches the chosen GPU family, falling back to the first valid
+  one, and logs every slice it saw with the reason. The others are not loaded,
+  so a multi-architecture archive shows one architecture per import.
 - **No ray-tracing, mesh / task shading, or matrix-cooperative instructions
   are modelled.** Earlier releases carried constructors that claimed to; they
   were opcode assignments chosen by hand, and have been withdrawn.

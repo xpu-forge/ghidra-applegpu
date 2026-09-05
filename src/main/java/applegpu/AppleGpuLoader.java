@@ -224,6 +224,17 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
 
         BinaryReader beReader = new BinaryReader(provider, false);
         int nfat = beReader.readInt(4);
+        final long fatLen = provider.length();
+
+        // nfat is read from the binary. A crafted count walks the slice table
+        // off the end of the file; the table is 20 bytes per slice after an
+        // 8-byte header, so anything that cannot fit is rejected outright
+        // rather than discovered by an exception midway through the loop.
+        if (nfat < 0 || (long) nfat * 20 + 8 > fatLen) {
+            log.appendMsg("Metal Binary Archive: implausible slice count " + nfat
+                + " for a " + fatLen + "-byte file; not loading");
+            return;
+        }
 
         log.appendMsg("Metal Binary Archive: " + nfat + " architecture slice(s); "
             + "target family " + (targetVariant != null ? targetVariant : "(default)"));
@@ -244,7 +255,16 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
                 "  Slice %d: cputype=0x%X cpusubtype=0x%X (%s) offset=0x%X size=0x%X",
                 i, cputype, cpusubtype, (v != null ? v : "?"), offset, size));
 
-            if (i == 0) firstOffset = offset;
+            // A slice pointing outside the file is not a candidate. Without
+            // this the offset reaches loadMachOGpuDylib as a base for every
+            // subsequent read.
+            long end = Integer.toUnsignedLong(offset) + Integer.toUnsignedLong(size);
+            if (offset < 0 || size < 0 || end > fatLen) {
+                log.appendMsg(String.format(
+                    "  Slice %d lies outside the %d-byte file; ignored", i, fatLen));
+                continue;
+            }
+            if (firstOffset < 0) firstOffset = offset;
             if (chosenOffset < 0 && targetVariant != null && targetVariant.equals(v)) {
                 chosenOffset = offset;
             }
@@ -355,7 +375,15 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
         boolean foundCode = false;
         long sectOffset = cmdOffset + 72;
 
+        final long fileLen = provider.length();
         for (int s = 0; s < nsects; s++) {
+            // The section header itself must be inside the file. nsects comes
+            // from the binary, so a crafted value walks this loop off the end;
+            // the reads below would then throw and abandon the whole load.
+            if (sectOffset < 0 || sectOffset + 80 > fileLen) {
+                log.appendMsg("    Truncated section table; stopping at section " + s);
+                break;
+            }
             String sectname = readFixedString(reader, sectOffset, 16);
             String sectSegname = readFixedString(reader, sectOffset + 16, 16);
             long sectAddr = reader.readLong(sectOffset + 32);
@@ -370,7 +398,36 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
                 sectSegname, sectname, sectAddr, sectSize,
                 isCode ? " [CODE]" : (isData ? " [DATA]" : "")));
 
-            if ((isCode || isData) && sectSize > 0) {
+            // sectFileOff and sectSize are attacker-controlled: both are read
+            // straight out of the binary and sectSize is a 64-bit field. Passed
+            // to createMemoryBlock unchecked, a crafted size is an allocation
+            // request of that many bytes, and an OutOfMemoryError is an Error
+            // rather than an Exception so the catch below would not hold it.
+            // The file is memory-safe either way -- this is availability, not
+            // corruption -- but SECURITY.md claimed a bounds check that did not
+            // exist, so here it is.
+            // sectAddr is equally attacker-controlled and reaches
+            // addressSpace.getAddress() below, which throws
+            // AddressOutOfBoundsException for anything outside a 32-bit space.
+            // That call sits before the try, so an unchecked value aborted the
+            // whole import rather than skipping one section -- found by feeding
+            // the loader a crafted addr, not by reading the code.
+            long maxAddr = addressSpace.getMaxAddress().getOffset();
+            boolean addrOk = sectAddr >= 0 && sectAddr <= maxAddr
+                && sectSize <= maxAddr - sectAddr + 1;
+            boolean inFile = sectFileOff >= 0 && sectSize >= 0
+                && baseOffset >= 0
+                && baseOffset + sectFileOff >= 0
+                && baseOffset + sectFileOff + sectSize <= fileLen
+                && addrOk;
+            if ((isCode || isData) && sectSize > 0 && !inFile) {
+                log.appendMsg(String.format(
+                    "    Section '%s,%s' claims addr 0x%X offset 0x%X size 0x%X, "
+                    + "outside a %d-byte file or a %d-byte address space; skipped",
+                    sectSegname, sectname, sectAddr, baseOffset + sectFileOff,
+                    sectSize, fileLen, maxAddr + 1));
+            }
+            if ((isCode || isData) && sectSize > 0 && inFile) {
                 Address addr = addressSpace.getAddress(sectAddr);
                 try (InputStream is = provider.getInputStream(baseOffset + sectFileOff)) {
                     String blockName = sectname.trim();
