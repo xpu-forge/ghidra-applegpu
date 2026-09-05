@@ -9,7 +9,13 @@ data/languages/
   applegpu.pspec            Processor spec (PC, SR rename annotations)
   applegpu_g13.slaspec      G13 (M1/A14) main spec
   applegpu_g14.slaspec      G14 (M2/A15/A16) — extends G13
-  applegpu_g15.slaspec      G15/G16 (M3/M4/A17) — mesh + ray tracing stubs
+  applegpu_g15.slaspec      G15 (M3/A17) — includes applegpu_agx2.sinc only
+  applegpu_g16.slaspec      G16 (M4/A18) — includes applegpu_derived.sinc only
+  applegpu_agx2.sinc        GENERATED from Mesa's AGX2.xml; mnemonic-only.
+                            Carries Mesa's MIT notice obligation -- see
+                            NOTICE.md
+  applegpu_derived.sinc     GENERATED from tools/derive/agx_decode.py; 22086
+                            constructors, operand fields, opaque agx_op() pcode
   applegpu_base.sinc        Registers, tokens, address spaces, subtables, pcodeops
   applegpu_alu.sinc         Integer ALU: iadd, imad, bfi, bitop, convert, icmpsel, mov, get_sr
   applegpu_float.sinc       Float ALU: fadd, fmul, ffma, funop (12 variants), fcmpsel, half-precision
@@ -63,6 +69,20 @@ Source type encoding (high 2 bits):
 Float source modifiers: `00`=none, `01`=abs, `10`=neg, `11`=neg(abs)
 
 ## Adding a New Instruction
+
+> **Which workflow you are in matters, and the two must not be mixed.**
+>
+> The steps below are for the **hand-written G13/G14 grammar**, and they lean
+> on the community reference decoder (dougallj/applegpu: `applegpu.py`,
+> `agx_opcodes.py`) as ground truth. That is legitimate here -- the G13 figures
+> in `docs/VALIDATION.md` §3.1 are explicitly *agreement with that reference*
+> -- but it means anything derived this way carries that lineage.
+>
+> **`tools/derive/` uses a different method, and these steps do not apply to
+> it.** Encodings there are derived by minimal-pair differential compilation
+> against Apple's own toolchain. See `tools/derive/README.md` and
+> `PROVENANCE.md`. The G16 grammar is generated from that
+> harness.
 
 1. Find the opcode in `applegpu.py` (InstructionDesc subclass) or `agx_opcodes.py`
 2. Note: opcode byte, instruction sizes (short, long), operand descriptors

@@ -4,7 +4,9 @@
 Ghidra processor module for **Apple GPU (AGX)** — disassembly and decompilation
 of native Metal GPU shader binaries.
 
-The first public Ghidra module for Apple GPU code.
+Apple ships no GPU disassembler and no ISA documentation, so everything here
+is reverse-engineered; what each claim rests on is recorded rather than
+asserted.
 
 ## Supported Hardware
 
@@ -12,7 +14,8 @@ The first public Ghidra module for Apple GPU code.
 |---|---|---|---|
 | **G13** | Tonga | A14, M1 / Pro / Max / Ultra | Modelled. Measured at **18.8% exact operand-level agreement** with the community reference — see below |
 | **G14** | Staten | A15, A16, M2 / Pro / Max / Ultra | Shares the G13 grammar. No G14-specific encodings are modelled |
-| **G15 / G16** | — | A17 Pro, M3 / M4 + Pro / Max | A mnemonic-only grammar transcribed from Mesa's AGX model. **Not validated for G15/G16 silicon — see below** |
+| **G15** | — | A17 Pro, M3 / Pro / Max | A mnemonic-only grammar generated from Mesa's `AGX2.xml`. **Not validated for G15 silicon — see below** |
+| **G16** | — | A18, M4 / Pro / Max | A grammar generated from `tools/derive/agx_decode.py`. Frames all thirteen real M4 binaries with 0 UNKNOWN — see below |
 
 ## Accuracy and validation status
 
@@ -31,20 +34,21 @@ one-to-one on mnemonics):
   figure before this audit was 2.2%. It is not a good score. It is a measured
   one, and the gaps behind it are enumerated in
   [`docs/VALIDATION.md`](docs/VALIDATION.md) rather than papered over.
-- **G15/G16: unvalidated, and not validatable today.** The grammar for these
-  variants is generated from Mesa's `AGX2.xml`, and it reproduces that model
-  exactly (555/555 mnemonics and lengths). But "AGX2" is Mesa's second-
-  generation *model of the ISA*, not GPU generation two: a decoder written
-  purely for the G13 (M1) generation decodes Mesa's entire AGX2 corpus with
-  100% length agreement. And real M4-class shader code — the thirteen genuine
-  Apple binaries in `test/kernels/` — is decoded by **neither** community
-  reference at any alignment. **The G15/G16-era encoding is not publicly
-  modelled. This module does not decode it, and does not claim to.**
-- **On real M4-class shader bodies, roughly 61% of the instruction stream does
-  not decode at all** and comes back UNKNOWN. That number used to read 3.2%,
-  because 45 placeholder constructors with invented names, guessed lengths and
-  empty semantics had been added to absorb exactly those bytes. They have been
-  withdrawn.
+- **G15: unvalidated against its own silicon.** Its grammar is generated from
+  Mesa's `AGX2.xml` and reproduces that model exactly (555/555 mnemonics and
+  lengths). But "AGX2" is Mesa's second-generation *model of the ISA*, not GPU
+  generation two: a decoder written purely for the G13 (M1) generation decodes
+  Mesa's entire AGX2 corpus with 100% length agreement. Real M4-class shader
+  code is decoded by **neither** community reference at any alignment, so the
+  G15-era encoding is not publicly modelled and this variant does not claim to
+  decode it.
+- **On real M4-class shader bodies, the G13/G14 grammar leaves roughly 61% of
+  the instruction stream undecoded**, coming back UNKNOWN. That number used to
+  read 3.2%, because 45 placeholder constructors with invented names, guessed
+  lengths and empty semantics had been added to absorb exactly those bytes.
+  They have been withdrawn. The figure is a property of the G13-era grammar
+  applied to hardware two generations later, and it is what the G16 variant
+  below exists to answer.
 
 - **Derivation harness, separate from the figures above.** The harness in
   [`tools/derive/`](tools/derive/README.md) derives encodings by minimal-pair
@@ -72,11 +76,23 @@ one-to-one on mnemonics):
   density of 0.125 per byte, that is a 4.5e-16 coincidence. A decoder that
   merely tiled bytes plausibly would not survive that test.
 
-  **None of this applies to the SLEIGH module above.** The derived tables have
-  not been folded into the grammar, so the G13 figure is unmoved.
+  **This is now the G16 grammar.** `applegpu_derived.sinc` is generated from
+  `agx_decode.py` — 22086 constructors, every mnemonic taken from the decoder
+  rather than written by hand — and `applegpu_g16.slaspec` includes it and
+  nothing else. Swept through Ghidra over the thirteen real binaries it decodes
+  501 instructions and 4110 bytes with **0 UNKNOWN**. The constructors carry
+  operand fields but opaque `agx_op()` p-code, so this buys structure and
+  dataflow, not semantics.
+
+  It does not touch the G13 figure above: G13 keeps the hand-written grammar,
+  and the two are separate languages that share only the pspec and cspec.
 
 A low UNKNOWN count is not evidence of correct decoding, and this module is a
-worked example of why. See [`docs/VALIDATION.md`](docs/VALIDATION.md) for the
+worked example of why — in both directions. G16 reaches 0 UNKNOWN on real M4
+code, and that figure is circular by construction, because its grammar is
+generated from the decoder the measurement scores against;
+[`docs/VALIDATION.md`](docs/VALIDATION.md) §3.3.2 says so before it says
+anything else. See [`docs/VALIDATION.md`](docs/VALIDATION.md) for the
 method, the per-family breakdown, the full list of what is deliberately left
 undecoded, and instructions for reproducing every figure above.
 
@@ -93,7 +109,7 @@ undecoded, and instructions for reproducing every figure above.
 
 ## Features
 
-### Instruction Decoding (~100 opcodes)
+### Instruction Decoding (G13 grammar)
 - **Integer ALU:** `iadd`, `isub`, `imad`, `imsub`, `bfi`, `extr`, `asr`, `bitop`, `convert`, `icmpsel`
 - **Float ALU:** `fadd`, `fmul`, `ffma` (32-bit and 16-bit variants)
 - **Float unary:** `floor`, `ceil`, `trunc`, `roundeven`, `rcp`, `rsqrt`, `sin_pt_1`, `sin_pt_2`, `log2`, `exp2`, `dfdx`, `dfdy`
@@ -124,11 +140,16 @@ undecoded, and instructions for reproducing every figure above.
   All four build clean under `sleigh -l` (zero "cannot be distinguished").
 - **G13** is the hand-written grammar and the only one with operands and
   p-code. **G14** shares it; no G14-specific encoding is modelled.
-- **G15/G16** carry a separate grammar generated from Mesa's `AGX2.xml` by
+- **G15** carries a grammar generated from Mesa's `AGX2.xml` by
   `scripts/gen_agx2_sleigh.py`. It is mnemonic-only — every constructor is
   `:mnemonic is <bits> { agx2_op(); }`, with no operands and no semantics — and
-  the model it transcribes is a G13/G14-era one despite the file's name. See
-  [`docs/VALIDATION.md`](docs/VALIDATION.md) §1–2.
+  the model it transcribes is a G13/G14-era one despite the file's name. It
+  carries Mesa's MIT notice obligation; see
+  [`NOTICE.md`](NOTICE.md) and [`docs/VALIDATION.md`](docs/VALIDATION.md) §1–2.
+- **G16** carries `applegpu_derived.sinc`, generated from the
+  derivation in `tools/derive/`. 22086 constructors, operand fields on 22051 of
+  them, opaque `agx_op()` p-code throughout. It does not include the G15
+  grammar file.
 - **Auto-selection by GPU family:** `AppleGpuLoader` reads the Mach-O
   `cpusubtype` and offers the matching language (G13/G14/G16), newest
   preferred, and loads the matching fat slice. The `applegpu.opinion` entry is
@@ -149,9 +170,12 @@ caveats when interpreting Ghidra output, and read
   compare-select condition codes, the `funop` and `simd_op` selectors, the
   `lsl` shift operand, register numbers above the 6-bit operand field — are
   listed individually in `docs/VALIDATION.md` §4.
-- **G15/G16 are not validated for the silicon they are named after**, and real
-  M4-class code is decoded by no publicly available model. See §2 of the same
-  document.
+- **G15 is not validated for the silicon it is named after**, and no publicly
+  available model decodes real M4-class code. See §2 of the same document.
+  G16 is the answer to that gap and is validated differently — against Apple's
+  own compiler output rather than against a reference — which is a weaker
+  guarantee than a vendor disassembler and a stronger one than agreement with
+  a model that does not decode the hardware at all.
 - **P-code is approximate.** A 16-bit half-register destination writes four
   bytes of p-code where the hardware writes two, because SLEIGH permits one
   export size per table. Most memory and texture operations are opaque
@@ -162,13 +186,13 @@ caveats when interpreting Ghidra output, and read
 - **No ray-tracing, mesh / task shading, or matrix-cooperative instructions
   are modelled.** Earlier releases carried constructors that claimed to; they
   were opcode assignments chosen by hand, and have been withdrawn.
-- **`docs/opcodes.csv` is stale.**
-- **The derived tables name under half of what they frame.** `tools/derive/`
-  frames every byte of the thirteen real binaries while 30% of the
-  instructions it decodes still render as a placeholder rather than a
-  named operation. Useful for dataflow reasoning
-  over a shader; not yet a readable disassembly, and not yet folded into the
-  SLEIGH grammar.
+- **The derived grammar names under half of what it frames.** `tools/derive/`
+  frames every byte of the thirteen real binaries, and 150 of the 501
+  instructions it decodes (30%) still render as a placeholder such as
+  `math?b1=0x00,b6=0x08` rather than a named operation. Roughly 32% of the bits
+  in those binaries are placed by a rule the encoder can state; the rest are
+  carried through unmodelled. That makes G16 useful for framing and dataflow
+  reasoning over a shader, and not yet a readable disassembly.
 - **Regression coverage.** `tests/test_agx2_corpus.py` drives
   `analyzeHeadless` over the 555-case Mesa corpus and gates the AGX2 grammar
   on base-mnemonic match. The operand-level harness under

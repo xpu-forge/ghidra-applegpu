@@ -151,7 +151,7 @@ however, a measured one, and it is eight times the 2.2% the module actually
 achieved before this work — which nobody had ever measured, because the module
 had never been compared against anything at operand level.
 
-### 3.2 G15/G16 (AGX2) grammar
+### 3.2 G15 (AGX2) grammar
 
 The AGX2 grammar is *generated* from Mesa's `AGX2.xml` and then compared
 against Mesa's own test corpus. That is a transcription check, not an
@@ -203,7 +203,9 @@ UNKNOWN consumes two bytes and a decoded instruction up to sixteen, so the
 byte-level figure is 37.4% (1538 of 4110). `sweep_shaders.sh` used to print it
 as `unknown_rate` beside a byte count, which read as a byte rate; it is now
 `unknown_item_rate`. And the four advertised variants are two grammars: the G13
-and G14 sweeps are byte-identical, as are G15 and G16.
+and G14 sweeps are byte-identical, and G15 carries the AGX2 grammar
+alone -- G16 was generated from it too when these figures were taken, and is
+now generated from the derivation instead, which §3.3.2 measures separately.
 
 ### 3.3.1 What kind of wrong
 
@@ -214,7 +216,7 @@ of these thirteen binaries is corroborated by seventeen of seventeen compiler
 branch displacements landing on the boundaries it computes.
 `tools/derive/grammar_agreement.py` produces this:
 
-| of 4110 bytes, 501 real instructions | G13/G14 | G15/G16 |
+| of 4110 bytes, 501 real instructions | G13/G14 | G15 |
 |---|---|---|
 | sweep steps | 1262 | 1406 |
 | exact — right offset, right length | 19 | 20 |
@@ -226,15 +228,16 @@ branch displacements landing on the boundaries it computes.
 | … on a real boundary | 89 (18.1%) | 83 (23.9%) |
 | … also the right length | 19 (3.9%) | 20 (5.7%) |
 
-So of everything the grammar asserts on real M4 code, **82% (G13) and 76%
-(G15/G16) is a rendered instruction beginning inside some other instruction.**
-That, not the UNKNOWN rate, is the dominant failure. Only 126 of 4110 bytes
-(3.1%) lie inside an instruction the grammar gets entirely right.
+So of everything these two grammars assert on real M4 code, **82% (G13) and
+76% (G15) is a rendered instruction beginning inside some other
+instruction.** That, not the UNKNOWN rate, is the dominant failure. Only 126 of
+4110 bytes (3.1%) lie inside an instruction the G13 grammar gets entirely
+right.
 
 Seen from the reference side — what happens to each of the 501 real
 instructions — the same measurement reads:
 
-| | G13/G14 | G15/G16 |
+| | G13/G14 | G15 |
 |---|---|---|
 | recovered (offset and length) | 19 (3.8%) | 20 (4.0%) |
 | visited, wrong length | 70 (14.0%) | 63 (12.6%) |
@@ -250,7 +253,7 @@ boundary desynchronises the sweep until it happens to land back on one. The
 damage is therefore not a count of independent errors, and the two possibilities
 imply different fixes:
 
-| | G13/G14 | G15/G16 |
+| | G13/G14 | G15 |
 |---|---|---|
 | desync episodes | 290 | 325 |
 | off-boundary steps they cover | 952 | 1059 |
@@ -279,6 +282,47 @@ operand change — removes all 404 mis-aligned decodes and all 191 skipped
 instructions, because every one of them is inside an episode. And the work is
 bounded by instruction family, not by error count: about fourteen families, not
 four hundred corrections.
+
+### 3.3.2 G16 (derived) grammar, and why its 100% proves less than it looks
+
+The same sweep, same thirteen binaries, `applegpu_g16.slaspec`, which includes
+the grammar generated from `tools/derive/agx_decode.py`:
+
+| of 4110 bytes, 501 real instructions | G13/G14 | G15 | **G16 (derived)** |
+|---|---|---|---|
+| sweep steps | 1262 | 1406 | **501** |
+| exact — right offset, right length | 19 | 20 | **501** |
+| mis-sized | 70 | 63 | **0** |
+| mis-aligned — starts mid-instruction | 404 | 265 | **0** |
+| UNKNOWN | 757 | 1038 | **0** |
+| no-decode | 12 | 20 | **0** |
+| UNKNOWN + no-decode, of stream items | 60.9% | 75.2% | **0.0%** |
+| bytes inside an exactly-correct instruction | 126 (3.1%) | 120 (2.9%) | **4110 (100%)** |
+
+**Read that 100% with the circularity in front of it.** The G16 grammar is
+generated from `agx_decode.py`, and `grammar_agreement.py` scores every sweep
+against that same decoder. The two cannot disagree about where instructions
+begin, because one is a transcription of the other. This measures whether the
+generator loses anything on the way from Python into SLEIGH — which is a real
+question, and one that has failed before: the grammar carried its own operation
+names for a while and drifted from the decoder's, so Ghidra printed `minmax`
+for bytes the decoder had renamed. `tools/derive/grammar_names.py` and
+`tests/test_grammar_names.py` now gate exactly that, and the shipped grammar
+answers the decoder's name for 474 of 490 real instructions, generalises on 16,
+and contradicts on none.
+
+What the 100% is *not* is independent evidence that the decoder frames these
+binaries correctly. That claim rests on §3.4 instead: the noise floor, the
+dataflow consistency check, and seventeen of seventeen compiler-written branch
+displacements landing on boundaries the decoder computed without reference to
+them. Comparing G16 against the other two columns is fair — they are different
+grammars measured the same way — but the right comparison for the derivation
+itself is §3.4, not this table.
+
+The G15 column is the mirror image and is worth stating beside it: 100% of
+Mesa's own corpus (§3.2) and 0.0% exactly-correct bytes here. Both grammars
+score 100% against the model they were generated from. Only one of those models
+was built from this silicon.
 
 ### 3.4 The derivation harness (`tools/derive/`)
 
@@ -520,9 +564,12 @@ python3 scripts/validation/compare_agx2.py g16.txt tests/corpus/agx2_cases.txt
 #    breakdown of §3.3. The sweep exits non-zero unless all thirteen bodies
 #    produced a SWEEP line; a partial sweep scores only the survivors, which
 #    raises every rate it prints.
+# All three distinct grammars: G13/G14 hand-written, G15 from Mesa's AGX2.xml,
+# G16 from the derivation. G14 is byte-identical to G13 and is not swept again.
 scripts/validation/sweep_shaders.sh data/languages G13 sweep_g13.txt
+scripts/validation/sweep_shaders.sh data/languages G15 sweep_g15.txt
 scripts/validation/sweep_shaders.sh data/languages G16 sweep_g16.txt
-python3 tools/derive/grammar_agreement.py sweep_g13.txt sweep_g16.txt
+python3 tools/derive/grammar_agreement.py sweep_g13.txt sweep_g15.txt sweep_g16.txt
 
 # 7. The same numbers as a regression gate (skips without the two GHIDRA_ vars)
 pytest tests/test_grammar_agreement.py --runslow

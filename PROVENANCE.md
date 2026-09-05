@@ -71,12 +71,16 @@ Apple publishes no GPU disassembler, so this module cannot be checked against
 the vendor at all. What it has been checked against, and how far that goes, is
 recorded in full in [`docs/VALIDATION.md`](docs/VALIDATION.md): the short form
 is 18.8% exact operand-level agreement for G13 against the two community
-models of the ISA, and no validation whatsoever for G15/G16, whose encoding is
-not publicly modelled.
+models of the ISA; no validation whatsoever for G15, whose encoding is not
+publicly modelled; and for G16 a different kind of check entirely, against
+Apple's own compiler output rather than against a reference model, described
+below and in `docs/VALIDATION.md` §3.4.
 
 Separately, and not to be conflated with that figure: the derivation harness
 frames all 13 genuine Apple M4 binaries end to end, 4110/4110 bytes, and
-534/534 of its own shader corpus (`docs/VALIDATION.md` §3.4). Only 11 of the 13
+534/534 of its own shader corpus (`docs/VALIDATION.md` §3.4). That harness now
+generates the G16 grammar, so the G16 variant inherits the framing and decodes
+those binaries through Ghidra with 0 UNKNOWN. Only 11 of the 13
 additionally pass the dataflow check, which is stated beside the headline
 rather than below it.
 That is internal consistency against the compiler's own output, not agreement

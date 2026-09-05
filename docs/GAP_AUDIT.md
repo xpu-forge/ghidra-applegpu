@@ -61,7 +61,15 @@ Three variants are declared:
 `applegpu.opinion` auto-selects **G13** for Mach-O cputype `0x1000013`
 regardless of cpusubtype, so M2/M3/M4 imports silently land on the G13 spec.
 
-### 1.4 `docs/opcodes.csv`
+### 1.4 `docs/opcodes.csv` — REMOVED
+
+Resolved by deletion rather than refresh, 2026-09-05. The file described a
+G13-era opcode set, it was already flagged stale in the README, and a published
+opcode table that disagrees with the shipped grammar is worse than no table:
+readers quote it. The grammars themselves are the reference now, and
+`docs/VALIDATION.md` §3 measures each one. The original text follows.
+
+#### (historical)
 
 Present, 45 rows covering opcodes `0x00 … 0xF5`. Matches the categories in
 the `.sinc` files; **does not include** any of the G16+ opcodes catalogued

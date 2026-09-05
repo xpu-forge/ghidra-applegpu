@@ -16,19 +16,15 @@ from Mesa. It is included by the **G15** language variant
 The G13, G14 and G16 variants do not include it. Dropping the G15 variant and this one file removes this
 obligation; nothing else in the module depends on either.
 
-Per the header recorded in the generated file, the upstream ISA description is
-MIT licensed, Copyright Valve Corporation, 2025.
-
-> **Verify before you publish.** The copyright line above is taken from this
-> repository's own record of the upstream header, not from a fresh reading of
-> Mesa. MIT requires the copyright notice *as it appears upstream*, so confirm
-> the exact holder and year against `src/asahi/isa/AGX2.xml` in the Mesa tree
-> before distributing, and correct this file if it differs.
-
 The upstream file carries, verbatim:
 
     Copyright 2025 Valve Corporation
     SPDX-License-Identifier: MIT
+
+Checked against `src/asahi/isa/AGX2.xml` on Mesa's `main` branch on
+2026-09-05, and it agrees with the header this repository had already recorded
+in the generated file. MIT requires the copyright notice as it appears
+upstream, which is why it is quoted rather than paraphrased.
 
 ### MIT License
 
