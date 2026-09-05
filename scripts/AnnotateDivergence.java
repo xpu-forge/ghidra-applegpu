@@ -120,8 +120,12 @@ public class AnnotateDivergence extends GhidraScript {
                     summary += "\n⚠ DEEPLY NESTED — potential performance issue";
                 }
 
-                String existing = listing.getComment(func.getEntryPoint(),
-                    CodeUnit.PLATE_COMMENT);
+                // getComment takes (type, address), not (address, type). With
+                // the arguments swapped this script did not compile at all
+                // against Ghidra 12.1.3, and because Ghidra compiles every
+                // script on the -scriptPath, it took the others down with it.
+                String existing = listing.getComment(CodeUnit.PLATE_COMMENT,
+                    func.getEntryPoint());
                 if (existing != null) {
                     listing.setComment(func.getEntryPoint(),
                         CodeUnit.PLATE_COMMENT, existing + "\n" + summary);

@@ -110,8 +110,12 @@ def _import(fixture, src=None):
                 "T",
                 "-import",
                 str(archive),
+                # A directory of its own, NOT scripts/. Ghidra compiles every
+                # script on the path, and some of the repo's other scripts do
+                # not compile against 12.1.3 -- one bad neighbour aborts the
+                # run and the failure reads as a loader problem.
                 "-scriptPath",
-                str(ROOT / "scripts"),
+                str(ROOT / "tests" / "ghidra_scripts"),
                 "-postScript",
                 "AppleGpuLoaderCheck.java",
             ],

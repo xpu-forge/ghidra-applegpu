@@ -96,6 +96,23 @@ jobs:
         pip install pytest
         pytest tests/test_loader_end_to_end.py -v
 
+    # Ghidra compiles every script on the -scriptPath, so one that does not
+    # build takes the whole run down with it. AnnotateDivergence.java had its
+    # getComment arguments the wrong way round and broke the others; nothing
+    # compiled these before.
+    - name: Ghidra scripts compile
+      run: |
+        set -euo pipefail
+        rm -rf /tmp/scriptcheck && mkdir -p /tmp/scriptcheck
+        "$GHIDRA_INSTALL_DIR/support/analyzeHeadless" /tmp/scriptcheck T \
+          -import test/archives/compute_one.bin -noanalysis \
+          -scriptPath scripts -postScript AppleGpuShaderInfo.java 2>&1 | tee /tmp/sc.log
+        if grep -qE '\.java:[0-9]+: error' /tmp/sc.log; then
+          echo "a Ghidra script failed to compile:"
+          grep -E '\.java:[0-9]+: error' /tmp/sc.log
+          exit 1
+        fi
+
     - name: Generate SBOM
       run: |
         python3 -c "
