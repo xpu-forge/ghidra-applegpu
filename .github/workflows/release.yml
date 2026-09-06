@@ -79,10 +79,28 @@ jobs:
         sha256sum *.zip > SHA256SUMS
         cat SHA256SUMS
 
-    - name: Generate attestation
+    # Build provenance may not be available for the repository. Left in and
+    # made non-blocking rather than deleted, so it starts working by itself
+    # once it is.
+    #
+    # It must not gate the release. On the first tag it failed, which skipped
+    # "Create release" entirely -- the artifacts built cleanly and nothing was
+    # published.
+    - name: Generate attestation (best effort; unavailable on private repos)
+      id: attest
+      continue-on-error: true
       uses: actions/attest-build-provenance@v2
       with:
         subject-path: 'dist/*.zip'
+
+    - name: Record whether the artifacts are attested
+      id: attestation_status
+      run: |
+        if [ "${{ steps.attest.outcome }}" = "success" ]; then
+          echo "note=Build provenance attestation: **attested**." >> "$GITHUB_OUTPUT"
+        else
+          echo "note=Build provenance attestation: **not available** for this private repository on the current plan. Verify the artifact with the SHA256SUMS below instead." >> "$GITHUB_OUTPUT"
+        fi
 
     - name: Create release
       uses: softprops/action-gh-release@v2
@@ -93,3 +111,8 @@ jobs:
           sbom.json
         generate_release_notes: true
         draft: false
+        # Say plainly whether the artifacts carry provenance. A release that
+        # silently ships unattested artifacts from a workflow that advertises
+        # attestation is worse than one that says so.
+        body: |
+          ${{ steps.attestation_status.outputs.note }}
