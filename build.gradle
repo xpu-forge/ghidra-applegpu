@@ -72,6 +72,15 @@ buildExtension {
     exclude '**/__pycache__/**'
     exclude '**/*.pyc'
 
+    // A Ghidra installation, or any archive, that happens to be sitting in the
+    // working directory. CI used to unpack Ghidra into the checkout, and the
+    // whole install went into the extension -- 1.1 GB instead of 230 KB. The
+    // workflows now unpack elsewhere; this is the belt to that pair of braces,
+    // because the failure is silent and only visible as a file size.
+    exclude 'ghidra_*_PUBLIC/**'
+    exclude 'ghidra*.zip'
+    exclude '**/*.zip'
+
     // Compiled grammars. These are build output of the .slaspec files beside
     // them, they are gitignored, and one left over from a local sleigh run is
     // not necessarily built from the .sinc being shipped -- a stale .sla that

@@ -69,9 +69,12 @@ jobs:
       run: |
         # Release assets carry a build-date suffix; without it the URL 404s and
         # wget -q fails silently, so the unzip below reports a bogus error.
-        wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${{ matrix.ghidra-version }}_build/ghidra_${{ matrix.ghidra-version }}_PUBLIC_20260817.zip" -O ghidra.zip
-        unzip -q ghidra.zip
-        echo "GHIDRA_INSTALL_DIR=$(pwd)/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
+        # Unpack OUTSIDE the checkout: Ghidra's buildExtension zips the module
+        # directory, so an install in the repo root ends up inside the
+        # extension. One build came to 1.1 GB that way before it was caught.
+        wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${{ matrix.ghidra-version }}_build/ghidra_${{ matrix.ghidra-version }}_PUBLIC_20260817.zip" -O "$RUNNER_TEMP/ghidra.zip"
+        unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
+        echo "GHIDRA_INSTALL_DIR=$RUNNER_TEMP/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
 
     - name: Build extension
       run: gradle buildExtension
@@ -82,6 +85,34 @@ jobs:
     # bodies extracted beforehand, never through the loader. Building an archive
     # needs macOS and a GPU, so the archives are checked in under test/archives/
     # and this needs only the Ghidra downloaded above.
+
+    # The extension is a grammar, a small jar and some docs: a few hundred KB.
+    # Anything near a megabyte means the zip has swallowed something it should
+    # not have -- a Ghidra install, a corpus, a build tree. One build came to
+    # 1.1 GB and nothing noticed, because size is the only symptom.
+    - name: Distributable is the expected size and contents
+      run: |
+        set -euo pipefail
+        Z=$(ls dist/*.zip)
+        BYTES=$(stat -c%s "$Z")
+        FILES=$(unzip -l "$Z" | tail -1 | awk '{print $2}')
+        echo "$Z: $BYTES bytes, $FILES files"
+        if [ "$BYTES" -gt 5000000 ]; then
+          echo "::error::extension zip is $BYTES bytes, over the 5 MB ceiling"
+          unzip -l "$Z" | sort -k1 -n -r | head -20
+          exit 1
+        fi
+        if [ "$FILES" -gt 200 ]; then
+          echo "::error::extension zip has $FILES files, over the 200 ceiling"
+          unzip -l "$Z" | head -40
+          exit 1
+        fi
+        # Nothing private, no Ghidra install, no test corpus.
+        if unzip -l "$Z" | grep -Ei 'CLAUDE\.md|/\.claude/|ghidra_.*_PUBLIC/|test/|tests/|\.pytest_cache'; then
+          echo "::error::extension zip contains files that must not ship"
+          exit 1
+        fi
+
     - name: Install the built extension into the downloaded Ghidra
       run: |
         set -euo pipefail

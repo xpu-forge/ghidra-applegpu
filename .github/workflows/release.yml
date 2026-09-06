@@ -40,12 +40,44 @@ jobs:
         # tagging a release could not succeed at all.
         set -euo pipefail
         URL="https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${{ matrix.ghidra-version }}_build/ghidra_${{ matrix.ghidra-version }}_PUBLIC_${{ matrix.ghidra-build }}.zip"
-        wget -q --show-progress "$URL" -O ghidra.zip
-        unzip -q ghidra.zip
-        echo "GHIDRA_INSTALL_DIR=$(pwd)/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
+        # Unpack OUTSIDE the checkout. Ghidra's buildExtension zips the module
+        # directory, so an install sitting in the repo root is swept into the
+        # extension: one build came to 1.1 GB of mostly Ghidra rather than
+        # 230 KB, with Ghidra inside an AGPL zip by accident.
+        wget -q --show-progress "$URL" -O "$RUNNER_TEMP/ghidra.zip"
+        unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
+        echo "GHIDRA_INSTALL_DIR=$RUNNER_TEMP/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
 
     - name: Build extension
       run: gradle buildExtension
+
+
+    # The extension is a grammar, a small jar and some docs: a few hundred KB.
+    # Anything near a megabyte means the zip has swallowed something it should
+    # not have -- a Ghidra install, a corpus, a build tree. One build came to
+    # 1.1 GB and nothing noticed, because size is the only symptom.
+    - name: Distributable is the expected size and contents
+      run: |
+        set -euo pipefail
+        Z=$(ls dist/*.zip)
+        BYTES=$(stat -c%s "$Z")
+        FILES=$(unzip -l "$Z" | tail -1 | awk '{print $2}')
+        echo "$Z: $BYTES bytes, $FILES files"
+        if [ "$BYTES" -gt 5000000 ]; then
+          echo "::error::extension zip is $BYTES bytes, over the 5 MB ceiling"
+          unzip -l "$Z" | sort -k1 -n -r | head -20
+          exit 1
+        fi
+        if [ "$FILES" -gt 200 ]; then
+          echo "::error::extension zip has $FILES files, over the 200 ceiling"
+          unzip -l "$Z" | head -40
+          exit 1
+        fi
+        # Nothing private, no Ghidra install, no test corpus.
+        if unzip -l "$Z" | grep -Ei 'CLAUDE\.md|/\.claude/|ghidra_.*_PUBLIC/|test/|tests/|\.pytest_cache'; then
+          echo "::error::extension zip contains files that must not ship"
+          exit 1
+        fi
 
     - name: Generate SBOM (CycloneDX)
       run: |
