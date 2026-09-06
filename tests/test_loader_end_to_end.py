@@ -259,3 +259,53 @@ def test_annotations_do_not_contradict_the_disassembly(one):
         assert "_in_" not in comment.replace("CUDA: ", ""), (
             f"the comment names a second special register: {line.strip()}"
         )
+
+
+@pytest.fixture(scope="module")
+def rich():
+    """A shader touching every analyzer pass: memory, barrier, branch, SIMD."""
+    return _import("compute_rich")
+
+
+def test_the_analyzer_annotates_g16_code(rich):
+    """The analyzer's passes must recognise the grammar M4 binaries load.
+
+    Every predicate in AppleGpuAnalyzer matched G13 mnemonics only --
+    device_load, threadgroup_barrier, texture_sample -- while the derived G16
+    grammar, which is what an M4 archive loads, says load, barrier, tex. Four
+    passes therefore annotated nothing on real M4 code and reported success
+    doing it. Pass 7 was worse: the class header advertised cross-lane
+    detection and no such pass had ever existed.
+
+    So this asserts the annotations by category rather than counting them,
+    because a count can be satisfied by one pass firing repeatedly.
+    """
+    comments = [
+        line.split(";", 1)[1].replace("(GhidraScript)", "").strip()
+        for line in rich.splitlines()
+        if "DUMPCHECK insn" in line and ";" in line
+    ]
+    joined = " | ".join(comments)
+    assert comments, f"the analyzer annotated nothing:\n{rich[-2000:]}"
+    for want, why in [
+        ("memory", "the memory pass"),
+        ("Barrier", "the synchronization pass"),
+        ("cross-lane", "the cross-lane pass, which never existed before"),
+        ("CUDA:", "the special-register pass"),
+    ]:
+        assert want in joined, f"{why} produced no annotation. Got: {joined[:400]}"
+
+
+def test_the_analyzer_does_not_annotate_with_g13_only_vocabulary(rich):
+    """A regression guard on the shape of the old bug.
+
+    If the passes go back to matching only G13 spellings they will fall silent
+    rather than fail, so the check is that the G16 names DID produce comments,
+    not merely that no exception was raised.
+    """
+    lines = [ln for ln in rich.splitlines() if "DUMPCHECK insn" in ln]
+    annotated = [ln for ln in lines if ";" in ln]
+    assert len(annotated) >= 4, (
+        f"only {len(annotated)} of {len(lines)} instructions annotated; the "
+        "analyzer is probably matching G13 mnemonics against G16 code again"
+    )

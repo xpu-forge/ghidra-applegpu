@@ -89,6 +89,7 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
     private int memAnnotated = 0;
     private int flowAnnotated = 0;
     private int texAnnotated = 0;
+    private int simdAnnotated = 0;
     private int syncAnnotated = 0;
     private int forceDisassembled = 0;
     private int kernelsDetected = 0;
@@ -110,7 +111,7 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
             TaskMonitor monitor, MessageLog log) throws CancelledException {
 
         // Reset counters
-        srAnnotated = memAnnotated = flowAnnotated = texAnnotated = 0;
+        srAnnotated = memAnnotated = flowAnnotated = texAnnotated = simdAnnotated = 0;
         syncAnnotated = forceDisassembled = kernelsDetected = 0;
 
         Listing listing = program.getListing();
@@ -143,6 +144,10 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
             else if (isSyncOp(mnemonic)) {
                 annotateSync(instr, program, mnemonic);
             }
+            // Pass 7: cross-lane operations
+            else if (isSimdOp(mnemonic)) {
+                annotateSimd(instr, program, mnemonic);
+            }
             // Pass 8: Texture operations
             else if (isTextureOp(mnemonic)) {
                 annotateTexture(instr, program, mnemonic);
@@ -160,6 +165,7 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
         log.appendMsg(String.format("  Memory annotations:  %d", memAnnotated));
         log.appendMsg(String.format("  Flow annotations:    %d", flowAnnotated));
         log.appendMsg(String.format("  Sync annotations:    %d", syncAnnotated));
+        log.appendMsg(String.format("  SIMD annotations:    %d", simdAnnotated));
         log.appendMsg(String.format("  Texture annotations: %d", texAnnotated));
         log.appendMsg(String.format("  Kernels detected:    %d", kernelsDetected));
 
@@ -285,6 +291,26 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
             category = "Uniform";
             access = "store";
             bookmark = "GPU_MEM_UNIFORM";
+        // G16 / AGX2 names. The predicate above admits these; without the
+        // matching arms here they fell through to `return` and were routed
+        // into this pass only to be silently dropped -- the pass reported
+        // success and annotated nothing.
+        } else if ("tg.load".equals(mnemonic) || "lload".equals(mnemonic)) {
+            category = "Local (threadgroup shared)";
+            access = "load";
+            bookmark = "GPU_MEM_LOCAL";
+        } else if ("tg.store".equals(mnemonic) || "lstore".equals(mnemonic)) {
+            category = "Local (threadgroup shared)";
+            access = "store";
+            bookmark = "GPU_MEM_LOCAL";
+        } else if ("load".equals(mnemonic)) {
+            category = "Global";
+            access = "load";
+            bookmark = "GPU_MEM_GLOBAL";
+        } else if ("store".equals(mnemonic)) {
+            category = "Global";
+            access = "store";
+            bookmark = "GPU_MEM_GLOBAL";
         } else {
             return;
         }
@@ -303,11 +329,21 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
     // ========================================================================
     // Pass 4: Execution mask flow analysis
     // ========================================================================
+    // Each predicate below names BOTH vocabularies. This analyzer is registered
+    // for the AppleGPU processor, not for one variant, and the variants do not
+    // share mnemonics: the hand-written G13 grammar says if_icmp, pop_exec,
+    // threadgroup_barrier, texture_sample, while the derived G16 grammar --
+    // which is what an M4 binary loads -- says if, endif, barrier, tex. Every
+    // predicate here matched G13 names only, so on M4 code these four passes
+    // annotated nothing at all while reporting success.
     private boolean isExecMaskOp(String mnemonic) {
-        return mnemonic.startsWith("if_icmp") || mnemonic.startsWith("if_fcmp") ||
-               mnemonic.startsWith("else_") || mnemonic.startsWith("while_") ||
-               "pop_exec".equals(mnemonic) ||
-               "jmp_exec_any".equals(mnemonic) || "jmp_exec_none".equals(mnemonic);
+        return mnemonic.startsWith("if_icmp") || mnemonic.startsWith("if_fcmp")
+            || mnemonic.startsWith("else_") || mnemonic.startsWith("while_")
+            || "pop_exec".equals(mnemonic)
+            || "jmp_exec_any".equals(mnemonic) || "jmp_exec_none".equals(mnemonic)
+            // G16 / AGX2
+            || "if".equals(mnemonic) || "else".equals(mnemonic)
+            || "endif".equals(mnemonic) || "br".equals(mnemonic);
     }
 
     private void annotateExecMask(Instruction instr, Program program, String mnemonic) {
@@ -351,18 +387,40 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
     // Pass 6: Synchronization annotation
     // ========================================================================
     private boolean isSyncOp(String mnemonic) {
-        return "threadgroup_barrier".equals(mnemonic) || "memory_barrier".equals(mnemonic) ||
-               "wait".equals(mnemonic) || "stop".equals(mnemonic) ||
-               "wait_pix".equals(mnemonic) || "signal_pix".equals(mnemonic) ||
-               "doorbell".equals(mnemonic);
+        return "threadgroup_barrier".equals(mnemonic) || "memory_barrier".equals(mnemonic)
+            || "wait".equals(mnemonic) || "stop".equals(mnemonic)
+            || "wait_pix".equals(mnemonic) || "signal_pix".equals(mnemonic)
+            || "doorbell".equals(mnemonic)
+            // G16 renders the whole barrier family as `barrier` plus a
+            // qualifier, or `barrier?` where the flags are not established.
+            || mnemonic.startsWith("barrier");
     }
 
     private void annotateSync(Instruction instr, Program program, String mnemonic) {
         String comment;
 
+        // Prefix first: G16 renders the whole barrier family as `barrier`
+        // with a qualifier (barrier.threadgroup, barrier.device) or as
+        // `barrier?` where the memory flags are not established. An exact
+        // switch on the G13 spellings could not see any of them.
+        if (mnemonic.startsWith("barrier")) {
+            if (mnemonic.contains("device")) {
+                comment = "Memory ordering fence (device scope)";
+            } else if (mnemonic.contains("threadgroup")) {
+                comment = "__syncthreads() \u2014 synchronize all threads in threadgroup";
+            } else {
+                comment = "Barrier \u2014 the memory flags are not established; "
+                    + "see BARRIER_NAMES in tools/derive/agx_decode.py";
+            }
+            program.getListing().setComment(instr.getAddress(),
+                CodeUnit.EOL_COMMENT, comment);
+            syncAnnotated++;
+            return;
+        }
+
         switch (mnemonic) {
             case "threadgroup_barrier":
-                comment = "__syncthreads() — synchronize all threads in threadgroup";
+                comment = "__syncthreads() \u2014 synchronize all threads in threadgroup";
                 break;
             case "memory_barrier":
                 comment = "Memory ordering fence (device/threadgroup scope)";
@@ -371,7 +429,7 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
                 comment = "Wait for scoreboard (memory completion)";
                 break;
             case "stop":
-                comment = "Shader halt — terminate all threads";
+                comment = "Shader halt \u2014 terminate all threads";
                 break;
             case "wait_pix":
                 comment = "Wait for pixel synchronization (fragment)";
@@ -380,7 +438,7 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
                 comment = "Signal pixel completion (fragment)";
                 break;
             case "doorbell":
-                comment = "GPU doorbell — notify host/scheduler";
+                comment = "GPU doorbell \u2014 notify host/scheduler";
                 break;
             default:
                 return;
@@ -388,12 +446,6 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
 
         program.getListing().setComment(instr.getAddress(),
             CodeUnit.EOL_COMMENT, comment);
-
-        try {
-            program.getBookmarkManager().setBookmark(instr.getAddress(),
-                "Analysis", "GPU_SYNC", mnemonic);
-        } catch (Exception e) { }
-
         syncAnnotated++;
     }
 
@@ -401,10 +453,44 @@ public class AppleGpuAnalyzer extends AbstractAnalyzer {
     // Pass 8: Texture operation annotation
     // ========================================================================
     private boolean isTextureOp(String mnemonic) {
-        return mnemonic.startsWith("texture_") || mnemonic.startsWith("image_") ||
-               mnemonic.endsWith("_tile") || "iter".equals(mnemonic) ||
-               "sample_mask".equals(mnemonic) || "zs_emit".equals(mnemonic) ||
-               "block_image_store".equals(mnemonic);
+        return mnemonic.startsWith("texture_") || mnemonic.startsWith("image_")
+            || mnemonic.endsWith("_tile") || "iter".equals(mnemonic)
+            || "sample_mask".equals(mnemonic) || "zs_emit".equals(mnemonic)
+            || "block_image_store".equals(mnemonic)
+            // G16: tex?, sample.2d.<n>x<w>, gather.2d.<n>x<w>
+            || mnemonic.startsWith("tex") || mnemonic.startsWith("sample.")
+            || mnemonic.startsWith("gather.");
+    }
+
+    // ========================================================================
+    // Pass 7: cross-lane (SIMD) operation detection
+    //
+    // The class header claimed this pass since the file was written and it did
+    // not exist: there was no predicate and `added` never called one. The
+    // derived G16 grammar names 76 of these -- simd_shuffle_xor, quad_fadd,
+    // simd_max.s and so on -- so the information was sitting in the operand
+    // and nothing was pointing at it.
+    // ========================================================================
+    private boolean isSimdOp(String mnemonic) {
+        return mnemonic.startsWith("simd_") || mnemonic.startsWith("quad_")
+            || mnemonic.startsWith("simd") && mnemonic.contains("shuffle")
+            || "ballot".equals(mnemonic);
+    }
+
+    private void annotateSimd(Instruction instr, Program program, String mnemonic) {
+        String scope = mnemonic.startsWith("quad") ? "quadgroup (4 lanes)"
+                                                   : "simdgroup (32 lanes)";
+        String kind;
+        if (mnemonic.contains("shuffle")) {
+            kind = "lane shuffle";
+        } else if (mnemonic.contains("ballot")) {
+            kind = "lane ballot";
+        } else {
+            kind = "cross-lane reduction";
+        }
+        program.getListing().setComment(instr.getAddress(), CodeUnit.EOL_COMMENT,
+            kind + " across a " + scope);
+        simdAnnotated++;
     }
 
     private void annotateTexture(Instruction instr, Program program, String mnemonic) {

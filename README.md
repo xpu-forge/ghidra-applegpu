@@ -136,12 +136,20 @@ undecoded, and instructions for reproducing every figure above.
 - Raw binary fallback with heuristic detection
 
 ### Analyzer
-- Special register annotation (threadIdx, blockIdx, gridDim equivalents)
-- Memory operation annotation (global/local/stack/atomic)
+Every pass recognises both grammars — the G13 spellings (`device_load`,
+`threadgroup_barrier`) and the derived G16 ones (`load`, `barrier`, `tg.load`).
+Matching only the first set is a bug this module shipped with: on an M4 binary,
+which loads G16, four of these passes annotated nothing while reporting success.
+
+- Special register annotation, taken from the name the grammar rendered and
+  labelled with the CUDA equivalent (`thread_position_in_grid.x` → `globalIdx.x`)
+- Memory operation annotation (global / threadgroup / stack / atomic)
 - Execution mask flow annotation (push/flip/pop/reconverge)
+- Cross-lane operation annotation (`simd_shuffle_down`, `quad_fmax`, …)
 - Kernel prologue detection
 - Force-disassembly for divergent GPU control flow
-- Wait/barrier/stop comments
+- Wait/barrier/stop comments, which say when the barrier's memory flags are
+  *not* established rather than guessing a scope
 
 ### Multi-Generation
 - G13, G14, G15 and G16 language variants are declared in `applegpu.ldefs`.

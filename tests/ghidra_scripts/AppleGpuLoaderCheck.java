@@ -32,7 +32,7 @@ public class AppleGpuLoaderCheck extends GhidraScript {
             String c = l.getComment(CodeUnit.EOL_COMMENT, i.getAddress());
             println("DUMPCHECK insn " + i.getAddress() + "  " + i.toString()
                 + (c != null ? "   ; " + c : ""));
-            if (++n >= 12) break;
+            if (++n >= 40) break;
         }
     }
 }
