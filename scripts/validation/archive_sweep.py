@@ -235,10 +235,7 @@ def main():
             fm = re.search(r"DUMPCHECK insn \S+\s+(\S+)", out)
             first = fm.group(1) if fm else "(none)"
             _nb, dec = decoder_view(arc)
-            print(
-                f"{tag:12s} {nested:6d} {blocks:6d} {gh:6d} "
-                f"{str(dec):>7s}  {first}"
-            )
+            print(f"{tag:12s} {nested:6d} {blocks:6d} {gh:6d} {str(dec):>7s}  {first}")
             # A render archive is expected to disassemble to UNKNOWN: the
             # derivation corpus is compute-only. Everything else must not.
             if tag != "render" and (nested == 0 or gh <= 0 or first == "UNKNOWN"):
