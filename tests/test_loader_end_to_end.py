@@ -59,6 +59,14 @@ def _ghidra():
     gid = os.environ.get("GHIDRA_TEST_INSTALL")
     if not gid or not os.path.isdir(gid):
         pytest.skip("GHIDRA_TEST_INSTALL not set or invalid")
+    # Check the BINARY, not just the directory. A private Ghidra under /tmp
+    # gets partially purged by the OS -- the Extensions/ tree survived while
+    # support/analyzeHeadless did not -- and checking only the directory turned
+    # that into ten FileNotFoundError tracebacks instead of a clean skip. A
+    # guard should verify the thing it is about to run.
+    headless = os.path.join(gid, "support", "analyzeHeadless")
+    if not os.path.isfile(headless):
+        pytest.skip(f"no analyzeHeadless at {headless}; the install is incomplete")
     if not os.path.isdir(os.path.join(gid, "Ghidra", "Extensions", "ghidra-applegpu")):
         pytest.skip(
             "the built extension is not installed in GHIDRA_TEST_INSTALL; "

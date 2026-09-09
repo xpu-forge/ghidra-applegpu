@@ -11,7 +11,25 @@ knows what the original claim rested on.
 This is **per variant**, because the four variants do not share a lineage and
 an earlier version of this file described them as if they did.
 
-**G13 and G14** (`applegpu_base.sinc` and the files beside it).
+**G13 and G14** (`applegpu_base.sinc` and the files beside it). The SLEIGH was
+written here, with reference to another project.
+
+What is documented: `DEVELOPMENT.md`'s procedure for adding a G13 instruction
+begins "find the opcode in `applegpu.py` ... or `agx_opcodes.py`" and ends
+"compare with `applegpu.py`" -- files belonging to
+[dougallj/applegpu](https://github.com/dougallj/applegpu), BSD-3-Clause. The
+G13 figure in `docs/VALIDATION.md` §3.1 is likewise *agreement with* that
+reference, 18.8% at operand level, which only means anything because the
+reference was the yardstick.
+
+What is **not** documented is per-encoding provenance: which G13 opcode values
+were read from that project and which were established from toolchain output.
+That was not recorded at the time and cannot be reconstructed now.
+
+So the acknowledgement in [`NOTICE.md`](NOTICE.md) is included **out of
+caution, not because a specific copied table has been identified**. If any G13
+encoding did come across, BSD-3-Clause requires the notice; reproducing it when
+the answer is unknown costs nothing, and denying it would have been the risk.
 
 **G16** (`applegpu_derived.sinc`). Generated from `tools/derive/agx_decode.py`,
 which is derived by minimal-pair differential compilation. See the section below.
@@ -35,7 +53,9 @@ carry no Mesa obligation should drop the G15 variant and the
 
 The projects and documents below are listed for the reader's benefit and to acknowledge the work.
 
-- [dougallj/applegpu](https://github.com/dougallj/applegpu) — BSD-3-Clause
+- [dougallj/applegpu](https://github.com/dougallj/applegpu) — BSD-3-Clause.
+  Used as ground truth for the G13/G14 grammar per `DEVELOPMENT.md`, and as the
+  yardstick for the G13 figures; see the G13/G14 note above and `NOTICE.md`.
 - [Mesa Asahi compiler](https://gitlab.freedesktop.org/mesa/mesa/-/tree/main/src/asahi/compiler)
 - [Apple GPU ISA docs](https://dougallj.github.io/applegpu/docs.html)
 - [Alyssa Rosenzweig's blog](https://rosenzweig.io/)
@@ -43,6 +63,14 @@ The projects and documents below are listed for the reader's benefit and to ackn
 ## Licence interaction
 
 This module is AGPL-3.0-or-later; see LICENSE.
+
+**G16** comes from `tools/derive/`.
+
+For **G13 and G14** the honest answer is weaker. dougallj/applegpu was the
+ground truth for the workflow that produced them, per `DEVELOPMENT.md`, and
+per-encoding provenance was not recorded. `NOTICE.md` therefore reproduces its
+BSD-3-Clause notice as a precaution rather than as an admission of a specific
+copy.
 
 **The G15 variant is the exception.**
 `applegpu_agx2.sinc` is generated from Mesa's MIT-licensed `AGX2.xml`, so the

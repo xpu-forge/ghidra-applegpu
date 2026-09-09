@@ -317,6 +317,13 @@ headline figure, and the open gaps.
 
 AGPL-3.0-or-later. Copyright (c) 2026 Christopher Wright.
 
+Third-party notices are in [`NOTICE.md`](NOTICE.md), and which grammar came
+from where is in [`PROVENANCE.md`](PROVENANCE.md). In short: the G15 grammar is
+generated from Mesa's `AGX2.xml` (MIT), the G13/G14 grammar was built with
+dougallj/applegpu as ground truth (BSD-3-Clause, acknowledged there as a
+precaution since per-encoding provenance was not recorded), and the G16 grammar
+is generated from `tools/derive/`.
+
 Free for academic, personal, and open-source use: use it, modify it, and
 redistribute it, provided you release your changes under the same licence.
 This includes running it as a network service — the AGPL's section 13 applies.

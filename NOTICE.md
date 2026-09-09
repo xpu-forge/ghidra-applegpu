@@ -2,7 +2,12 @@
 # Third-party notices
 
 This module is AGPL-3.0-or-later. Parts of it involve third-party projects
-whose licences require their notices to travel with any distribution.
+whose licences require their notices to travel with any distribution:
+
+| component | project | licence | why |
+|---|---|---|---|
+| `applegpu_agx2.sinc` (G15) | Mesa (Asahi) | MIT | generated from `AGX2.xml`; a real derivation |
+| G13/G14 grammar | dougallj/applegpu | BSD-3-Clause | used as ground truth; per-encoding provenance unrecorded |
 
 ## `data/languages/applegpu_agx2.sinc` — Mesa (Asahi), MIT
 
@@ -46,11 +51,23 @@ upstream, which is why it is quoted rather than paraphrased.
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
 
-## dougallj/applegpu — BSD-3-Clause
+## dougallj/applegpu — BSD-3-Clause (G13/G14 acknowledgement)
 
-The G13/G14 grammar in this repository was built with dougallj/applegpu
-(https://github.com/dougallj/applegpu) as ground truth. Its notice is
-reproduced here as a precaution:
+**Included as a precaution, not as an admission of a specific copy.**
+`DEVELOPMENT.md`'s procedure
+for adding a G13 instruction begins "find the opcode in `applegpu.py` ... or
+`agx_opcodes.py`" and ends by comparing output against `applegpu.py`, and the
+G13 accuracy figure in `docs/VALIDATION.md` §3.1 is agreement measured against
+that project. Which individual G13 opcode values came from there and which came
+from toolchain output was never recorded and cannot now be reconstructed.
+
+BSD-3-Clause requires the notice to be retained where source is redistributed.
+Reproducing it under that uncertainty costs nothing; omitting it would have been
+the risk. It applies to the **G13 and G14** variants only. The G16 grammar comes
+from `tools/derive/`,
+and the G15 grammar comes from Mesa — see the sections either side of this one.
+
+Verified against `LICENSE` on dougallj/applegpu `master` on 2026-09-09:
 
 ### BSD 3-Clause License
 
@@ -82,3 +99,4 @@ reproduced here as a precaution:
     CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
     ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
     POSSIBILITY OF SUCH DAMAGE.
+

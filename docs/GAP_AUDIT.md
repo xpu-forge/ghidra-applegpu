@@ -8,6 +8,13 @@
 > names and guessed lengths, and have been withdrawn; and the G14/G15
 > extension constructors it records as "real" were self-declared UNVALIDATED
 > opcode assignments, also withdrawn. Read `VALIDATION.md` first.
+>
+> **Every file it cites as evidence has since been deleted** --
+> `applegpu_g14_ext.sinc`, `applegpu_g15_ext.sinc`, `applegpu_g16.sinc` and
+> `docs/opcodes.csv`. Its file references are historical, not paths you can
+> follow. It is kept because the withdrawal of those constructors is part of
+> the record and deleting the audit would erase the evidence that it happened,
+> not because any inventory in it is current.
 
 Read-only review of the current Apple AGX SLEIGH coverage in this repository
 versus what "production-grade" coverage for an Apple GPU reverse-engineering
