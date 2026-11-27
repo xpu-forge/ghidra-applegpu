@@ -67,12 +67,27 @@ def main() -> None:
         },
         "components": [
             {
+                # Shipped in the zip: the G15 grammar is generated from Mesa's
+                # src/asahi/isa/AGX2.xml (MIT); NOTICE.md carries the notice.
+                "type": "file",
+                "name": "data/languages/applegpu_agx2.sinc",
+                "description": "G15 grammar generated from Mesa's AGX2.xml (Asahi ISA description)",
+                "licenses": [{"license": {"id": "MIT"}}],
+                "copyright": "Copyright 2025 Valve Corporation",
+                "externalReferences": [
+                    {
+                        "type": "vcs",
+                        "url": "https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/asahi/isa/AGX2.xml",
+                    }
+                ],
+            },
+            {
                 "type": "application",
                 "name": "Ghidra",
                 "version": args.ghidra_version,
                 "licenses": [{"license": {"id": "Apache-2.0"}}],
                 "purl": f"pkg:github/NationalSecurityAgency/ghidra@{args.ghidra_version}",
-            }
+            },
         ],
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)

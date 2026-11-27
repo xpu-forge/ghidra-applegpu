@@ -1,8 +1,8 @@
 <!-- Copyright 2026 Christopher Wright; SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Archive fixtures
 
-Metal Binary Archives built on this machine from the `.metal` source beside
-each one, by `scripts/generate_binary_archive.swift` on an Apple M4 Max. They
+Metal Binary Archives built from the `.metal` source beside each one, by
+`scripts/generate_binary_archive.swift` on an Apple M4 Max. They
 are first-party compiler output, same provenance as `test/kernels/*.bin`.
 
 They are checked in so `tests/test_loader_end_to_end.py` can run **without the

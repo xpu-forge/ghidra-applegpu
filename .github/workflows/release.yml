@@ -38,10 +38,10 @@ jobs:
             sha256: '2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67'
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
     - name: Set up JDK ${{ matrix.java-version }}
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
       with:
         java-version: ${{ matrix.java-version }}
         distribution: 'temurin'
@@ -146,7 +146,7 @@ jobs:
           --ghidra-version "${{ matrix.ghidra-version }}" \
           --out "dist/sbom-ghidra-${{ matrix.ghidra-version }}.json"
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
       with:
         name: extension-ghidra-${{ matrix.ghidra-version }}
         path: |
@@ -158,7 +158,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/download-artifact@v4
+    # Only for the release notes in docs/release-notes/.
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
       with:
         pattern: extension-ghidra-*
         path: dist
@@ -176,40 +179,44 @@ jobs:
         sha256sum *.zip sbom-ghidra-*.json > SHA256SUMS
         cat SHA256SUMS
 
-    # Build provenance may not be available for the repository. Left in and
-    # made non-blocking rather than deleted, so it starts working by itself
-    # once it is.
-    #
-    # It must not gate the release. On the first tag it failed, which skipped
-    # "Create release" entirely -- the artifacts built cleanly and nothing was
-    # published.
-    - name: Generate attestation (best effort; unavailable on private repos)
+    # Build provenance attestation is requested on a best-effort basis and
+    # must not gate the release: on the first tag a failure here skipped
+    # "Create release" entirely, so the artifacts built cleanly and nothing
+    # was published. The release notes state whether it was produced.
+    - name: Generate attestation (best effort)
       id: attest
       continue-on-error: true
-      uses: actions/attest-build-provenance@v2
+      uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be  # v2.4.0
       with:
         subject-path: 'dist/*.zip'
 
-    - name: Record whether the artifacts are attested
-      id: attestation_status
+    - name: Write the release notes
       run: |
-        if [ "${{ steps.attest.outcome }}" = "success" ]; then
-          echo "note=Build provenance attestation: **attested**." >> "$GITHUB_OUTPUT"
-        else
-          echo "note=Build provenance attestation: **not available** for this private repository on the current plan. Verify the artifact with the SHA256SUMS below instead." >> "$GITHUB_OUTPUT"
+        set -euo pipefail
+        NOTES="docs/release-notes/${GITHUB_REF_NAME}.md"
+        if [ ! -f "$NOTES" ]; then
+          echo "::error::no release notes at $NOTES"
+          exit 1
         fi
+        cp "$NOTES" release-body.md
+        {
+          echo
+          echo "Built from commit ${GITHUB_SHA}."
+          echo
+          if [ "${{ steps.attest.outcome }}" = "success" ]; then
+            echo "Build provenance attestation: produced for the extension zips."
+          else
+            echo "Build provenance attestation: not produced for this release. Verify downloads with SHA256SUMS."
+          fi
+        } >> release-body.md
+        cat release-body.md
 
     - name: Create release
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2.6.2
       with:
         files: |
           dist/*.zip
           dist/SHA256SUMS
           dist/sbom-ghidra-*.json
-        generate_release_notes: true
         draft: false
-        # Say plainly whether the artifacts carry provenance. A release that
-        # silently ships unattested artifacts from a workflow that advertises
-        # attestation is worse than one that says so.
-        body: |
-          ${{ steps.attestation_status.outputs.note }}
+        body_path: release-body.md

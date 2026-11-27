@@ -12,9 +12,10 @@
 This extension has zero runtime dependencies beyond Ghidra itself.
 
 ## Build
-CI builds on GitHub Actions against a pinned Ghidra version. Third-party
-actions are referenced by release tag, not by commit SHA. Byte-for-byte
-reproducibility of the extension zip has not been verified.
+CI builds on GitHub Actions against a pinned Ghidra version. Every action,
+including the `actions/*` ones, is pinned by commit SHA, with the release tag
+in a comment. Byte-for-byte reproducibility of the extension zip has not been
+verified.
 
 The release workflow compiles every `.slaspec` before packaging and fails if a
 language in `applegpu.ldefs` has no compiled `.sla`.
@@ -25,7 +26,9 @@ one against Ghidra 12.2, a CycloneDX SBOM for each
 (`sbom-ghidra-<version>.json`, from `scripts/generate_sbom.py`), and a
 `SHA256SUMS` file covering all of them. The
 workflow requests a build-provenance attestation on a best-effort basis; the
-release body states whether one was produced. Releases are not signed.
+release notes, published from `docs/release-notes/<tag>.md`, state whether one
+was produced. Releases are not signed. Each SBOM lists the Mesa-derived G15
+grammar (`applegpu_agx2.sinc`, MIT) as a component of the zip.
 
 ## ISA Reference Provenance
 - `dougallj/applegpu`: BSD-3-Clause, GitHub-hosted
