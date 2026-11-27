@@ -5,7 +5,7 @@
 | Component | Source | License | How it is obtained |
 |-----------|--------|---------|-------------|
 | Ghidra | NSA/GitHub | Apache 2.0 | Official release zip, version pinned in the workflows |
-| JDK 21 | Eclipse Temurin | GPL+CE | `actions/setup-java` |
+| JDK 21 (JDK 25 for the Ghidra 12.2 release build) | Eclipse Temurin | GPL+CE | `actions/setup-java` |
 | Gradle | Gradle Inc. | Apache 2.0 | The runner's preinstalled Gradle; no wrapper is committed |
 
 ## No Runtime Dependencies
@@ -20,8 +20,10 @@ The release workflow compiles every `.slaspec` before packaging and fails if a
 language in `applegpu.ldefs` has no compiled `.sla`.
 
 ## Release artifacts
-Each release carries the extension zip, a CycloneDX `sbom.json`
-(`scripts/generate_sbom.py`), and a `SHA256SUMS` file covering both. The
+Each release carries two extension zips, one built against Ghidra 12.1.3 and
+one against Ghidra 12.2, a CycloneDX SBOM for each
+(`sbom-ghidra-<version>.json`, from `scripts/generate_sbom.py`), and a
+`SHA256SUMS` file covering all of them. The
 workflow requests a build-provenance attestation on a best-effort basis; the
 release body states whether one was produced. Releases are not signed.
 

@@ -11,16 +11,31 @@ permissions:
   attestations: write
 
 jobs:
-  build-release:
+  # One extension zip per Ghidra version: Ghidra only loads an extension
+  # built for its own version. buildExtension names each zip after the
+  # Ghidra it was built against (ghidra_<ver>_PUBLIC_<date>_ghidra-applegpu.zip),
+  # and each build writes its own sbom-ghidra-<ver>.json, so nothing collides.
+  # The release job below gathers both and is the only job that writes
+  # SHA256SUMS and the release.
+  build:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # Kept identical to build.yml on purpose. This job used to build
-        # against 11.3 on JDK 17 while CI tested 12.1.3 on JDK 21, so a release
-        # was produced against a Ghidra the test suite had never run on.
-        ghidra-version: ['12.1.3']
-        ghidra-build: ['20260817']
-        java-version: ['21']
+        include:
+          # Kept identical to build.yml on purpose. This job used to build
+          # against 11.3 on JDK 17 while CI tested 12.1.3 on JDK 21, so a
+          # release was produced against a Ghidra the test suite had never
+          # run on.
+          - ghidra-version: '12.1.3'
+            ghidra-build: '20260817'
+            java-version: '21'
+            sha256: ''
+          # Ghidra 12.2 needs JDK 25. build.yml does not test against it.
+          # SHA-256 as published on the Ghidra_12.2_build release page.
+          - ghidra-version: '12.2'
+            ghidra-build: '20261016'
+            java-version: '25'
+            sha256: '2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67'
 
     steps:
     - uses: actions/checkout@v4
@@ -45,6 +60,9 @@ jobs:
         # extension: one build came to 1.1 GB of mostly Ghidra rather than
         # 230 KB, with Ghidra inside an AGPL zip by accident.
         wget -q --show-progress "$URL" -O "$RUNNER_TEMP/ghidra.zip"
+        if [ -n "${{ matrix.sha256 }}" ]; then
+          echo "${{ matrix.sha256 }}  $RUNNER_TEMP/ghidra.zip" | sha256sum -c -
+        fi
         unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
         echo "GHIDRA_INSTALL_DIR=$RUNNER_TEMP/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
 
@@ -119,18 +137,43 @@ jobs:
 
     # Licence and purl are this module's own (AGPL-3.0-or-later,
     # pkg:github/xpu-forge/ghidra-applegpu@<version>); the version comes from
-    # the tag. The SBOM sits in dist/ so SHA256SUMS covers it.
+    # the tag. The SBOM names the Ghidra version, so there is one per zip. It
+    # sits in dist/ so SHA256SUMS covers it.
     - name: Generate SBOM (CycloneDX)
       run: |
         python3 scripts/generate_sbom.py \
           --version "${GITHUB_REF_NAME#v}" \
           --ghidra-version "${{ matrix.ghidra-version }}" \
-          --out dist/sbom.json
+          --out "dist/sbom-ghidra-${{ matrix.ghidra-version }}.json"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: extension-ghidra-${{ matrix.ghidra-version }}
+        path: |
+          dist/*.zip
+          dist/sbom-ghidra-*.json
+        if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: extension-ghidra-*
+        path: dist
+        merge-multiple: true
+
+    - name: Expect one zip and one SBOM per Ghidra version
+      run: |
+        ls -l dist
+        [ "$(ls dist/*.zip | wc -l)" -eq 2 ]
+        [ "$(ls dist/sbom-ghidra-*.json | wc -l)" -eq 2 ]
 
     - name: Generate checksums
       run: |
         cd dist
-        sha256sum *.zip sbom.json > SHA256SUMS
+        sha256sum *.zip sbom-ghidra-*.json > SHA256SUMS
         cat SHA256SUMS
 
     # Build provenance may not be available for the repository. Left in and
@@ -162,7 +205,7 @@ jobs:
         files: |
           dist/*.zip
           dist/SHA256SUMS
-          dist/sbom.json
+          dist/sbom-ghidra-*.json
         generate_release_notes: true
         draft: false
         # Say plainly whether the artifacts carry provenance. A release that

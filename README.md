@@ -226,8 +226,9 @@ caveats when interpreting Ghidra output, and read
 ## Building
 
 Requires [Ghidra](https://ghidra-sre.org/) and a JDK it supports. CI builds
-against Ghidra 12.1.3 on JDK 21. An extension zip loads only in the Ghidra
-version it was built for.
+against Ghidra 12.1.3 on JDK 21. The release workflow builds one zip against
+Ghidra 12.1.3 (JDK 21) and one against Ghidra 12.2 (JDK 25). An extension zip
+loads only in the Ghidra version it was built for.
 
 ```bash
 export GHIDRA_INSTALL_DIR=/path/to/ghidra
