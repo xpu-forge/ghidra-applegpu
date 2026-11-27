@@ -39,22 +39,24 @@ else {
 // own excludes -- build, dist, src, .gradle and a handful of IDE files. Every
 // other file sitting in the working tree goes into the distributable, so the
 // contents depended on what the last local command happened to leave behind.
-// A zip built here carried local tool files, .pytest_cache and
-// a stale .sla left over from a validation run. A clean CI checkout would not
-// have carried the first two, which is luck rather than design: the release
-// is built by whoever runs gradle.
 //
-// So this is a deny list, not an allow list. An allow list would silently drop
-// a file Ghidra needs the day someone adds one; a deny list fails in the safe
-// direction, and anything genuinely required keeps shipping by default.
+// The distributable carries only what an installed extension uses:
+//   data/                      languages (.ldefs, .slaspec, .sinc, .sla, ...)
+//   lib/                       the jar, added by the stock task
+//   extension.properties, Module.manifest
+//   LICENSE, README.md, NOTICE.md, PROVENANCE.md
+// Everything else in the checkout is excluded below.
 buildExtension {
-    // Local and personal. Never distribute.
+    // Local files that must never ship.
     exclude 'CLAUDE.md'
     exclude '.claude/**'
 
-    // Development tooling: the derivation harness, its probes, the test
-    // corpus and the CI configuration. None of it is read at runtime, and
-    // test/kernels alone is several hundred kilobytes of shader binaries.
+    // Development documents, tooling, tests, and CI configuration. None of it
+    // is read at runtime.
+    exclude 'CONTRIBUTING.md'
+    exclude 'DEVELOPMENT.md'
+    exclude 'SECURITY.md'
+    exclude 'docs/**'
     exclude 'tests/**'
     exclude 'tools/**'
     exclude 'scripts/**'
@@ -65,6 +67,10 @@ buildExtension {
     exclude '.mailmap'
     exclude '.gitignore'
     exclude '.gitattributes'
+    exclude 'conftest.py'
+    exclude 'pyproject.toml'
+    exclude 'Dockerfile'
+    exclude 'sbom*.json'
 
     // Caches, which are machine state rather than content.
     exclude '.pytest_cache/**'
@@ -73,18 +79,17 @@ buildExtension {
     exclude '**/*.pyc'
 
     // A Ghidra installation, or any archive, that happens to be sitting in the
-    // working directory. CI used to unpack Ghidra into the checkout, and the
-    // whole install went into the extension -- 1.1 GB instead of 230 KB. The
-    // workflows now unpack elsewhere; this is the belt to that pair of braces,
-    // because the failure is silent and only visible as a file size.
+    // working directory. The workflows unpack Ghidra under $RUNNER_TEMP; this
+    // guards a local build, because the failure is silent and only visible as
+    // a file size.
     exclude 'ghidra_*_PUBLIC/**'
     exclude 'ghidra*.zip'
     exclude '**/*.zip'
 
-    // Compiled grammars. These are build output of the .slaspec files beside
-    // them, they are gitignored, and one left over from a local sleigh run is
-    // not necessarily built from the .sinc being shipped -- a stale .sla that
-    // silently disagrees with its source is worse than none. Ghidra compiles
-    // the .slaspec on first use.
-    exclude 'data/languages/*.sla'
+    // Compiled grammars (data/languages/*.sla) are NOT excluded. The release
+    // workflow compiles every .slaspec immediately before this task and fails
+    // if any language in applegpu.ldefs lacks its .sla, so the shipped .sla is
+    // built from the shipped sources. For a local build, run
+    // `$GHIDRA_INSTALL_DIR/support/sleigh -a data/languages` first, or delete
+    // any stale .sla, so the zip does not carry a grammar older than its .sinc.
 }

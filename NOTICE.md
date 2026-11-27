@@ -18,8 +18,9 @@ instruction set, the opcode discriminators and the mnemonics in that file come
 from Mesa. It is included by the **G15** language variant
 (`applegpu_g15.slaspec`) and by nothing else.
 
-The G13, G14 and G16 variants do not include it. Dropping the G15 variant and this one file removes this
-obligation; nothing else in the module depends on either.
+The G13, G14 and G16 variants do not include it. Dropping the G15 variant and
+this one file removes this obligation; nothing else in the module depends on
+either.
 
 The upstream file carries, verbatim:
 
@@ -63,9 +64,8 @@ from toolchain output was never recorded and cannot now be reconstructed.
 
 BSD-3-Clause requires the notice to be retained where source is redistributed.
 Reproducing it under that uncertainty costs nothing; omitting it would have been
-the risk. It applies to the **G13 and G14** variants only. The G16 grammar comes
-from `tools/derive/`,
-and the G15 grammar comes from Mesa — see the sections either side of this one.
+the risk. It applies to the **G13 and G14** variants. The G15 grammar comes from
+Mesa — see the section above.
 
 Verified against `LICENSE` on dougallj/applegpu `master` on 2026-09-09:
 
@@ -100,3 +100,10 @@ Verified against `LICENSE` on dougallj/applegpu `master` on 2026-09-09:
     ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
     POSSIBILITY OF SUCH DAMAGE.
 
+## Mesa's AGX2 test corpus — not distributed
+
+`tests/test_agx2_corpus.py`, `tests/test_noisefloor.py` and
+`scripts/validation/dump_corpus.sh` can use Mesa's `src/asahi/isa/test/cases.txt`
+(MIT, same copyright holder as above). It is not part of this repository or of
+the built extension; those tests read it from a local Mesa checkout named by
+`MESA_DIR` and skip when it is not set.

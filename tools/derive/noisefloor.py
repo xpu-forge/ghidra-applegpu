@@ -40,6 +40,7 @@ and for no other purpose.
 Seeded, so the numbers are reproducible and can be pinned by a test.
 """
 
+import os
 import random
 import sys
 from pathlib import Path
@@ -88,12 +89,17 @@ def measure(bodies):
 
 
 def mesa_encodings():
-    """Mesa's AGX2 test corpus as raw encodings, or [] if it is not present.
+    """Mesa's AGX2 test corpus as raw encodings, or [] if it is not available.
 
-    Read from tests/corpus/agx2_cases.txt when present -- MIT, Copyright 2025
-    Valve Corporation. Used here ONLY as a negative control.
+    The corpus is Mesa's `src/asahi/isa/test/cases.txt` (MIT, Copyright 2025
+    Valve Corporation). It is not part of this repository: set MESA_DIR to the
+    root of a local Mesa checkout to use it. Used here only as a negative
+    control.
     """
-    path = Path(__file__).resolve().parents[2] / "tests" / "corpus" / "agx2_cases.txt"
+    mesa = os.environ.get("MESA_DIR")
+    if not mesa:
+        return []
+    path = Path(mesa) / "src" / "asahi" / "isa" / "test" / "cases.txt"
     if not path.exists():
         return []
     out = []

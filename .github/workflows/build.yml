@@ -29,7 +29,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - name: Trivy filesystem scan
-      uses: aquasecurity/trivy-action@master
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
       with:
         scan-type: 'fs'
         scan-ref: '.'
@@ -58,6 +58,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0   # generate_sbom.py reads the version from git describe
 
     - name: Set up JDK ${{ matrix.java-version }}
       uses: actions/setup-java@v4
@@ -75,6 +77,24 @@ jobs:
         wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${{ matrix.ghidra-version }}_build/ghidra_${{ matrix.ghidra-version }}_PUBLIC_20260817.zip" -O "$RUNNER_TEMP/ghidra.zip"
         unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
         echo "GHIDRA_INSTALL_DIR=$RUNNER_TEMP/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
+
+    # Same compile and gate as release.yml, so a grammar that will not build,
+    # or an ldefs entry with no .slaspec behind it, fails here first.
+    - name: Compile SLEIGH languages
+      run: |
+        set -euo pipefail
+        rm -f data/languages/*.sla
+        for spec in data/languages/*.slaspec; do
+          echo "sleigh: $spec"
+          "$GHIDRA_INSTALL_DIR/support/sleigh" -l -e "$spec" 2>&1 | tee "$RUNNER_TEMP/sleigh.log"
+          if grep -q "cannot be distinguished" "$RUNNER_TEMP/sleigh.log"; then
+            echo "::error::$spec has indistinguishable patterns"
+            exit 1
+          fi
+        done
+        for sla in $(grep -o 'slafile="[^"]*"' data/languages/applegpu.ldefs | cut -d'"' -f2); do
+          [ -f "data/languages/$sla" ] || { echo "::error::no compiled $sla"; exit 1; }
+        done
 
     - name: Build extension
       run: gradle buildExtension
@@ -146,30 +166,9 @@ jobs:
 
     - name: Generate SBOM
       run: |
-        python3 -c "
-        import json, datetime
-        sbom = {
-            'bomFormat': 'CycloneDX',
-            'specVersion': '1.4',
-            'version': 1,
-            'metadata': {
-                'timestamp': datetime.datetime.utcnow().isoformat() + 'Z',
-                'component': {
-                    'type': 'application',
-                    'name': 'ghidra-applegpu',
-                    'version': '1.0.0'
-                }
-            },
-            'components': [{
-                'type': 'application',
-                'name': 'Ghidra',
-                'version': '${{ matrix.ghidra-version }}',
-                'purl': 'pkg:github/NationalSecurityAgency/ghidra@${{ matrix.ghidra-version }}'
-            }]
-        }
-        with open('sbom.json', 'w') as f:
-            json.dump(sbom, f, indent=2)
-        "
+        python3 scripts/generate_sbom.py \
+          --ghidra-version "${{ matrix.ghidra-version }}" \
+          --out sbom.json
 
     - name: Upload artifact
       continue-on-error: true   # an artifact upload failure must not fail a good build

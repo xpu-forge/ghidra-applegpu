@@ -77,7 +77,8 @@ public class AppleGpuLoader extends AbstractLibrarySupportLoader {
     //     low nibble 0x2, bit 0x80=1  -> AGX1 M2 (g14 g/s/d)     -> G14
     //   observed: g13 {0x142,0x212,0x252}; g14 {0x192,0x1b2,0x1f2};
     //   AGX2 {0x53,0x73,0xa3,0xb3,0x113,0x123,0x143,0x153,0x163,0x193,0x1a3,0x1d3}.
-    // G15 and G16 share the generated AGX2 grammar, so AGX2 maps to G16.
+    // AGX2-family subtypes map to G16 (applegpu_derived.sinc); the G15
+    // variant (applegpu_agx2.sinc) is not auto-selected.
     // Returns null when the subtype is unrecognized.
     private static String variantForCpusubtype(int cpusubtype) {
         int s = cpusubtype & 0x00ffffff; // strip capability bits

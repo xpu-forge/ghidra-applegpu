@@ -4,7 +4,7 @@
 
 ```
 data/languages/
-  applegpu.ldefs            Language definitions (G13, G14, G15 variants)
+  applegpu.ldefs            Language definitions (G13, G14, G15, G16 variants)
   applegpu.cspec            Compiler spec (data types, calling convention)
   applegpu.pspec            Processor spec (PC, SR rename annotations)
   applegpu_g13.slaspec      G13 (M1/A14) main spec
@@ -81,8 +81,7 @@ Float source modifiers: `00`=none, `01`=abs, `10`=neg, `11`=neg(abs)
 > **`tools/derive/` uses a different method, and these steps do not apply to
 > it.** Encodings there are derived by minimal-pair differential compilation
 > against Apple's own toolchain. See `tools/derive/README.md` and
-> `PROVENANCE.md`. The G16 grammar is generated from that
-> harness.
+> `PROVENANCE.md`.
 
 1. Find the opcode in `applegpu.py` (InstructionDesc subclass) or `agx_opcodes.py`
 2. Note: opcode byte, instruction sizes (short, long), operand descriptors
@@ -175,10 +174,29 @@ direct single-instruction evidence behind it, once silently breaking a form that
 had previously decoded. **Direct evidence outranks an aggregate score**; run it
 after any table change.
 
+## Mesa's AGX2 test corpus (`MESA_DIR`)
+
+The G15 corpus test (`tests/test_agx2_corpus.py`), the foreign-code control in
+`tests/test_noisefloor.py`, `scripts/validation/dump_corpus.sh` and the G15
+generator `scripts/gen_agx2_sleigh.py` use Mesa's AGX2 files. They are
+MIT-licensed Mesa sources and are not part of this repository. Point `MESA_DIR`
+at the root of a local Mesa checkout:
+
+```bash
+git clone --depth 1 https://gitlab.freedesktop.org/mesa/mesa.git /path/to/mesa
+export MESA_DIR=/path/to/mesa
+# corpus:  $MESA_DIR/src/asahi/isa/test/cases.txt
+# model:   $MESA_DIR/src/asahi/isa/AGX2.xml and isa.py
+```
+
+Without `MESA_DIR` those tests skip and the scripts exit with a message.
+`MESA_CASES` (a direct path to `cases.txt`) and `MESA_ISA_DIR` (a direct path
+to `src/asahi/isa`) still override it for the two scripts.
+
 ## ISA References
 
-**These are for the SLEIGH grammar only.** The derivation harness in
-`tools/derive/` uses its own method; see its README.
+**These are for the SLEIGH grammar only.** `tools/derive/` uses its own
+method; see its README.
 
 | Source | What to use it for |
 |---|---|

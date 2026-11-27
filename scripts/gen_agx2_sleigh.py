@@ -2,8 +2,8 @@
 # Apple GPU AGX SLEIGH constructor generator (Mesa "AGX2" model).
 #
 # Drives the Mesa Asahi machine-readable ISA (src/asahi/isa/AGX2.xml, parsed by
-# isa.py) to emit bit-exact instruction constructors for the G15/G16 Ghidra
-# processor variants.
+# isa.py) to emit bit-exact instruction constructors for the G15 Ghidra
+# processor variant. (G16 uses a different grammar, applegpu_derived.sinc.)
 #
 # What "AGX2" means here: it is the name of Mesa's second-generation *model* of
 # the Apple GPU ISA, not GPU generation two. It is not established to describe
@@ -11,9 +11,9 @@
 # decoder written for the G13 (A14/M1) generation only, decodes all 555
 # encodings in Mesa's own AGX2 test corpus with 100% instruction-length
 # agreement, and real M4-class shader code decodes under neither model. See
-# docs/VALIDATION.md sections 1 and 2. The variants keep their G15/G16 names so
-# existing language ids resolve; their ldefs descriptions say plainly that they
-# are not validated for that silicon.
+# docs/VALIDATION.md sections 1 and 2. The variant keeps its G15 name so the
+# existing language id resolves; its ldefs description says plainly that it is
+# not validated for that silicon.
 #
 # Why generated rather than hand-written: the AGX2 encoding is genuinely
 # variable length (2..12 bytes) and many mnemonics share a low opcode byte and
@@ -23,7 +23,8 @@
 # for byte the same way the reference disassembler does.
 #
 # Output: a .sinc file of constructors. Run with python3.12 (Mesa's isa.py uses
-# int.bit_count, 3.10+). Requires MESA_ISA_DIR to point at src/asahi/isa.
+# int.bit_count, 3.10+). Requires MESA_ISA_DIR to point at src/asahi/isa, or
+# MESA_DIR at the root of a Mesa checkout.
 #
 # SPDX-License-Identifier: MIT  (corpus + ISA model are Mesa, MIT licensed)
 
@@ -33,7 +34,16 @@ import sys
 # ---------------------------------------------------------------------------
 # Locate and import Mesa's asahi isa.py (it builds the parsed `isa` singleton).
 # ---------------------------------------------------------------------------
-MESA_ISA_DIR = os.environ.get("MESA_ISA_DIR", "/tmp/mesa/src/asahi/isa")
+MESA_ISA_DIR = os.environ.get("MESA_ISA_DIR") or (
+    os.path.join(os.environ["MESA_DIR"], "src", "asahi", "isa")
+    if os.environ.get("MESA_DIR")
+    else None
+)
+if not MESA_ISA_DIR or not os.path.isfile(os.path.join(MESA_ISA_DIR, "isa.py")):
+    sys.exit(
+        "gen_agx2_sleigh: set MESA_DIR to a Mesa checkout, or MESA_ISA_DIR to its "
+        "src/asahi/isa directory (isa.py and AGX2.xml are read from there)"
+    )
 if MESA_ISA_DIR not in sys.path:
     sys.path.insert(0, MESA_ISA_DIR)
 
@@ -426,16 +436,17 @@ def disambiguate(chosen, rounds=400):
 
 
 HEADER = """# ============================================================================
-# AGX2 (G15/G16) instruction constructors -- GENERATED, DO NOT EDIT BY HAND.
+# AGX2 (G15) instruction constructors -- GENERATED, DO NOT EDIT BY HAND.
 #
 # Source of truth: Mesa Asahi machine-readable ISA
 #   src/asahi/isa/AGX2.xml  (136 instructions, MIT licensed, Valve Corp 2025)
 # Generator: scripts/gen_agx2_sleigh.py  (mirrors Mesa isa.py match_instr()).
 #
-# This file is for the G15/G16 Ghidra variants ONLY. It defines its own tokens
+# This file is for the G15 Ghidra variant ONLY. It defines its own tokens
 # and opcode table; the hand-written G13 grammar (applegpu_base.sinc +
 # applegpu_alu.sinc ...) is a different encoding of the same ISA family and is
-# intentionally NOT included by the G15/G16 slaspec.
+# intentionally NOT included by the G15 slaspec. The G16 variant does not
+# include this file; it uses applegpu_derived.sinc.
 #
 # MNEMONIC ONLY. Each constructor pins the discriminator bits Mesa's exact.mask
 # covers and renders nothing else: no operands, and one opaque p-code op. On
@@ -456,7 +467,7 @@ define space register   type=register_space size=4;
 
 # Registers. These mirror the G13 base bank layout so the SHARED applegpu.pspec
 # (sr0..sr124 renames) and applegpu.cspec (which reference u0/u2.., r0, sp and
-# the device_mem / local_mem spaces) load cleanly against the G15/G16 variant.
+# the device_mem / local_mem spaces) load cleanly against the G15 variant.
 define register offset=0x0000 size=4 [
     r0   r1   r2   r3   r4   r5   r6   r7
     r8   r9   r10  r11  r12  r13  r14  r15

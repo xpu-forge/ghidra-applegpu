@@ -1,9 +1,9 @@
 """AGX2 (G15/G16) corpus decode test.
 
 Validates the generated AGX2 SLEIGH grammar against the Mesa oracle corpus
-(tests/corpus/agx2_cases.txt, 555 cases). For each case we disassemble the
-leading instruction's bytes with the compiled AppleGPU G16 (and G15) language
-and assert its base mnemonic matches Mesa's reference.
+(Mesa's src/asahi/isa/test/cases.txt, 555 cases). For each case we
+disassemble the leading instruction's bytes with the compiled AppleGPU G16
+(and G15) language and assert its base mnemonic matches Mesa's reference.
 
 Gate: >= 80% base-mnemonic match. Operand fidelity is not asserted.
 
@@ -15,6 +15,12 @@ runs cleanly in your environment, tests/agx2_decode_harness.py offers the
 in-process alternative.
 
 Skips gracefully when GHIDRA_INSTALL_DIR is unset (existing-suite convention).
+
+The corpus is MIT-licensed Mesa test data and is not part of this repository.
+Set MESA_DIR to the root of a local Mesa checkout
+(https://gitlab.freedesktop.org/mesa/mesa); the tests read
+$MESA_DIR/src/asahi/isa/test/cases.txt and skip when MESA_DIR is unset or the
+file is missing.
 """
 
 import os
@@ -26,8 +32,23 @@ import tempfile
 import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CORPUS = os.path.join(REPO_ROOT, "tests", "corpus", "agx2_cases.txt")
 SCRIPTS = os.path.join(REPO_ROOT, "scripts")
+_MESA_DIR = os.environ.get("MESA_DIR")
+CORPUS = (
+    os.path.join(_MESA_DIR, "src", "asahi", "isa", "test", "cases.txt")
+    if _MESA_DIR
+    else None
+)
+
+
+def _corpus():
+    if not CORPUS or not os.path.isfile(CORPUS):
+        pytest.skip(
+            "Mesa AGX2 corpus not available; set MESA_DIR to a Mesa checkout "
+            "containing src/asahi/isa/test/cases.txt"
+        )
+    return CORPUS
+
 
 # The generated AGX2 grammar decodes the full Mesa oracle corpus exactly:
 # G16 is verified at 555/555 (100%) base-mnemonic match. Gate at 100% so any
@@ -58,6 +79,7 @@ def _run_headless(variant):
     """Run the corpus decode under Ghidra headless for the given language id.
 
     Returns (ok, total, misses) where misses is a list of (ref, got)."""
+    corpus = _corpus()
     gid = _ghidra_dir()
     headless = os.path.join(gid, "support", "analyzeHeadless")
     if not os.path.exists(headless):
@@ -80,7 +102,7 @@ def _run_headless(variant):
         SCRIPTS,
         "-postScript",
         "Agx2CorpusDecode.java",
-        CORPUS,
+        corpus,
         "-noanalysis",
         "-deleteProject",
     ]
@@ -104,8 +126,7 @@ def _run_headless(variant):
 
 
 def test_corpus_present():
-    assert os.path.exists(CORPUS), "AGX2 corpus missing"
-    with open(CORPUS) as f:
+    with open(_corpus()) as f:
         lines = [ln for ln in f.read().splitlines() if ln.strip()]
     assert len(lines) == 555, f"expected 555 corpus cases, got {len(lines)}"
 

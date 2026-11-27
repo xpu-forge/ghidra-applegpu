@@ -29,8 +29,8 @@ encoding). They are no longer placebos byte-identical to G13.
 - Wiring: `applegpu_g15.slaspec` and `applegpu_g16.slaspec` `@include` the
   generated grammar (and define their own variable-length token layout). The
   `applegpu.ldefs` now exposes a distinct `AppleGPU:LE:32:G16` variant.
-- Oracle: Mesa's `src/asahi/isa/test/cases.txt` (555 cases, MIT), expected at
-  `tests/corpus/agx2_cases.txt`.
+- Oracle: Mesa's `src/asahi/isa/test/cases.txt` (555 cases, MIT), read from a
+  Mesa checkout named by `MESA_DIR`.
 - Test: `tests/test_agx2_corpus.py` disassembles every corpus case with the
   compiled G15/G16 language and asserts the base mnemonic.
 

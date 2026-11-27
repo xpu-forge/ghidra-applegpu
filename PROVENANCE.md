@@ -32,7 +32,8 @@ encoding did come across, BSD-3-Clause requires the notice; reproducing it when
 the answer is unknown costs nothing, and denying it would have been the risk.
 
 **G16** (`applegpu_derived.sinc`). Generated from `tools/derive/agx_decode.py`,
-which is derived by minimal-pair differential compilation. See the section below.
+which is derived by minimal-pair differential compilation. See the section
+below.
 
 **G15** (`applegpu_agx2.sinc`). **Machine-translated from a third-party
 project, and MIT obligations therefore apply to this repository.** The file is
@@ -42,16 +43,12 @@ ISA, `src/asahi/isa/AGX2.xml`, and the generator mirrors Mesa's own
 in their headers, and the generator carries
 `SPDX-License-Identifier: MIT`.
 
-That is a real derivation, and it is the one place in
-this repository where another project's licence reaches the output. See
-[`NOTICE.md`](NOTICE.md) for the attribution that must accompany any
-distribution containing the G15 variant. Anyone who would rather the module
-carry no Mesa obligation should drop the G15 variant and the
-`applegpu_agx2.sinc` it includes; nothing else depends on either.
+That is a real derivation. See [`NOTICE.md`](NOTICE.md) for the attribution
+that must accompany any distribution containing the G15 variant. Anyone who
+would rather the module carry no Mesa obligation should drop the G15 variant
+and the `applegpu_agx2.sinc` it includes; nothing else depends on either.
 
-## References consulted
-
-The projects and documents below are listed for the reader's benefit and to acknowledge the work.
+## References
 
 - [dougallj/applegpu](https://github.com/dougallj/applegpu) — BSD-3-Clause.
   Used as ground truth for the G13/G14 grammar per `DEVELOPMENT.md`, and as the
@@ -64,11 +61,9 @@ The projects and documents below are listed for the reader's benefit and to ackn
 
 This module is AGPL-3.0-or-later; see LICENSE.
 
-**G16** comes from `tools/derive/`.
-
-For **G13 and G14** the honest answer is weaker. dougallj/applegpu was the
-ground truth for the workflow that produced them, per `DEVELOPMENT.md`, and
-per-encoding provenance was not recorded. `NOTICE.md` therefore reproduces its
+For **G13 and G14**, dougallj/applegpu was the ground truth for the workflow
+that produced them, per `DEVELOPMENT.md`, and per-encoding provenance was not
+recorded. `NOTICE.md` therefore reproduces its
 BSD-3-Clause notice as a precaution rather than as an admission of a specific
 copy.
 

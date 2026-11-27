@@ -1,14 +1,15 @@
 # ============================================================================
-# AGX2 (G15/G16) instruction constructors -- GENERATED, DO NOT EDIT BY HAND.
+# AGX2 (G15) instruction constructors -- GENERATED, DO NOT EDIT BY HAND.
 #
 # Source of truth: Mesa Asahi machine-readable ISA
 #   src/asahi/isa/AGX2.xml  (136 instructions, MIT licensed, Valve Corp 2025)
 # Generator: scripts/gen_agx2_sleigh.py  (mirrors Mesa isa.py match_instr()).
 #
-# This file is for the G15/G16 Ghidra variants ONLY. It defines its own tokens
+# This file is for the G15 Ghidra variant ONLY. It defines its own tokens
 # and opcode table; the hand-written G13 grammar (applegpu_base.sinc +
 # applegpu_alu.sinc ...) is a different encoding of the same ISA family and is
-# intentionally NOT included by the G15/G16 slaspec.
+# intentionally NOT included by the G15 slaspec. The G16 variant does not
+# include this file; it uses applegpu_derived.sinc.
 #
 # MNEMONIC ONLY. Each constructor pins the discriminator bits Mesa's exact.mask
 # covers and renders nothing else: no operands, and one opaque p-code op. On
@@ -29,7 +30,7 @@ define space register   type=register_space size=4;
 
 # Registers. These mirror the G13 base bank layout so the SHARED applegpu.pspec
 # (sr0..sr124 renames) and applegpu.cspec (which reference u0/u2.., r0, sp and
-# the device_mem / local_mem spaces) load cleanly against the G15/G16 variant.
+# the device_mem / local_mem spaces) load cleanly against the G15 variant.
 define register offset=0x0000 size=4 [
     r0   r1   r2   r3   r4   r5   r6   r7
     r8   r9   r10  r11  r12  r13  r14  r15

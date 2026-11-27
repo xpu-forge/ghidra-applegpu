@@ -48,6 +48,37 @@ jobs:
         unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
         echo "GHIDRA_INSTALL_DIR=$RUNNER_TEMP/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
 
+    # The extension ships compiled grammars. Compile every .slaspec here, from
+    # the tagged sources, so the shipped .sla matches the shipped .sinc, and
+    # fail if any language declared in applegpu.ldefs is left without its .sla.
+    # build.gradle used to exclude every .sla, so this workflow on its own
+    # produced a zip with no compiled grammar.
+    - name: Compile SLEIGH languages
+      run: |
+        set -euo pipefail
+        rm -f data/languages/*.sla
+        for spec in data/languages/*.slaspec; do
+          echo "sleigh: $spec"
+          "$GHIDRA_INSTALL_DIR/support/sleigh" -l -e "$spec" 2>&1 | tee "$RUNNER_TEMP/sleigh.log"
+          if grep -q "cannot be distinguished" "$RUNNER_TEMP/sleigh.log"; then
+            echo "::error::$spec has indistinguishable patterns"
+            exit 1
+          fi
+        done
+
+    - name: Every language in the ldefs has its .sla
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import re, sys, pathlib
+        langs = pathlib.Path("data/languages")
+        slafiles = re.findall(r'slafile="([^"]+)"', (langs / "applegpu.ldefs").read_text())
+        missing = [s for s in slafiles if not (langs / s).is_file()]
+        print("ldefs languages:", ", ".join(slafiles))
+        if not slafiles or missing:
+            sys.exit(f"::error::missing compiled .sla for: {missing or 'no languages found'}")
+        PY
+
     - name: Build extension
       run: gradle buildExtension
 
@@ -78,37 +109,28 @@ jobs:
           echo "::error::extension zip contains files that must not ship"
           exit 1
         fi
+        # Every language in the ldefs must ship its compiled .sla.
+        for sla in $(grep -o 'slafile="[^"]*"' data/languages/applegpu.ldefs | cut -d'"' -f2); do
+          if ! unzip -l "$Z" | grep -q "data/languages/$sla\$"; then
+            echo "::error::extension zip is missing data/languages/$sla"
+            exit 1
+          fi
+        done
 
+    # Licence and purl are this module's own (AGPL-3.0-or-later,
+    # pkg:github/xpu-forge/ghidra-applegpu@<version>); the version comes from
+    # the tag. The SBOM sits in dist/ so SHA256SUMS covers it.
     - name: Generate SBOM (CycloneDX)
       run: |
-        pip install cyclonedx-bom
-        cat > sbom.json << 'SBOM'
-        {
-          "bomFormat": "CycloneDX",
-          "specVersion": "1.4",
-          "version": 1,
-          "metadata": {
-            "component": {
-              "type": "application",
-              "name": "ghidra-applegpu",
-              "version": "${{ github.ref_name }}"
-            }
-          },
-          "components": [
-            {
-              "type": "application",
-              "name": "Ghidra",
-              "version": "${{ matrix.ghidra-version }}",
-              "purl": "pkg:github/NationalSecurityAgency/ghidra@${{ matrix.ghidra-version }}"
-            }
-          ]
-        }
-        SBOM
+        python3 scripts/generate_sbom.py \
+          --version "${GITHUB_REF_NAME#v}" \
+          --ghidra-version "${{ matrix.ghidra-version }}" \
+          --out dist/sbom.json
 
     - name: Generate checksums
       run: |
         cd dist
-        sha256sum *.zip > SHA256SUMS
+        sha256sum *.zip sbom.json > SHA256SUMS
         cat SHA256SUMS
 
     # Build provenance may not be available for the repository. Left in and
@@ -140,7 +162,7 @@ jobs:
         files: |
           dist/*.zip
           dist/SHA256SUMS
-          sbom.json
+          dist/sbom.json
         generate_release_notes: true
         draft: false
         # Say plainly whether the artifacts carry provenance. A release that

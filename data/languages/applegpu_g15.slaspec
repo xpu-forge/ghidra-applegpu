@@ -1,8 +1,8 @@
-# Apple GPU G15/G16 (M3 / M4 / A17 Pro / A18) — Sleigh Specification
+# Apple GPU G15 (M3 / A17 Pro) — Sleigh Specification
 #
 # Generated bit-exactly from Mesa's machine-readable AGX2.xml via
 # scripts/gen_agx2_sleigh.py, and checked against Mesa's own 555-case test
-# corpus (tests/corpus/agx2_cases.txt).
+# corpus (src/asahi/isa/test/cases.txt in Mesa; see tests/test_agx2_corpus.py).
 #
 # That check is a transcription check, not a validation: it asks whether this
 # SLEIGH translation decodes the way the model it was generated from decodes.

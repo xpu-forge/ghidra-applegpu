@@ -76,14 +76,18 @@ FOREIGN_SEPARATION_MIN = 85.0  # points below real code
 
 @pytest.fixture(scope="module")
 def foreign():
-    """Bodies built from Mesa's AGX2 corpus, or skip if it is not present."""
+    """Bodies built from Mesa's AGX2 corpus, or skip if it is not available.
+
+    The corpus is not in this repository. Set MESA_DIR to the root of a local
+    Mesa checkout; the test reads $MESA_DIR/src/asahi/isa/test/cases.txt.
+    """
     import random
 
     real = noisefloor.real_bodies()
     if not real:
         pytest.skip("no *_m4max.bin under test/kernels/")
     if not noisefloor.mesa_encodings():
-        pytest.skip("tests/corpus/agx2_cases.txt not present")
+        pytest.skip("Mesa AGX2 corpus not available; set MESA_DIR to a Mesa checkout")
     sizes = [len(t) for t in real]
     import realcov
 

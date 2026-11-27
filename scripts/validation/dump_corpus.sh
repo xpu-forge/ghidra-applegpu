@@ -12,9 +12,15 @@ set -euo pipefail
 SRC="${1:?usage: dump_corpus.sh <langdir> <VARIANT> <out>}"
 VAR="${2:?usage: dump_corpus.sh <langdir> <VARIANT> <out>}"
 OUT="${3:?usage: dump_corpus.sh <langdir> <VARIANT> <out>}"
-# Was a bare relative path, so it resolved against the caller's cwd and the
-# script only worked when run from the repo root.
-CORPUS="${MESA_CASES:-$REPO/tests/corpus/agx2_cases.txt}"
+# The oracle corpus is Mesa's src/asahi/isa/test/cases.txt (MIT). It is not
+# part of this repository: point MESA_CASES at the file, or MESA_DIR at the
+# root of a Mesa checkout.
+if [ -z "${MESA_CASES:-}" ]; then
+  [ -n "${MESA_DIR:-}" ] ||
+    die "set MESA_DIR to a Mesa checkout (or MESA_CASES to its src/asahi/isa/test/cases.txt)"
+  MESA_CASES="$MESA_DIR/src/asahi/isa/test/cases.txt"
+fi
+CORPUS="$MESA_CASES"
 [ -f "$CORPUS" ] || die "no corpus at $CORPUS"
 
 ensure_module

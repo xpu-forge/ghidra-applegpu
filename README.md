@@ -15,7 +15,7 @@ asserted.
 | **G13** | Tonga | A14, M1 / Pro / Max / Ultra | Modelled. Measured at **18.8% exact operand-level agreement** with the community reference — see below |
 | **G14** | Staten | A15, A16, M2 / Pro / Max / Ultra | Shares the G13 grammar. No G14-specific encodings are modelled |
 | **G15** | — | A17 Pro, M3 / Pro / Max | A mnemonic-only grammar generated from Mesa's `AGX2.xml`. **Not validated for G15 silicon — see below** |
-| **G16** | — | A18, M4 / Pro / Max | A grammar generated from `tools/derive/agx_decode.py`. Frames all thirteen real M4 binaries with 0 UNKNOWN — see below |
+| **G16** | — | A18, M4 / Pro / Max | A grammar generated from the derived decoder in `tools/derive/agx_decode.py`. Frames all thirteen real M4 binaries with 0 UNKNOWN — see below |
 
 ## Accuracy and validation status
 
@@ -162,10 +162,9 @@ which loads G16, four of these passes annotated nothing while reporting success.
   the model it transcribes is a G13/G14-era one despite the file's name. It
   carries Mesa's MIT notice obligation; see
   [`NOTICE.md`](NOTICE.md) and [`docs/VALIDATION.md`](docs/VALIDATION.md) §1–2.
-- **G16** carries `applegpu_derived.sinc`, generated from the
-  derivation in `tools/derive/`. 22086 constructors, operand fields on 22051 of
-  them, opaque `agx_op()` p-code throughout. It does not include the G15
-  grammar file.
+- **G16** carries `applegpu_derived.sinc`, generated from the derivation in
+  `tools/derive/`. 22086 constructors, operand fields on 22051 of them, opaque
+  `agx_op()` p-code throughout. It does not include the G15 grammar file.
 - **Auto-selection by GPU family:** `AppleGpuLoader` reads the Mach-O
   `cpusubtype` and offers the matching language (G13/G14/G16), newest
   preferred, and loads the matching fat slice. The `applegpu.opinion` entry is
@@ -217,17 +216,22 @@ caveats when interpreting Ghidra output, and read
   carried through unmodelled. That makes G16 useful for framing and dataflow
   reasoning over a shader, and not yet a readable disassembly.
 - **Regression coverage.** `tests/test_agx2_corpus.py` drives
-  `analyzeHeadless` over the 555-case Mesa corpus and gates the AGX2 grammar
-  on base-mnemonic match. The operand-level harness under
+  `analyzeHeadless` over Mesa's 555-case AGX2 test corpus and gates the AGX2
+  grammar on base-mnemonic match. The corpus is not in this repository: the
+  test reads it from a Mesa checkout named by `MESA_DIR` and skips without
+  one (see `DEVELOPMENT.md`). The operand-level harness under
   `scripts/validation/` is run by hand; wiring it into CI needs a Ghidra
   runner and a checkout of the reference decoder.
 
 ## Building
 
-Requires [Ghidra](https://ghidra-sre.org/) 11.0+ and JDK 17+.
+Requires [Ghidra](https://ghidra-sre.org/) and a JDK it supports. CI builds
+against Ghidra 12.1.3 on JDK 21. An extension zip loads only in the Ghidra
+version it was built for.
 
 ```bash
 export GHIDRA_INSTALL_DIR=/path/to/ghidra
+"$GHIDRA_INSTALL_DIR/support/sleigh" -a data/languages   # compile the grammars
 gradle buildExtension
 ```
 
@@ -247,7 +251,7 @@ ln -s $(pwd) $GHIDRA_INSTALL_DIR/Ghidra/Processors/AppleGPU
 ## Usage
 
 1. Import a Metal Binary Archive or GPU binary
-2. Select **AppleGPU G13** (or G14/G15) as the language
+2. Select **AppleGPU G13** (or G14/G15/G16) as the language
 3. Analyze — the Apple GPU Analyzer automatically:
    - Annotates `get_sr` with register names
    - Labels memory access patterns

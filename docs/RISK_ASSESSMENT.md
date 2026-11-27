@@ -7,7 +7,10 @@
 > constructors it treats as encoding coverage were placeholders with invented
 > names and guessed lengths, and have been withdrawn; and the G14/G15
 > extension constructors it records as "real" were self-declared UNVALIDATED
-> opcode assignments, also withdrawn. Read `VALIDATION.md` first.
+> opcode assignments, also withdrawn. Read `VALIDATION.md` first. Files it
+> names that no longer exist -- `applegpu_g14_ext.sinc`,
+> `applegpu_g15_ext.sinc`, `applegpu_g16.sinc` and `docs/opcodes.csv` -- have
+> been deleted; its file references are historical.
 
 ## Project: ghidra-applegpu
 

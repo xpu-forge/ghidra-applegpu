@@ -26,8 +26,8 @@ Two independent community models exist:
 ### How far these can be trusted
 
 They agree with each other. Run dougallj's decoder over the 555 encodings in
-Mesa's own test corpus (`src/asahi/isa/test/cases.txt`, expected at
-`tests/corpus/agx2_cases.txt`):
+Mesa's own test corpus (`src/asahi/isa/test/cases.txt` in a Mesa checkout;
+not part of this repository, see `DEVELOPMENT.md` on `MESA_DIR`):
 
 | check | result |
 |---|---|
@@ -678,13 +678,14 @@ for v in g13 g14 g15 g16; do
 done
 
 # 4. Reference decode of the oracle corpus, then this grammar's, then compare
-python3 scripts/validation/reference_decode.py tests/corpus/agx2_cases.txt > ref.tsv
+#    The corpus is Mesa's, not this repository's: export MESA_DIR first.
+python3 scripts/validation/reference_decode.py "$MESA_DIR/src/asahi/isa/test/cases.txt" > ref.tsv
 scripts/validation/dump_corpus.sh data/languages G13 g13.txt
 python3 scripts/validation/compare_g13.py g13.txt ref.tsv
 
 # 5. AGX2 transcription check
-scripts/validation/dump_corpus.sh data/languages G16 g16.txt
-python3 scripts/validation/compare_agx2.py g16.txt tests/corpus/agx2_cases.txt
+scripts/validation/dump_corpus.sh data/languages G15 g15.txt
+python3 scripts/validation/compare_agx2.py g15.txt "$MESA_DIR/src/asahi/isa/test/cases.txt"
 
 # 6. Linear sweep of the real M4-class shader bodies, then the categorised
 #    breakdown of §3.3. The sweep exits non-zero unless all thirteen bodies
