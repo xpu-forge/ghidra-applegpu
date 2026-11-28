@@ -29,7 +29,8 @@ jobs:
           - ghidra-version: '12.1.3'
             ghidra-build: '20260817'
             java-version: '21'
-            sha256: ''
+            # SHA-256 as published on the Ghidra_12.1.3_build release page.
+            sha256: '93a5d11a9ad510622acaaf908c556a7b9b764d338e78a7567f3689bf5081fd54'
           # Ghidra 12.2 needs JDK 25. build.yml does not test against it.
           # SHA-256 as published on the Ghidra_12.2_build release page.
           - ghidra-version: '12.2'
@@ -60,9 +61,7 @@ jobs:
         # extension: one build came to 1.1 GB of mostly Ghidra rather than
         # 230 KB, with Ghidra inside an AGPL zip by accident.
         wget -q --show-progress "$URL" -O "$RUNNER_TEMP/ghidra.zip"
-        if [ -n "${{ matrix.sha256 }}" ]; then
-          echo "${{ matrix.sha256 }}  $RUNNER_TEMP/ghidra.zip" | sha256sum -c -
-        fi
+        echo "${{ matrix.sha256 }}  $RUNNER_TEMP/ghidra.zip" | sha256sum -c -
         unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
         echo "GHIDRA_INSTALL_DIR=$RUNNER_TEMP/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
 

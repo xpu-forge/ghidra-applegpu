@@ -4,7 +4,7 @@
 
 | Component | Source | License | How it is obtained |
 |-----------|--------|---------|-------------|
-| Ghidra | NSA/GitHub | Apache 2.0 | Official release zip, version pinned in the workflows |
+| Ghidra | NSA/GitHub | Apache 2.0 | Official release zip, version pinned in the workflows and checked against the SHA-256 published on its release page |
 | JDK 21 (JDK 25 for the Ghidra 12.2 release build) | Eclipse Temurin | GPL+CE | `actions/setup-java` |
 | Gradle | Gradle Inc. | Apache 2.0 | The runner's preinstalled Gradle; no wrapper is committed |
 

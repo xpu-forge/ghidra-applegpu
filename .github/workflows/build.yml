@@ -55,6 +55,8 @@ jobs:
       matrix:
         ghidra-version: ['12.1.3']
         java-version: ['21']
+        # SHA-256 as published on the Ghidra_12.1.3_build release page.
+        ghidra-sha256: ['93a5d11a9ad510622acaaf908c556a7b9b764d338e78a7567f3689bf5081fd54']
 
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -75,6 +77,7 @@ jobs:
         # directory, so an install in the repo root ends up inside the
         # extension. One build came to 1.1 GB that way before it was caught.
         wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${{ matrix.ghidra-version }}_build/ghidra_${{ matrix.ghidra-version }}_PUBLIC_20260817.zip" -O "$RUNNER_TEMP/ghidra.zip"
+        echo "${{ matrix.ghidra-sha256 }}  $RUNNER_TEMP/ghidra.zip" | sha256sum -c -
         unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
         echo "GHIDRA_INSTALL_DIR=$RUNNER_TEMP/ghidra_${{ matrix.ghidra-version }}_PUBLIC" >> $GITHUB_ENV
 
